@@ -1,0 +1,458 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import { useCallback, useRef, useState } from "react";
+import { motion } from "motion/react";
+
+import { cn } from "@/lib/utils";
+import {
+  AVATAR_ALLOWED_TYPES,
+  AVATAR_MAX_BYTES,
+  SETTINGS_TABS,
+} from "./constants";
+import { CreditsSection } from "./parts/credits-section";
+import { ProfileBanner } from "./parts/profile-banner";
+import { ProfileSection } from "./parts/profile-section";
+import { SecuritySection } from "./parts/security-section";
+import { WorkspaceSection } from "./parts/workspace-section";
+import type {
+  SerializedCreditActivity,
+  SerializedSavedProviderSummary,
+  SerializedUserCenterData,
+  SettingsQueryNotice,
+  SettingsTab,
+} from "./types";
+
+type PersonalCenterProps = {
+  data: SerializedUserCenterData;
+  initialTab?: SettingsTab;
+  queryNotice?: SettingsQueryNotice | null;
+};
+
+function maskCodeLocally(code: string): string {
+  const trimmed = code.trim().toUpperCase();
+  if (trimmed.length <= 6) return trimmed;
+  return `${trimmed.slice(0, 4)}••••${trimmed.slice(-2)}`;
+}
+
+export function PersonalCenter({
+  data,
+  initialTab = "profile",
+  queryNotice = null,
+}: PersonalCenterProps) {
+  const router = useRouter();
+  const fileInputRef = useRef<HTMLInputElement>(null);
+
+  const [activeTab, setActiveTab] = useState<SettingsTab>(
+    queryNotice ? "security" : initialTab,
+  );
+  const [nickname, setNickname] = useState<string | null>(data.user.nickname);
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(data.user.avatarUrl);
+  const [credits, setCredits] = useState(data.user.credits);
+  const [checkedInToday, setCheckedInToday] = useState(
+    data.checkInSummary.checkedInToday,
+  );
+  const [totalCheckIns, setTotalCheckIns] = useState(data.stats.totalCheckIns);
+  const [activities, setActivities] = useState<SerializedCreditActivity[]>(
+    data.creditActivities,
+  );
+  const [hasPassword, setHasPassword] = useState(data.security.hasPassword);
+  const [oauthProvider, setOauthProvider] = useState<string | null>(
+    data.security.oauthProvider,
+  );
+  const [savedProvider, setSavedProvider] =
+    useState<SerializedSavedProviderSummary | null>(data.savedProvider);
+
+  const [uploadingAvatar, setUploadingAvatar] = useState(false);
+  const [removingAvatar, setRemovingAvatar] = useState(false);
+  const [avatarFeedback, setAvatarFeedback] = useState<{
+    text: string;
+    type: "success" | "error";
+  } | null>(null);
+
+  const selectTab = useCallback((nextTab: SettingsTab) => {
+    setActiveTab(nextTab);
+    if (typeof window !== "undefined") {
+      try {
+        const url = new URL(window.location.href);
+        url.searchParams.set("tab", nextTab);
+        window.history.replaceState(null, "", `${url.pathname}${url.search}${url.hash}`);
+      } catch {
+        // 忽略历史记录 API 不可用的情况
+      }
+    }
+  }, []);
+
+  const handleUploadAvatarFile = useCallback(
+    async (file: File) => {
+      setAvatarFeedback(null);
+
+      if (
+        !AVATAR_ALLOWED_TYPES.includes(
+          file.type as (typeof AVATAR_ALLOWED_TYPES)[number],
+        )
+      ) {
+        setAvatarFeedback({
+          text: "头像仅支持 JPG、PNG、WebP 格式",
+          type: "error",
+        });
+        selectTab("profile");
+        return;
+      }
+
+      if (file.size > AVATAR_MAX_BYTES) {
+        setAvatarFeedback({
+          text: "头像文件大小不能超过 2MB",
+          type: "error",
+        });
+        selectTab("profile");
+        return;
+      }
+
+      setUploadingAvatar(true);
+      try {
+        const formData = new FormData();
+        formData.append("avatar", file);
+        const response = await fetch("/api/me/avatar", {
+          body: formData,
+          method: "POST",
+        });
+        const result = (await response.json().catch(() => ({}))) as {
+          data?: { user?: { avatarUrl: string | null } };
+          error?: string;
+        };
+
+        if (!response.ok || !result.data?.user) {
+          setAvatarFeedback({
+            text: result.error || "上传失败，请稍后重试",
+            type: "error",
+          });
+          return;
+        }
+
+        setAvatarUrl(result.data.user.avatarUrl);
+        setAvatarFeedback({ text: "头像已更新并同步", type: "success" });
+        router.refresh();
+      } catch {
+        setAvatarFeedback({ text: "上传头像时发生网络错误", type: "error" });
+      } finally {
+        setUploadingAvatar(false);
+      }
+    },
+    [router, selectTab],
+  );
+
+  const handleRemoveAvatar = useCallback(async () => {
+    setRemovingAvatar(true);
+    setAvatarFeedback(null);
+    try {
+      const response = await fetch("/api/me/avatar", { method: "DELETE" });
+      const result = (await response.json().catch(() => ({}))) as {
+        data?: { user?: { avatarUrl: string | null } };
+        error?: string;
+      };
+
+      if (!response.ok) {
+        setAvatarFeedback({
+          text: result.error || "恢复默认头像失败",
+          type: "error",
+        });
+        return;
+      }
+
+      setAvatarUrl(null);
+      setAvatarFeedback({ text: "已恢复默认头像", type: "success" });
+      router.refresh();
+    } catch {
+      setAvatarFeedback({ text: "操作时发生网络错误", type: "error" });
+    } finally {
+      setRemovingAvatar(false);
+    }
+  }, [router]);
+
+  const handleSaveNickname = useCallback(
+    async (nextNickname: string | null) => {
+      try {
+        const response = await fetch("/api/me/profile", {
+          body: JSON.stringify({ nickname: nextNickname }),
+          headers: { "Content-Type": "application/json" },
+          method: "PATCH",
+        });
+        const result = (await response.json().catch(() => ({}))) as {
+          data?: { user?: { nickname: string | null } };
+          error?: string;
+        };
+
+        if (!response.ok) {
+          return { error: result.error || "保存失败", ok: false };
+        }
+
+        setNickname(result.data?.user?.nickname ?? nextNickname);
+        router.refresh();
+        return { ok: true };
+      } catch {
+        return { error: "保存时发生网络错误", ok: false };
+      }
+    },
+    [router],
+  );
+
+  const handleCheckInSuccess = useCallback(
+    (nextCredits: number) => {
+      setCredits(nextCredits);
+      if (!checkedInToday) {
+        setCheckedInToday(true);
+        setTotalCheckIns((count) => count + 1);
+        const now = new Date();
+        const dateKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+        const nextActivity: SerializedCreditActivity = {
+          createdAt: now.toISOString(),
+          delta: data.checkInSummary.checkInReward,
+          detail: `签到日期 ${dateKey}`,
+          id: `checkin-local:${now.getTime()}`,
+          kind: "check_in",
+          title: "每日签到奖励",
+        };
+        setActivities((prev) => [nextActivity, ...prev].slice(0, 20));
+      }
+      router.refresh();
+    },
+    [checkedInToday, data.checkInSummary.checkInReward, router],
+  );
+
+  const handleRedeemSuccess = useCallback(
+    (nextCredits: number, rewardCredits: number, code: string) => {
+      setCredits(nextCredits);
+      const now = new Date();
+      const nextActivity: SerializedCreditActivity = {
+        createdAt: now.toISOString(),
+        delta: rewardCredits,
+        detail: `兑换码 ${maskCodeLocally(code)}`,
+        id: `redeem-local:${now.getTime()}`,
+        kind: "redeem",
+        title: "兑换码到账",
+      };
+      setActivities((prev) => [nextActivity, ...prev].slice(0, 20));
+      router.refresh();
+    },
+    [router],
+  );
+
+  const handlePasswordSaved = useCallback(() => {
+    setHasPassword(true);
+    router.refresh();
+  }, [router]);
+
+  const handleUnlinkLinuxDo = useCallback(async () => {
+    try {
+      const response = await fetch("/api/me/oauth/linuxdo/unlink", {
+        method: "POST",
+      });
+      const result = (await response.json().catch(() => ({}))) as { error?: string };
+      if (!response.ok) {
+        return { error: result.error || "解绑失败", ok: false };
+      }
+      setOauthProvider(null);
+      router.refresh();
+      return { ok: true };
+    } catch {
+      return { error: "解绑时发生网络错误", ok: false };
+    }
+  }, [router]);
+
+  const handleClearSavedProvider = useCallback(async () => {
+    try {
+      const response = await fetch("/api/me/provider-config", {
+        method: "DELETE",
+      });
+      const result = (await response.json().catch(() => ({}))) as { error?: string };
+      if (!response.ok) {
+        return { error: result.error || "清除失败", ok: false };
+      }
+      setSavedProvider(null);
+      router.refresh();
+      return { ok: true };
+    } catch {
+      return { error: "操作时发生网络错误", ok: false };
+    }
+  }, [router]);
+
+  const handleLogout = useCallback(async () => {
+    await fetch("/api/auth/logout", { method: "POST" });
+    router.push("/login");
+    router.refresh();
+  }, [router]);
+
+  const openAvatarPicker = useCallback(() => {
+    fileInputRef.current?.click();
+  }, []);
+
+  const statsView = {
+    ...data.stats,
+    totalCheckIns,
+  };
+
+  return (
+    <div className="grid gap-6">
+      {/* 隐藏头像上传输入 */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        aria-label="选择头像图片文件"
+        accept="image/jpeg,image/png,image/webp"
+        className="hidden"
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          if (file) void handleUploadAvatarFile(file);
+          event.target.value = "";
+        }}
+      />
+
+      {/* 顶部个人身份与资产横幅 */}
+      <ProfileBanner
+        avatarUrl={avatarUrl}
+        checkedInToday={checkedInToday}
+        checkInReward={data.checkInSummary.checkInReward}
+        createdAt={data.user.createdAt}
+        credits={credits}
+        email={data.user.email}
+        nickname={nickname}
+        oauthProvider={oauthProvider}
+        role={data.user.role}
+        stats={statsView}
+        uploadingAvatar={uploadingAvatar}
+        onCheckInSuccess={handleCheckInSuccess}
+        onPickAvatar={openAvatarPicker}
+        onSelectTab={selectTab}
+      />
+
+      {/* 左侧/顶部精致分区导航 + 右侧内容 */}
+      <div className="grid gap-6 lg:grid-cols-[248px_minmax(0,1fr)] lg:items-start">
+        {/* 分区导航：桌面纵向卡片，移动端横向胶囊条 */}
+        <nav
+          aria-label="个人中心分区"
+          className="studio-card rounded-[1.6rem] p-2 lg:sticky lg:top-24 lg:p-2.5"
+        >
+          <div
+            role="tablist"
+            aria-label="个人中心分区"
+            className="flex gap-1.5 overflow-x-auto lg:flex-col lg:gap-1"
+          >
+            {SETTINGS_TABS.map((tab) => {
+              const Icon = tab.icon;
+              const isActive = activeTab === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  aria-controls={`settings-panel-${tab.id}`}
+                  onClick={() => selectTab(tab.id)}
+                  className={cn(
+                    "relative flex shrink-0 cursor-pointer items-center gap-3 rounded-2xl px-3.5 py-2.5 text-left transition-colors lg:w-full lg:py-3",
+                    isActive
+                      ? "text-[var(--ink)]"
+                      : "text-[var(--ink-soft)] hover:bg-white/55 hover:text-[var(--ink)]",
+                  )}
+                >
+                  {isActive ? (
+                    <motion.span
+                      layoutId="settings-tab-pill"
+                      aria-hidden="true"
+                      transition={{ damping: 32, stiffness: 420, type: "spring" }}
+                      className="absolute inset-0 rounded-2xl border border-[var(--accent)]/25 bg-white/95 shadow-[0_6px_18px_rgba(94,58,33,0.08)]"
+                    />
+                  ) : null}
+
+                  <span
+                    className={cn(
+                      "relative z-10 grid size-8 shrink-0 place-items-center rounded-xl transition-colors",
+                      isActive
+                        ? "bg-[var(--accent)]/12 text-[var(--accent)]"
+                        : "bg-[var(--surface-strong)]/60 text-[var(--ink-soft)]",
+                    )}
+                  >
+                    <Icon className="size-4" aria-hidden />
+                  </span>
+
+                  <span className="relative z-10 min-w-0">
+                    <span className="block whitespace-nowrap text-sm font-semibold leading-tight">
+                      {tab.label}
+                    </span>
+                    <span className="mt-0.5 hidden truncate text-[11px] text-[var(--ink-soft)] lg:block">
+                      {tab.description}
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </nav>
+
+        {/* 分区内容舞台 */}
+        <motion.div
+          key={activeTab}
+          id={`settings-panel-${activeTab}`}
+          role="tabpanel"
+          initial={{ opacity: 0, y: 6 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+          className="min-w-0"
+        >
+          {activeTab === "profile" ? (
+            <ProfileSection
+              avatarFeedback={avatarFeedback}
+              avatarUrl={avatarUrl}
+              email={data.user.email}
+              initialNickname={nickname}
+              removingAvatar={removingAvatar}
+              uploadingAvatar={uploadingAvatar}
+              userId={data.user.id}
+              onDismissAvatarFeedback={() => setAvatarFeedback(null)}
+              onPickAvatar={openAvatarPicker}
+              onRemoveAvatar={handleRemoveAvatar}
+              onSaveNickname={handleSaveNickname}
+              onUploadAvatarFile={handleUploadAvatarFile}
+            />
+          ) : null}
+
+          {activeTab === "credits" ? (
+            <CreditsSection
+              activities={activities}
+              checkedInToday={checkedInToday}
+              checkInReward={data.checkInSummary.checkInReward}
+              credits={credits}
+              totalCheckIns={totalCheckIns}
+              totalCreditsSpent={data.stats.totalCreditsSpent}
+              onCheckInSuccess={handleCheckInSuccess}
+              onRedeemSuccess={handleRedeemSuccess}
+            />
+          ) : null}
+
+          {activeTab === "security" ? (
+            <SecuritySection
+              email={data.user.email}
+              hasPassword={hasPassword}
+              linuxdoEnabled={data.security.linuxdoEnabled}
+              oauthProvider={oauthProvider}
+              queryNotice={queryNotice}
+              onLogout={handleLogout}
+              onPasswordSaved={handlePasswordSaved}
+              onUnlinkLinuxDo={handleUnlinkLinuxDo}
+            />
+          ) : null}
+
+          {activeTab === "workspace" ? (
+            <WorkspaceSection
+              role={data.user.role}
+              savedProvider={savedProvider}
+              stats={statsView}
+              onClearSavedProvider={handleClearSavedProvider}
+            />
+          ) : null}
+        </motion.div>
+      </div>
+    </div>
+  );
+}

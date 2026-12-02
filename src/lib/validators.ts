@@ -212,6 +212,20 @@ export const profileUpdateSchema = z.object({
     .nullable(),
 });
 
+export const passwordUpdateSchema = z
+  .object({
+    confirmPassword: z.string().min(1, "请再次输入新密码"),
+    currentPassword: z.string().optional(),
+    newPassword: z
+      .string()
+      .min(8, "新密码至少 8 位")
+      .max(128, "新密码最多 128 位"),
+  })
+  .refine((value) => value.newPassword === value.confirmPassword, {
+    message: "两次输入的新密码不一致",
+    path: ["confirmPassword"],
+  });
+
 export const apiKeyCreateSchema = z.object({
   name: z.string().trim().min(1, "请输入 API Key 名称").max(40, "名称最多 40 个字符"),
 });

@@ -102,3 +102,29 @@ export async function POST(request: Request) {
     return jsonError(getErrorMessage(error));
   }
 }
+
+export async function DELETE() {
+  try {
+    const user = await getCurrentUserRecord();
+    if (!user) {
+      return jsonError("未登录", 401);
+    }
+
+    const updated = await db.user.update({
+      where: { id: user.id },
+      data: { avatarUrl: null },
+      select: {
+        avatarUrl: true,
+        credits: true,
+        email: true,
+        id: true,
+        nickname: true,
+        role: true,
+      },
+    });
+
+    return jsonOk({ user: serializeUser(updated) });
+  } catch (error) {
+    return jsonError(getErrorMessage(error));
+  }
+}

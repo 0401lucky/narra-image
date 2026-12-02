@@ -33,7 +33,7 @@ export default async function ApiKeysPage() {
 
   return (
     <main className="pb-20">
-      <SiteHeader currentUser={serializeUser(user)} />
+      <SiteHeader activeHref="/api-keys" currentUser={serializeUser(user)} />
       <section className="mx-auto grid max-w-7xl gap-6 px-5 pt-8 md:px-8">
         <div>
           <h1 className="text-3xl font-semibold tracking-tight text-[var(--ink)] md:text-4xl">

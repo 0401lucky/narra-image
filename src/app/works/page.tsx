@@ -30,7 +30,7 @@ export default async function WorksPage() {
 
   return (
     <main className="pb-20">
-      <SiteHeader currentUser={currentUser} />
+      <SiteHeader activeHref="/works" currentUser={currentUser} />
 
       <section className="works-surface mx-auto grid max-w-[96rem] gap-6 px-5 pb-12 pt-8 md:px-8">
         <div className="flex flex-col gap-5 xl:flex-row xl:items-end xl:justify-between">

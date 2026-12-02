@@ -408,6 +408,10 @@ textarea {
   background: rgba(255, 250, 242, 0.82);
 }
 
+html {
+  scrollbar-color: rgba(54, 35, 18, 0.22) transparent;
+}
+
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;
@@ -416,12 +420,12 @@ textarea {
 ::-webkit-scrollbar-thumb {
   border: 2px solid transparent;
   border-radius: 999px;
-  background: rgba(255, 255, 255, 0.15);
+  background: rgba(54, 35, 18, 0.18);
   background-clip: padding-box;
 }
 
 ::-webkit-scrollbar-thumb:hover {
-  background: rgba(255, 255, 255, 0.25);
+  background: rgba(54, 35, 18, 0.34);
   background-clip: padding-box;
 }
 
@@ -778,66 +782,36 @@ textarea {
   }
 }
 
-/* ===== 页面路由切换动效组件（Gate Transition） ===== */
+/* ===== 页面路由切换容器 & 顶部极细进度条 ===== */
 .page-transition-shell {
   position: relative;
   width: 100%;
   min-height: 100vh;
 }
 
-.route-transition-gate {
+.route-progress-track {
   position: fixed;
-  inset: 0;
-  z-index: 9999;
+  inset: 0 0 auto 0;
+  z-index: 120;
+  height: 2.5px;
   pointer-events: none;
   overflow: hidden;
 }
 
-/* 左右门板：只做 transform 位移（合成器动画），避免逐帧重绘 */
-.route-transition-gate-panel {
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 50%;
-  will-change: transform;
-  background-color: var(--surface);
-  background-image: linear-gradient(180deg, #faf6ef 0%, #f2e9dc 100%);
-}
-
-.route-transition-gate-panel-left {
-  left: 0;
-  box-shadow: inset -24px 0 48px rgba(94, 58, 33, 0.05);
-}
-
-.route-transition-gate-panel-right {
-  right: 0;
-  box-shadow: inset 24px 0 48px rgba(94, 58, 33, 0.05);
-}
-
-/* 中缝光线：贴在门板内侧边缘，随门板一起滑开 */
-.route-transition-gate-panel::after {
-  content: "";
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 2px;
+.route-progress-bar {
+  display: block;
+  width: 100%;
+  height: 100%;
+  transform-origin: 0 50%;
   background: linear-gradient(
-    to bottom,
-    transparent,
-    rgba(217, 100, 58, 0.3) 15%,
-    var(--accent) 50%,
-    rgba(217, 100, 58, 0.3) 85%,
-    transparent
+    90deg,
+    rgba(217, 100, 58, 0.55) 0%,
+    var(--accent) 72%,
+    #f1b99a 100%
   );
-  box-shadow:
-    0 0 12px var(--accent),
-    0 0 24px var(--accent);
-}
-
-.route-transition-gate-panel-left::after {
-  right: -1px;
-}
-
-.route-transition-gate-panel-right::after {
-  left: -1px;
+  box-shadow: 0 0 10px rgba(217, 100, 58, 0.38);
+  transition:
+    transform 180ms cubic-bezier(0.22, 1, 0.36, 1),
+    opacity 200ms ease-out;
+  will-change: transform, opacity;
 }

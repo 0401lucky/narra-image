@@ -53,7 +53,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
   return (
     <AuthShell
       eyebrow="Secure Access"
-      title="WelcomeBack"
+      title="Welcome Back"
       description="使用你的账户继续进入 Narra Image 创作台。我们会自动同步积分与作品。"
       cover={cover}
       coverImageUrl={coverImageUrl}
