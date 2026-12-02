@@ -15,8 +15,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="zh-CN" className="h-full antialiased">
-      <body className="min-h-full bg-[var(--surface)] text-[var(--ink)]">
+    <html lang="zh-CN" className="min-h-full antialiased">
+      <body className="min-h-screen text-[var(--ink)]">
         <PageTransition>{children}</PageTransition>
         {/* 桌面宠物常驻：默认关闭，由 header 中的开关控制显隐 */}
         <PetCompanion />

@@ -35,22 +35,33 @@
 }
 
 html {
-  background:
-    radial-gradient(circle at top left, rgba(222, 126, 83, 0.18), transparent 28%),
-    radial-gradient(circle at right 20%, rgba(154, 119, 199, 0.12), transparent 20%),
-    linear-gradient(180deg, #f8f4ee 0%, #f0e8dc 100%);
+  background-color: var(--surface);
 }
 
 body {
-  background:
-    radial-gradient(circle at 20% 15%, rgba(255, 255, 255, 0.68), transparent 24%),
-    linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0));
+  background: transparent;
   color: var(--ink);
   font-family: var(--font-bricolage), "PingFang SC", "Microsoft YaHei", sans-serif;
   min-height: 100vh;
 }
 
+/* 视口固定的全局暖纸光晕底景：避免长页面按 100vh 平铺断层或拉伸变形。 */
 body::before {
+  position: fixed;
+  inset: 0;
+  z-index: -2;
+  background:
+    radial-gradient(circle at 20% 15%, rgba(255, 255, 255, 0.68), transparent 24%),
+    linear-gradient(180deg, rgba(255, 255, 255, 0.22), rgba(255, 255, 255, 0)),
+    radial-gradient(circle at top left, rgba(222, 126, 83, 0.18), transparent 28%),
+    radial-gradient(circle at right 20%, rgba(154, 119, 199, 0.12), transparent 20%),
+    linear-gradient(180deg, #f8f4ee 0%, #f0e8dc 100%);
+  background-repeat: no-repeat;
+  content: "";
+  pointer-events: none;
+}
+
+body::after {
   position: fixed;
   inset: 0;
   z-index: -1;
