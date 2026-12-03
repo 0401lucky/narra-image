@@ -19,6 +19,17 @@ let environment: ReturnType<typeof installHomeMotionEnvironment>;
 const user = { id: "viewer-one", credits: 321, role: "user" as const, nickname: "纸上旅人", avatarUrl: "/avatar.png" };
 
 beforeEach(() => {
+  const storage = new Map<string, string>();
+  vi.stubGlobal("localStorage", {
+    clear: () => storage.clear(),
+    getItem: (key: string) => storage.get(key) ?? null,
+    removeItem: (key: string) => {
+      storage.delete(key);
+    },
+    setItem: (key: string, value: string) => {
+      storage.set(key, String(value));
+    },
+  });
   environment = installHomeMotionEnvironment();
   mocks.summary.mockResolvedValue({ checkedInToday: false, checkInReward: 10 });
   mocks.pathname.mockReturnValue("/");
@@ -35,21 +46,26 @@ afterEach(() => {
 });
 
 describe("homepage header variant and account behavior", () => {
-  it.each([null, user, { ...user, role: "admin" as const }])("retains existing permission-sensitive routes: %j", async (currentUser) => {
+  it.each([null, user, { ...user, role: "admin" as const }])("keeps 5 primary nav links and moves account/admin routes into the avatar menu: %j", async (currentUser) => {
     const { container } = render(await SiteHeader({ currentUser, variant: "home", activeHref: "/" }));
     const navigation = screen.getByRole("navigation", { name: "主导航" });
     for (const [name, href] of [["首页", "/"], ["创作台", "/create"], ["提示词库", "/prompts"], ["视频", "/video"], ["作品", "/works"]]) {
       expect(within(navigation).getByRole("link", { name })).toHaveAttribute("href", href);
     }
-    expect(Boolean(within(navigation).queryByRole("link", { name: "API" }))).toBe(Boolean(currentUser));
-    expect(Boolean(within(navigation).queryByRole("link", { name: "管理后台" }))).toBe(currentUser?.role === "admin");
+    expect(within(navigation).queryByRole("link", { name: /API/ })).toBeNull();
+    expect(within(navigation).queryByRole("link", { name: "管理后台" })).toBeNull();
     expect(within(navigation).getByRole("link", { name: "首页" })).toHaveAttribute("aria-current", "page");
     expect(container.querySelector("[data-header-variant]")).toHaveAttribute("data-header-variant", "home");
     if (currentUser) {
       expect(screen.getByText("321")).toBeInTheDocument();
-      expect(screen.getByRole("link", { name: "个人设置" })).toHaveAttribute("href", "/settings");
-      expect(screen.getByRole("button", { name: /签到 \+10/ })).toBeEnabled();
+      expect(screen.getByRole("button", { name: /每日签到领取 10 积分/ })).toBeEnabled();
+      fireEvent.click(screen.getByRole("button", { name: "账号菜单" }));
+      const accountMenu = screen.getByRole("menu", { name: "账号菜单" });
+      expect(within(accountMenu).getByRole("menuitem", { name: "个人中心" })).toHaveAttribute("href", "/settings");
+      expect(within(accountMenu).getByRole("menuitem", { name: "API 密钥" })).toHaveAttribute("href", "/api-keys");
+      expect(Boolean(within(accountMenu).queryByRole("menuitem", { name: "管理后台" }))).toBe(currentUser.role === "admin");
     } else {
+      expect(screen.queryByRole("button", { name: "账号菜单" })).toBeNull();
       expect(screen.getByRole("link", { name: "登录开启" })).toHaveAttribute("href", "/login");
     }
   });
@@ -58,14 +74,37 @@ describe("homepage header variant and account behavior", () => {
     const fetch = vi.fn().mockResolvedValue({ ok: true, json: async () => ({ data: { checkedIn: true, credits: 331, rewardCredits: 10 } }) });
     vi.stubGlobal("fetch", fetch);
     render(await SiteHeader({ currentUser: user, variant: "home" }));
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: /签到 \+10/ })));
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: /每日签到领取 10 积分/ })));
     expect(fetch).toHaveBeenCalledWith("/api/me/check-in", { method: "POST" });
-    expect(screen.getByRole("button", { name: /今日已签/ })).toBeDisabled();
-    fireEvent.click(screen.getByRole("button", { name: "宠物：关" }));
-    expect(screen.getByRole("button", { name: "宠物：开" })).toHaveAttribute("aria-pressed", "true");
-    await act(async () => fireEvent.click(screen.getByTitle("退出登录")));
+    expect(screen.getByText("331")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "今日已签" })).toBeDisabled();
+
+    fireEvent.click(screen.getByRole("button", { name: /桌面宠物/ }));
+    const petSwitch = screen.getByRole("switch", { name: "开启桌面宠物" });
+    expect(petSwitch).toHaveAttribute("aria-checked", "false");
+    fireEvent.click(petSwitch);
+    expect(screen.getByRole("switch", { name: "关闭桌面宠物" })).toHaveAttribute("aria-checked", "true");
+
+    fireEvent.click(screen.getByRole("button", { name: "账号菜单" }));
+    await act(async () => fireEvent.click(screen.getByRole("menuitem", { name: "退出登录" })));
     expect(fetch).toHaveBeenCalledWith("/api/auth/logout", { method: "POST" });
     expect(mocks.refresh).toHaveBeenCalled();
+  });
+
+  it("unifies the default site header with 5 primary links and the account menu", async () => {
+    render(await SiteHeader({ currentUser: { ...user, role: "admin" }, activeHref: "/api-keys" }));
+    const navigation = screen.getByRole("navigation", { name: "主导航" });
+    expect(within(navigation).getAllByRole("link").map((link) => link.textContent)).toEqual([
+      "首页",
+      "创作台",
+      "提示词库",
+      "视频",
+      "作品",
+    ]);
+    fireEvent.click(screen.getByRole("button", { name: "账号菜单" }));
+    const menu = screen.getByRole("menu", { name: "账号菜单" });
+    expect(within(menu).getByRole("menuitem", { name: "API 密钥" })).toHaveAttribute("aria-current", "page");
+    expect(within(menu).getByRole("menuitem", { name: "管理后台" })).toHaveAttribute("href", "/admin");
   });
 
   it("keeps default shell hide-on-scroll while home never installs that handler", () => {

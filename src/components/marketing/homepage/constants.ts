@@ -53,7 +53,7 @@ export const HOME_MOTION = {
 export const HOME_MEDIA = {
   reduced: "(prefers-reduced-motion: reduce)",
   finePointer: "(hover: hover) and (pointer: fine)",
-  fullNavigation: "(min-width: 1360px)",
+  fullNavigation: "(min-width: 1024px)",
 } as const;
 
 export const HERO_STATS = [

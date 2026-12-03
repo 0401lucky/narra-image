@@ -1,17 +1,15 @@
-/* eslint-disable @next/next/no-img-element */
 import Link from "next/link";
 
 import { getCheckInSummary } from "@/lib/benefits/config";
 import { cn } from "@/lib/utils";
-import { LogoutButton } from "@/components/auth/logout-button";
-import { CheckInButton } from "@/components/benefits/check-in-button";
 import { DesktopNavLinks } from "@/components/marketing/desktop-nav-links";
+import { HeaderCreditsPill } from "@/components/marketing/header-credits-pill";
 import { HeaderShell } from "@/components/marketing/header-shell";
-import { PetToggle } from "@/components/pet/pet-toggle";
-import { getThumbUrl } from "@/lib/image-url";
 import { MobileNav } from "@/components/marketing/mobile-nav";
+import { UserAccountMenu } from "@/components/marketing/user-account-menu";
+import { PetToggle } from "@/components/pet/pet-toggle";
 import { HomeHeader } from "./homepage/home-header";
-import type { HeaderVariant } from "./homepage/types";
+import type { HeaderLink, HeaderVariant } from "./homepage/types";
 
 type SiteHeaderProps = {
   currentUser: {
@@ -27,6 +25,14 @@ type SiteHeaderProps = {
   variant?: HeaderVariant;
 };
 
+const PRIMARY_NAV_LINKS: readonly HeaderLink[] = [
+  { href: "/", label: "首页" },
+  { href: "/create", label: "创作台" },
+  { href: "/prompts", label: "提示词库" },
+  { href: "/video", label: "视频" },
+  { href: "/works", label: "作品" },
+];
+
 export async function SiteHeader({
   activeHref,
   currentUser,
@@ -34,30 +40,24 @@ export async function SiteHeader({
   showCheckIn = true,
   variant = "default",
 }: SiteHeaderProps) {
-  const links = [
-    { href: "/", label: "首页" },
-    { href: "/create", label: "创作台" },
-    { href: "/prompts", label: "提示词库" },
-    { href: "/video", label: "视频" },
-    { href: "/works", label: "作品" },
-    ...(currentUser ? [{ href: "/api-keys", label: "API" }] : []),
+  const drawerLinks: HeaderLink[] = [
+    ...PRIMARY_NAV_LINKS,
+    ...(currentUser ? [{ href: "/api-keys", label: "API 密钥" }] : []),
     ...(currentUser?.role === "admin"
       ? [{ href: "/admin", label: "管理后台" }]
       : []),
   ];
-  const checkInSummary = currentUser && showCheckIn
-    ? await getCheckInSummary(currentUser.id)
-    : null;
 
-  const displayName = currentUser?.nickname || undefined;
-  const isSettingsActive = activeHref === "/settings";
+  const checkInSummary =
+    currentUser && showCheckIn ? await getCheckInSummary(currentUser.id) : null;
 
   if (variant === "home") {
     return (
       <HeaderShell variant="home">
         <HomeHeader
           currentUser={currentUser}
-          links={links}
+          links={PRIMARY_NAV_LINKS}
+          drawerLinks={drawerLinks}
           activeHref={activeHref}
           className={className}
           checkInSummary={checkInSummary}
@@ -70,17 +70,21 @@ export async function SiteHeader({
     <HeaderShell>
       <header
         className={cn(
-          "mx-auto w-full max-w-[104rem] px-4 py-3 sm:px-6 md:px-10 md:py-4",
+          "mx-auto w-full max-w-[104rem] px-4 py-3 sm:px-6 md:px-10",
           className,
         )}
       >
-        <div className="flex flex-wrap items-center justify-between gap-3 lg:flex-nowrap">
-          <div className="flex min-w-0 shrink-0 items-center gap-2 md:gap-3">
-            <Link href="/" prefetch={false} className="flex min-w-0 items-center gap-2 whitespace-nowrap md:gap-3">
-              <span className="editorial-title shrink-0 text-xl font-semibold uppercase tracking-[0.26em] text-[#9b5a20] sm:text-2xl">
+        <div className="flex min-h-10 items-center justify-between gap-3 lg:grid lg:grid-cols-[1fr_auto_1fr] lg:gap-4">
+          <div className="flex min-w-0 shrink-0 items-center gap-2 lg:justify-self-start">
+            <Link
+              href="/"
+              prefetch={false}
+              className="flex min-w-0 items-baseline gap-2 whitespace-nowrap"
+            >
+              <span className="editorial-title shrink-0 text-xl font-semibold uppercase tracking-[0.22em] text-[#9b5a20] sm:text-2xl">
                 Narra
               </span>
-              <span className="editorial-title truncate text-2xl font-semibold text-[#21170f] sm:text-3xl">
+              <span className="editorial-title truncate text-xl font-semibold text-[#21170f] sm:text-2xl">
                 Image
               </span>
             </Link>
@@ -90,7 +94,7 @@ export async function SiteHeader({
               rel="noopener noreferrer"
               aria-label="GitHub 仓库"
               title="GitHub 仓库"
-              className="hidden size-9 shrink-0 items-center justify-center rounded-full text-[var(--ink-soft)] transition hover:bg-[var(--surface-strong)] hover:text-[var(--ink)] sm:flex"
+              className="hidden size-8 shrink-0 items-center justify-center rounded-full text-[var(--ink-soft)]/80 transition hover:bg-[#21170f]/[0.05] hover:text-[var(--ink)] sm:flex"
             >
               <svg
                 viewBox="0 0 16 16"
@@ -103,89 +107,36 @@ export async function SiteHeader({
             </a>
           </div>
 
-          <DesktopNavLinks activeHref={activeHref} links={links} />
+          <div className="hidden lg:flex lg:justify-self-center">
+            <DesktopNavLinks activeHref={activeHref} links={[...PRIMARY_NAV_LINKS]} />
+          </div>
 
-          <div className="ml-auto flex min-w-0 shrink-0 items-center justify-end gap-2 lg:ml-0 md:gap-3">
+          <div className="ml-auto flex min-w-0 shrink-0 items-center justify-end gap-2 lg:ml-0 lg:justify-self-end">
             {currentUser ? (
-              <div className="flex min-w-0 shrink-0 items-center gap-1.5 sm:gap-2">
-                <div className="flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full border border-[var(--line)] bg-[#fffaf2]/80 px-2.5 py-1.5 text-xs shadow-[0_12px_30px_rgba(84,52,29,0.08)] backdrop-blur-xl sm:gap-2 sm:px-3.5 sm:py-2 sm:text-sm">
-                  <span className="text-[var(--ink-soft)] max-[420px]:hidden sm:hidden">积分</span>
-                  <span className="hidden text-[var(--ink-soft)] xl:inline">剩余积分</span>
-                  <span className="font-semibold tabular-nums text-[var(--accent)]">
-                    {currentUser.credits}
-                  </span>
-                  {checkInSummary ? (
-                    <span className="hidden shrink-0 xl:inline-flex">
-                      <CheckInButton
-                        checkedInToday={checkInSummary.checkedInToday}
-                        rewardCredits={checkInSummary.checkInReward}
-                        variant="compact"
-                      />
-                    </span>
-                  ) : null}
-                  <span className="hidden shrink-0 min-[1520px]:inline-flex">
-                    <PetToggle />
-                  </span>
-                </div>
-
-                {checkInSummary ? (
-                  <span className="hidden shrink-0 min-[480px]:inline-flex xl:hidden">
-                    <CheckInButton
-                      checkedInToday={checkInSummary.checkedInToday}
-                      rewardCredits={checkInSummary.checkInReward}
-                      variant="compact"
-                    />
-                  </span>
-                ) : null}
-
-                {/* 用户头像 — 点击跳转个人中心 */}
-                <Link
-                  href="/settings"
-                  prefetch={false}
-                  aria-label="个人设置"
-                  aria-current={isSettingsActive ? "page" : undefined}
-                  className={cn(
-                    "group relative flex size-10 shrink-0 items-center justify-center overflow-hidden rounded-full border-2 bg-[var(--surface-strong)] shadow-[0_12px_28px_rgba(84,52,29,0.14)] transition hover:border-[var(--accent)]",
-                    isSettingsActive
-                      ? "border-[var(--accent)] ring-2 ring-[var(--accent)]/20"
-                      : "border-[#fffaf2]",
-                  )}
-                  title={displayName ? `${displayName} · 个人中心` : "个人中心"}
-                >
-                  {currentUser.avatarUrl ? (
-                    <img
-                      src={getThumbUrl(currentUser.avatarUrl, 64)}
-                      alt="头像"
-                      loading="lazy"
-                      decoding="async"
-                      className="size-full object-cover"
-                    />
-                  ) : (
-                    <span className="text-xs font-semibold text-[var(--ink-soft)] transition group-hover:text-[var(--accent)]">
-                      {(displayName ?? currentUser.id)[0]?.toUpperCase()}
-                    </span>
-                  )}
-                </Link>
-
-                <span className="hidden shrink-0 sm:inline-flex">
-                  <LogoutButton />
+              <>
+                <HeaderCreditsPill
+                  credits={currentUser.credits}
+                  checkInSummary={checkInSummary}
+                />
+                <span className="hidden shrink-0 lg:inline-flex">
+                  <PetToggle variant="compact" />
                 </span>
-              </div>
-            ) : null}
-            {!currentUser ? (
+                <UserAccountMenu currentUser={currentUser} activeHref={activeHref} />
+              </>
+            ) : (
               <Link
                 href="/login"
                 prefetch={false}
-                className="inline-flex shrink-0 whitespace-nowrap rounded-full bg-[#21170f] px-4 py-2 text-sm font-semibold text-white shadow-[0_14px_30px_rgba(33,23,15,0.22)] transition hover:-translate-y-0.5 hover:bg-[var(--accent)] sm:px-5 sm:py-2.5"
+                className="inline-flex h-9 shrink-0 items-center justify-center whitespace-nowrap rounded-full bg-[#21170f] px-4 text-[13px] font-medium text-[#faf8f4] shadow-[0_10px_24px_rgba(33,23,15,0.18)] transition hover:bg-[var(--accent)] sm:px-5"
               >
                 登录开启
               </Link>
-            ) : null}
+            )}
 
             {/* 移动端汉堡包菜单抽屉 */}
             <MobileNav
               currentUser={currentUser}
-              links={links}
+              links={drawerLinks}
               activeHref={activeHref}
               checkInSummary={checkInSummary}
             />

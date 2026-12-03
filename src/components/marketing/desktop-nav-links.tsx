@@ -21,6 +21,7 @@ function isLinkActive(href: string, currentPath: string): boolean {
   return currentPath === href || currentPath.startsWith(`${href}/`);
 }
 
+// 方案 A：极简杂志风无框文字导航，当前路由以暖赤陶色细线标示
 export function DesktopNavLinks({ activeHref, links }: DesktopNavLinksProps) {
   const pathname = usePathname();
   const currentPath = activeHref ?? pathname;
@@ -28,7 +29,7 @@ export function DesktopNavLinks({ activeHref, links }: DesktopNavLinksProps) {
   return (
     <nav
       aria-label="主导航"
-      className="hidden shrink-0 items-center gap-0.5 rounded-full border border-[var(--line)] bg-[#eee5d8]/75 p-1 shadow-[inset_0_1px_0_rgba(255,255,255,0.8)] lg:flex xl:gap-1"
+      className="hidden shrink-0 items-center gap-1 lg:flex xl:gap-1.5"
     >
       {links.map((link) => {
         const isActive = isLinkActive(link.href, currentPath);
@@ -39,21 +40,21 @@ export function DesktopNavLinks({ activeHref, links }: DesktopNavLinksProps) {
             prefetch={false}
             aria-current={isActive ? "page" : undefined}
             className={cn(
-              "relative whitespace-nowrap rounded-full px-3 py-2 text-sm font-medium transition-colors xl:px-4 2xl:px-5",
+              "relative inline-flex h-9 items-center whitespace-nowrap rounded-full px-3.5 text-[13.5px] tracking-[0.01em] transition-colors xl:px-4",
               isActive
-                ? "text-[#21170f]"
-                : "text-[var(--ink-soft)] hover:bg-[#fffaf2]/60 hover:text-[#21170f]",
+                ? "font-semibold text-[var(--ink)]"
+                : "font-medium text-[var(--ink-soft)] hover:bg-[#21170f]/[0.045] hover:text-[var(--ink)]",
             )}
           >
+            <span>{link.label}</span>
             {isActive ? (
               <motion.span
-                layoutId="site-nav-pill"
+                layoutId="site-nav-underline"
                 aria-hidden="true"
                 transition={{ damping: 32, stiffness: 420, type: "spring" }}
-                className="absolute inset-0 rounded-full bg-[#fffaf2] shadow-sm ring-1 ring-[var(--line)]"
+                className="absolute inset-x-3.5 bottom-1 h-[2px] rounded-full bg-[var(--accent)] xl:inset-x-4"
               />
             ) : null}
-            <span className="relative z-10">{link.label}</span>
           </Link>
         );
       })}

@@ -191,4 +191,28 @@ describe("桌面宠物", () => {
       screen.getByRole("button", { name: /当前是银灰/ }),
     ).toBeInTheDocument();
   });
+
+  it("顶栏紧凑模式下通过单钮浮层切换开关和角色", async () => {
+    const user = userEvent.setup();
+
+    render(
+      <>
+        <PetToggle variant="compact" />
+        <PetCompanion />
+      </>,
+    );
+
+    await user.click(screen.getByRole("button", { name: /桌面宠物，当前已关闭/ }));
+    await user.click(screen.getByRole("option", { name: "选择可可" }));
+
+    expect(window.localStorage.getItem("narra:pet:selected")).toBe("cocoa");
+    expect(window.localStorage.getItem("narra:pet:enabled")).toBe("1");
+    expect(
+      await screen.findByRole("button", { name: "桌面宠物，点击有反应" }),
+    ).toHaveAttribute("data-pet-id", "cocoa");
+
+    await user.click(screen.getByRole("button", { name: /桌面宠物，当前已开启，角色可可/ }));
+    await user.click(screen.getByRole("switch", { name: "关闭桌面宠物" }));
+    expect(window.localStorage.getItem("narra:pet:enabled")).toBe("0");
+  });
 });

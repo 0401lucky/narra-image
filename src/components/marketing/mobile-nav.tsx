@@ -15,8 +15,8 @@ import {
   BookOpenText,
   Film,
   Image as ImageIcon,
-  Key,
-  Settings,
+  KeyRound,
+  ShieldCheck,
   Coins,
   Sparkles,
   UserRound,
@@ -53,8 +53,9 @@ const iconMap: Record<string, React.ComponentType<{ className?: string }>> = {
   "提示词库": BookOpenText,
   "视频": Film,
   "作品": ImageIcon,
-  "API": Key,
-  "管理后台": Settings,
+  "API": KeyRound,
+  "API 密钥": KeyRound,
+  "管理后台": ShieldCheck,
 };
 
 export function MobileNav({
@@ -312,7 +313,7 @@ function DefaultMobileNav({
       <button
         type="button"
         onClick={() => setOpen(true)}
-        className="flex size-10 items-center justify-center rounded-full border border-[var(--line)] bg-[#fffaf2]/70 text-[var(--ink-soft)] shadow-sm transition hover:bg-white hover:text-[var(--ink)] focus:outline-none"
+        className="flex size-9 items-center justify-center rounded-full border border-[var(--line)] bg-[#faf7f2]/90 text-[var(--ink-soft)] shadow-[0_1px_2px_rgba(33,23,15,0.04)] transition hover:border-[var(--accent)]/60 hover:bg-[#fffdf9] hover:text-[var(--ink)] focus:outline-none"
         aria-label="打开导航菜单"
         aria-haspopup="dialog"
         aria-expanded={open}

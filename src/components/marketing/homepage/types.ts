@@ -27,6 +27,7 @@ export type HeaderLink = Readonly<{ href: string; label: string }>;
 export type HomeHeaderProps = {
   currentUser: HeaderUser | null;
   links: readonly HeaderLink[];
+  drawerLinks?: readonly HeaderLink[];
   activeHref?: string;
   className?: string;
   checkInSummary: {
