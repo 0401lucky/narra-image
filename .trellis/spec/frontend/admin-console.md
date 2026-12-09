@@ -42,7 +42,7 @@
 ### 3.1 敏感字段脱敏契约（Redaction Allowlist）
 
 - `GET /api/admin/users/[id]` 必须使用显式 Prisma `select` 白名单，**严禁**查询或返回 `User.passwordHash`、`ApiKey.keyHash`、`SavedProviderConfig.apiKeyEncrypted`。
-- `GET /api/admin/generations/[id]` 必须使用显式 Prisma `select` 白名单，**严禁**查询或返回 `GenerationJob.providerApiKeyEncrypted` 与 `ProviderChannel.apiKeyEncrypted`。
+- `GET /api/admin/generations/[id]` 与 `/admin/generations` 页面查询渠道/令牌元数据时必须使用显式 Prisma `select` 白名单，**严禁**查询或返回 `GenerationJob.providerApiKeyEncrypted`、`ProviderChannel.apiKeyEncrypted`、`ApiKey.keyHash`。
 - **Worker v1 协调保护契约**：对于 `contractVersion >= 1` 且 `handoffState === "UNKNOWN"`（或 `errorCode === "HANDOFF_UNKNOWN"`）的任务，后台只允许通过 `GenerationDiagnosticDrawer` 提供只读证据展示、复制排障摘要与跳转 `/admin/users?q=<email>` 人工补偿入口，严禁在后台新增强制退款、状态改写或物理删除绕过接口。
 
 ### 3.2 CSS 层叠与动效性能契约（Tailwind CSS v4）
@@ -56,7 +56,7 @@
 
 - `src/components/admin/ui/*` 与共享弹窗组件只允许 `import { motion } from "motion/react"` 并使用 `motion.div`，**禁止**静态导入 `AnimatePresence`（既有单测如 `admin-work-image-refresh.test.tsx` 仅部分 mock `{ motion: { div } }`）。
 - 后台页面组件（如 `AdminWorksPage`、`AdminInvitesPage`、`AdminRedeemCodesPage`、`AdminApiPage`）的 `props?: { searchParams?: Promise<...> }` 应设为可选，且服务端筛选条优先采用 `<form action="/admin/..." method="get">` + `AdminLinkTabs`，避免在仅 mock `{ redirect, notFound }` 的隐私回归测试中因调用 `useRouter()` 报错。
-- **RSC Client Reference 边界契约**：严禁在 `src/app/admin/**` 等 Server Component 中直接调用从 `"use client"` 模块导出的工具函数（Next.js 生产运行时会抛出 `Attempted to call ... from the server but ... is on the client`）。双端共用的纯函数与类型（如 `src/components/admin/generations/filter-url.ts`、`src/components/admin/storage/utils.ts`、`src/components/admin/constants.ts`）必须抽离到无 `"use client"` 指令的独立模块中。
+- **RSC Client Reference 边界契约**：严禁在 `src/app/admin/**` 等 Server Component 中直接调用从 `"use client"` 模块导出的工具函数（Next.js 生产运行时会抛出 `Attempted to call ... from the server but ... is on the client`）。双端共用的纯函数与类型（如 `src/components/admin/generations/filter-url.ts`、`src/components/admin/generations/log-query.ts`、`src/components/admin/storage/utils.ts`、`src/components/admin/constants.ts`）必须抽离到无 `"use client"` 指令的独立模块中。
 
 ---
 
@@ -68,7 +68,7 @@
 | 非管理员请求其他 `/api/admin/*` 路由 | `400` + `{ error }`（由 `requireAdminRecord()` 抛出） |
 | `GET /api/admin/users/[id]` 或 `GET /api/admin/generations/[id]` 目标不存在 | `404` + `{ error: "用户不存在" \| "生成任务不存在" }` |
 | `POST /api/admin/works/batch-review` 含状态不匹配或已不存在的条目 | 合法条目正常更新并刷新 `revalidateTag("featured-works", "max")`，非法条目归入 `skippedIds` 返回 `200` |
-| `/admin/generations` 未传 `status/type/source/mode` 扩展筛选参数 | `visibleWhere` 保持原始结构不变（隐藏普通 `FAILED`，保留 `HANDOFF_UNKNOWN`） |
+| `/admin/generations` 未传 `status/type/source/mode/channelId/model/user/token/range/from/to` 扩展筛选参数 | `visibleWhere` 保持原始结构不变（隐藏普通 `FAILED`，保留 `HANDOFF_UNKNOWN`）；页面统一以使用日志表格视图呈现，不再保留卡片视图 |
 
 ---
 

@@ -1,25 +1,24 @@
-import {
-  GenerationClientSource,
-  GenerationStatus,
-  GenerationType,
-  ProviderMode,
-  type Prisma,
-} from "@prisma/client";
-import { Activity, Grid2X2, List } from "lucide-react";
-import Link from "next/link";
+import { GenerationStatus } from "@prisma/client";
+import { Activity } from "lucide-react";
 import { redirect } from "next/navigation";
 
 import { AdminPagination } from "@/components/admin/admin-pagination";
 import { CleanupFailedButton } from "@/components/admin/cleanup-failed-button";
 import { GenerationSearchBar } from "@/components/admin/generation-search-bar";
 import {
-  buildGenerationsFilterUrl,
-  type GenerationModeFilter,
-  type GenerationSourceFilter,
-  type GenerationStatusFilter,
-  type GenerationTypeFilter,
+  buildGenerationsExtraParams,
+  parseGenerationsSearchParams,
+  type GenerationChannelOption,
 } from "@/components/admin/generations/filter-url";
 import { GenerationsBoard } from "@/components/admin/generations/generations-board";
+import { GenerationsSummaryStrip } from "@/components/admin/generations/generations-summary-strip";
+import {
+  ACTIVE_STATUS_WHERE,
+  buildGenerationsOrderBy,
+  buildGenerationsWhere,
+  combineGenerationWhere,
+  COORDINATION_STATUS_WHERE,
+} from "@/components/admin/generations/log-query";
 import { AdminPageHeader } from "@/components/admin/ui/admin-page-header";
 import { db } from "@/lib/db";
 import { failStalePendingGenerationJobs } from "@/lib/generation/job-refund";
@@ -30,133 +29,13 @@ import { projectGenerationSourceUrls } from "@/lib/storage/image-source-presenta
 
 export const dynamic = "force-dynamic";
 
-const PAGE_SIZE = 20;
-type GenerationViewMode = "card" | "list";
+type ChannelMetaRow = GenerationChannelOption & {
+  defaultModel: string;
+  models: string[];
+};
 
-function getParamValue(value: string | string[] | undefined) {
-  return Array.isArray(value) ? value[0] : value;
-}
-
-function parseStatusFilter(raw: string | undefined): GenerationStatusFilter {
-  if (
-    raw === "ALL" ||
-    raw === "SUCCEEDED" ||
-    raw === "ACTIVE" ||
-    raw === "FAILED" ||
-    raw === "COORDINATION"
-  ) {
-    return raw;
-  }
-  return "";
-}
-
-function parseTypeFilter(raw: string | undefined): GenerationTypeFilter {
-  if (
-    raw === "TEXT_TO_IMAGE" ||
-    raw === "IMAGE_TO_IMAGE" ||
-    raw === "TEXT_TO_VIDEO" ||
-    raw === "IMAGE_TO_VIDEO"
-  ) {
-    return raw;
-  }
-  return "";
-}
-
-function parseSourceFilter(raw: string | undefined): GenerationSourceFilter {
-  if (raw === "WEB" || raw === "API") return raw;
-  return "";
-}
-
-function parseModeFilter(raw: string | undefined): GenerationModeFilter {
-  if (raw === "BUILT_IN" || raw === "CUSTOM") return raw;
-  return "";
-}
-
-function ViewModeSwitch({
-  currentPage,
-  mode,
-  search,
-  source,
-  status,
-  type,
-  view,
-}: {
-  currentPage: number;
-  mode: GenerationModeFilter;
-  search: string;
-  source: GenerationSourceFilter;
-  status: GenerationStatusFilter;
-  type: GenerationTypeFilter;
-  view: GenerationViewMode;
-}) {
-  const modes: Array<{
-    href: string;
-    icon: typeof Grid2X2;
-    label: string;
-    value: GenerationViewMode;
-  }> = [
-    {
-      href: buildGenerationsFilterUrl({
-        mode,
-        page: currentPage,
-        q: search,
-        source,
-        status,
-        type,
-        view: "card",
-      }),
-      icon: Grid2X2,
-      label: "卡片",
-      value: "card",
-    },
-    {
-      href: buildGenerationsFilterUrl({
-        mode,
-        page: currentPage,
-        q: search,
-        source,
-        status,
-        type,
-        view: "list",
-      }),
-      icon: List,
-      label: "列表",
-      value: "list",
-    },
-  ];
-
-  return (
-    <div className="inline-flex rounded-xl border border-[#e5dec9] bg-[#efeae2]/85 p-1">
-      {modes.map((item) => {
-        const Icon = item.icon;
-        const active = item.value === view;
-        return (
-          <Link
-            key={item.value}
-            href={item.href}
-            className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition sm:text-sm ${
-              active
-                ? "border border-[#e5dec9]/90 bg-white font-semibold text-[#292524] shadow-[0_1px_3px_rgba(41,37,36,0.08)]"
-                : "text-[#787068] hover:text-[#292524]"
-            }`}
-            aria-current={active ? "page" : undefined}
-          >
-            <Icon
-              className={`size-3.5 ${active ? "text-[#c25934]" : "text-[#8c827a]"}`}
-              aria-hidden
-            />
-            {item.label}
-          </Link>
-        );
-      })}
-    </div>
-  );
-}
-
-export default async function AdminGenerationsPage({
-  searchParams,
-}: {
-  searchParams: Promise<Record<string, string | string[] | undefined>>;
+export default async function AdminGenerationsPage(props?: {
+  searchParams?: Promise<Record<string, string | string[] | undefined>>;
 }) {
   try {
     await requireAdminRecord();
@@ -164,156 +43,124 @@ export default async function AdminGenerationsPage({
     redirect("/login");
   }
 
-  const params = await searchParams;
-  const page = Math.max(1, Number(getParamValue(params.page)) || 1);
-  const viewParam = getParamValue(params.view);
-  const view: GenerationViewMode = viewParam === "list" ? "list" : "card";
-  const search = (getParamValue(params.q) ?? "").trim();
-  const statusFilter = parseStatusFilter(getParamValue(params.status));
-  const typeFilter = parseTypeFilter(getParamValue(params.type));
-  const sourceFilter = parseSourceFilter(getParamValue(params.source));
-  const modeFilter = parseModeFilter(getParamValue(params.mode));
+  const params = (await props?.searchParams) ?? {};
+  const filters = parseGenerationsSearchParams(params);
 
   await failStalePendingGenerationJobs();
 
-  const searchWhere: Prisma.GenerationJobWhereInput = search
-    ? {
-        OR: [
-          { id: { contains: search, mode: "insensitive" } },
-          { model: { contains: search, mode: "insensitive" } },
-          { prompt: { contains: search, mode: "insensitive" } },
-          { userId: { contains: search, mode: "insensitive" } },
-          {
-            user: {
-              is: {
-                OR: [
-                  { email: { contains: search, mode: "insensitive" } },
-                  { nickname: { contains: search, mode: "insensitive" } },
-                ],
-              },
-            },
-          },
-        ],
-      }
-    : {};
+  const { hasExtraFilters, searchWhere, visibleWhere } =
+    buildGenerationsWhere(filters);
+  const orderBy = buildGenerationsOrderBy(filters.sort);
 
-  const withSearch = (
-    where: Prisma.GenerationJobWhereInput,
-  ): Prisma.GenerationJobWhereInput =>
-    search ? { AND: [searchWhere, where] } : where;
-
-  const defaultStatusClause: Prisma.GenerationJobWhereInput = {
-    OR: [
-      {
-        status: {
-          in: [
-            GenerationStatus.SUCCEEDED,
-            GenerationStatus.PENDING,
-            GenerationStatus.PROCESSING,
-          ],
-        },
-      },
-      {
-        contractVersion: { gte: 1 },
-        handoffState: "UNKNOWN",
-        status: GenerationStatus.FAILED,
-      },
-    ],
-  };
-
-  const hasExtraFilters = Boolean(
-    statusFilter || typeFilter || sourceFilter || modeFilter,
+  const coordinationWhere = combineGenerationWhere(
+    searchWhere,
+    COORDINATION_STATUS_WHERE,
   );
-
-  let visibleWhere: Prisma.GenerationJobWhereInput;
-  if (!hasExtraFilters) {
-    // Preserve exact query shape when no extra filter parameters are active
-    visibleWhere = withSearch(defaultStatusClause);
-  } else {
-    const andClauses: Prisma.GenerationJobWhereInput[] = [];
-    if (search) andClauses.push(searchWhere);
-
-    if (statusFilter === "") {
-      andClauses.push(defaultStatusClause);
-    } else if (statusFilter === "SUCCEEDED") {
-      andClauses.push({ status: GenerationStatus.SUCCEEDED });
-    } else if (statusFilter === "ACTIVE") {
-      andClauses.push({
-        status: { in: [GenerationStatus.PENDING, GenerationStatus.PROCESSING] },
-      });
-    } else if (statusFilter === "FAILED") {
-      andClauses.push({ status: GenerationStatus.FAILED });
-    } else if (statusFilter === "COORDINATION") {
-      andClauses.push({
-        contractVersion: { gte: 1 },
-        handoffState: "UNKNOWN",
-        status: GenerationStatus.FAILED,
-      });
-    }
-
-    if (typeFilter) {
-      andClauses.push({ generationType: typeFilter as GenerationType });
-    }
-    if (sourceFilter) {
-      andClauses.push({ clientSource: sourceFilter as GenerationClientSource });
-    }
-    if (modeFilter) {
-      andClauses.push({ providerMode: modeFilter as ProviderMode });
-    }
-
-    visibleWhere =
-      andClauses.length === 0
-        ? {}
-        : andClauses.length === 1
-          ? andClauses[0]!
-          : { AND: andClauses };
-  }
-
-  const coordinationWhere = withSearch({
-    contractVersion: { gte: 1 },
-    handoffState: "UNKNOWN",
+  const pendingWhere = combineGenerationWhere(searchWhere, ACTIVE_STATUS_WHERE);
+  const succeededMatchWhere = combineGenerationWhere(visibleWhere, {
+    status: GenerationStatus.SUCCEEDED,
+  });
+  const failedMatchWhere = combineGenerationWhere(visibleWhere, {
     status: GenerationStatus.FAILED,
   });
-  const pendingWhere = withSearch({
-    status: { in: [GenerationStatus.PENDING, GenerationStatus.PROCESSING] },
-  });
 
-  const [storedJobs, totalCount, failedCount, pendingCount, coordinationCount] =
-    await Promise.all([
-      db.generationJob.findMany({
-        include: {
-          images: {
-            include: imageAvailabilityInclude,
-            orderBy: { createdAt: "asc" },
-          },
-          user: {
-            select: {
-              email: true,
-              nickname: true,
-            },
-          },
-          videos: {
-            orderBy: { createdAt: "asc" },
+  const canAggregate = typeof db.generationJob?.aggregate === "function";
+  const canQueryChannels = typeof db.providerChannel?.findMany === "function";
+
+  const [
+    storedJobs,
+    totalCount,
+    failedCount,
+    pendingCount,
+    coordinationCount,
+    succeededCount,
+    failedMatchCount,
+    creditsAggregate,
+    channelRows,
+  ] = await Promise.all([
+    db.generationJob.findMany({
+      include: {
+        apiKey: {
+          select: {
+            id: true,
+            keyPrefix: true,
+            name: true,
           },
         },
-        orderBy: { createdAt: "desc" },
-        skip: (page - 1) * PAGE_SIZE,
-        take: PAGE_SIZE,
-        where: visibleWhere,
-      }),
-      db.generationJob.count({ where: visibleWhere }),
-      db.generationJob.count({
-        where: {
-          attempts: { none: {} },
-          contractVersion: { lt: 1 },
-          status: GenerationStatus.FAILED,
+        images: {
+          include: imageAvailabilityInclude,
+          orderBy: { createdAt: "asc" },
         },
-      }),
-      db.generationJob.count({ where: pendingWhere }),
-      db.generationJob.count({ where: coordinationWhere }),
-    ]);
+        user: {
+          select: {
+            email: true,
+            nickname: true,
+          },
+        },
+        videos: {
+          orderBy: { createdAt: "asc" },
+        },
+      },
+      orderBy,
+      skip: (filters.page - 1) * filters.pageSize,
+      take: filters.pageSize,
+      where: visibleWhere,
+    }),
+    db.generationJob.count({ where: visibleWhere }),
+    db.generationJob.count({
+      where: {
+        attempts: { none: {} },
+        contractVersion: { lt: 1 },
+        status: GenerationStatus.FAILED,
+      },
+    }),
+    db.generationJob.count({ where: pendingWhere }),
+    db.generationJob.count({ where: coordinationWhere }),
+    db.generationJob.count({ where: succeededMatchWhere }),
+    db.generationJob.count({ where: failedMatchWhere }),
+    canAggregate
+      ? db.generationJob.aggregate({
+          _sum: { creditsSpent: true },
+          where: visibleWhere,
+        })
+      : Promise.resolve({ _sum: { creditsSpent: 0 } }),
+    canQueryChannels
+      ? db.providerChannel.findMany({
+          orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }],
+          select: {
+            defaultModel: true,
+            id: true,
+            isActive: true,
+            models: true,
+            name: true,
+            slug: true,
+          },
+        })
+      : Promise.resolve([] as ChannelMetaRow[]),
+  ]);
 
-  const jobs = await projectGenerationSourceUrls(
+  const channelMap = new Map(channelRows.map((ch) => [ch.id, ch]));
+
+  const channelOptions: GenerationChannelOption[] = channelRows.map((ch) => ({
+    id: ch.id,
+    isActive: ch.isActive,
+    name: ch.name,
+    slug: ch.slug,
+  }));
+
+  const modelSuggestionSet = new Set<string>();
+  for (const ch of channelRows) {
+    if (ch.defaultModel) modelSuggestionSet.add(ch.defaultModel);
+    for (const m of ch.models) {
+      if (m) modelSuggestionSet.add(m);
+    }
+  }
+  for (const job of storedJobs) {
+    if (job.model) modelSuggestionSet.add(job.model);
+  }
+  const modelSuggestions = Array.from(modelSuggestionSet).sort();
+
+  const projectedJobs = await projectGenerationSourceUrls(
     storedJobs.map((job) => ({
       ...job,
       images: job.images.map(({ mediaAsset, ...image }) => ({
@@ -322,63 +169,104 @@ export default async function AdminGenerationsPage({
       })),
     })),
   );
-  const totalPages = Math.ceil(totalCount / PAGE_SIZE);
 
-  const extraParams: Record<string, string> = { view };
-  if (search) extraParams.q = search;
-  if (statusFilter) extraParams.status = statusFilter;
-  if (typeFilter) extraParams.type = typeFilter;
-  if (sourceFilter) extraParams.source = sourceFilter;
-  if (modeFilter) extraParams.mode = modeFilter;
+  const jobs = projectedJobs.map((job) => {
+    const channel = job.providerChannelId
+      ? channelMap.get(job.providerChannelId)
+      : undefined;
+    return {
+      ...job,
+      channelName: channel?.name ?? null,
+      channelSlug: channel?.slug ?? null,
+    };
+  });
+
+  // 计算本页已完结记录的平均耗时
+  const durations = jobs
+    .filter((job) => job.completedAt !== null)
+    .map((job) =>
+      Math.max(
+        0,
+        new Date(job.completedAt!).getTime() -
+          new Date(job.startedAt ?? job.createdAt).getTime(),
+      ),
+    );
+  const avgDurationMs =
+    durations.length > 0
+      ? durations.reduce((sum, ms) => sum + ms, 0) / durations.length
+      : null;
+
+  const totalPages = Math.ceil(totalCount / filters.pageSize);
+  const extraParams = buildGenerationsExtraParams(filters);
+  const totalCreditsSpent = creditsAggregate._sum?.creditsSpent ?? 0;
 
   return (
     <main className="pb-16">
-      <section
-        className={`mx-auto grid gap-6 px-5 pt-7 md:px-8 ${
-          view === "list" ? "max-w-[92rem]" : "max-w-7xl"
-        }`}
-      >
+      <section className="mx-auto grid max-w-[96rem] gap-5 px-4 pt-6 md:px-7">
         <AdminPageHeader
-          eyebrow="Generations & Diagnostics"
+          eyebrow="USAGE LOGS & DIAGNOSTICS"
           icon={Activity}
-          title="生成流水与排障"
-          description={`全量监测图文与视频生成记录，点击「排障」可查看只读重试轨迹与上游请求 ID。当前筛选命中 ${totalCount} 条（生成中 ${pendingCount} 条 · 需人工协调 ${coordinationCount} 条）。`}
-          actions={
-            <ViewModeSwitch
-              currentPage={page}
-              mode={modeFilter}
-              search={search}
-              source={sourceFilter}
-              status={statusFilter}
-              type={typeFilter}
-              view={view}
-            />
-          }
+          title="生成使用日志"
+          description="按调用时间轴全量追踪图文与视频生成记录、渠道路由、令牌消耗与延迟耗时；点击行内实体标签可快速下钻筛选，点击「排障」查看只读重试轨迹。"
+        />
+
+        <GenerationsSummaryStrip
+          filters={filters}
+          metrics={{
+            avgDurationMs,
+            coordinationCount,
+            failedMatchCount,
+            pendingCount,
+            succeededCount,
+            totalCount,
+            totalCreditsSpent,
+          }}
         />
 
         <GenerationSearchBar
-          initialValue={search}
-          mode={modeFilter}
-          source={sourceFilter}
-          status={statusFilter}
-          type={typeFilter}
-          view={view}
+          channelId={filters.channelId}
+          channels={channelOptions}
+          coordinationCount={coordinationCount}
+          from={filters.from}
+          initialValue={filters.q}
+          mode={filters.mode}
+          model={filters.model}
+          modelSuggestions={modelSuggestions}
+          pageSize={filters.pageSize}
+          pendingCount={pendingCount}
+          range={filters.range}
+          sort={filters.sort}
+          source={filters.source}
+          status={filters.status}
+          to={filters.to}
+          token={filters.token}
+          type={filters.type}
+          user={filters.user}
         />
 
-        <CleanupFailedButton failedCount={failedCount} />
-
         {jobs.length > 0 ? (
-          <GenerationsBoard jobs={jobs} view={view} />
+          <GenerationsBoard
+            failedCount={failedCount}
+            filters={filters}
+            jobs={jobs}
+          />
         ) : (
-          <div className="studio-card rounded-2xl border border-dashed border-[var(--line)] p-10 text-center text-sm text-[var(--ink-soft)]">
-            {search || hasExtraFilters
-              ? "没有符合当前检索与筛选条件的生成记录。"
-              : "暂无生成记录。"}
+          <div className="studio-card grid gap-4 rounded-2xl border border-dashed border-[var(--line)] p-10 text-center">
+            <p className="text-sm text-[var(--ink-soft)]">
+              {filters.q || hasExtraFilters
+                ? "没有符合当前多维检索与筛选条件的使用日志。"
+                : "暂无生成使用日志。"}
+            </p>
+            {failedCount > 0 ? (
+              <div className="flex justify-center">
+                <CleanupFailedButton compact failedCount={failedCount} />
+              </div>
+            ) : null}
           </div>
         )}
 
         <AdminPagination
-          currentPage={page}
+          currentPage={filters.page}
           totalPages={totalPages}
           basePath="/admin/generations"
           extraParams={extraParams}

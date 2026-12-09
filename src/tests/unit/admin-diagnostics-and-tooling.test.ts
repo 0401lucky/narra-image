@@ -286,7 +286,7 @@ describe("Stage 3 排障抽屉接口与多维运维工具", () => {
       );
     });
 
-    it("服务端页面完整渲染视图切换链接且不从 use client 模块直接调用纯函数", async () => {
+    it("服务端页面以使用日志模式渲染且不从 use client 模块直接调用纯函数", async () => {
       const filterModuleSource = fs.readFileSync(
         path.resolve(process.cwd(), "src/components/admin/generations/filter-url.ts"),
         "utf8",
@@ -294,18 +294,31 @@ describe("Stage 3 排障抽屉接口与多维运维工具", () => {
       expect(filterModuleSource.trimStart().startsWith('"use client"')).toBe(false);
       expect(filterModuleSource.trimStart().startsWith("'use client'")).toBe(false);
 
+      const queryModuleSource = fs.readFileSync(
+        path.resolve(process.cwd(), "src/components/admin/generations/log-query.ts"),
+        "utf8",
+      );
+      expect(queryModuleSource.trimStart().startsWith('"use client"')).toBe(false);
+      expect(queryModuleSource.trimStart().startsWith("'use client'")).toBe(false);
+
       expect(
         buildGenerationsFilterUrl({
+          channelId: "ch_1",
           mode: "BUILT_IN",
+          model: "sora-2",
           page: 2,
+          pageSize: 50,
           q: "sora",
+          range: "7d",
+          sort: "credits_desc",
           source: "API",
           status: "FAILED",
+          token: "bot",
           type: "TEXT_TO_VIDEO",
-          view: "card",
+          user: "alice@example.com",
         }),
       ).toBe(
-        "/admin/generations?view=card&page=2&q=sora&status=FAILED&type=TEXT_TO_VIDEO&source=API&mode=BUILT_IN",
+        "/admin/generations?page=2&q=sora&status=FAILED&type=TEXT_TO_VIDEO&source=API&mode=BUILT_IN&channelId=ch_1&model=sora-2&user=alice%40example.com&token=bot&range=7d&sort=credits_desc&pageSize=50",
       );
 
       const element = await AdminGenerationsPage({
@@ -316,15 +329,15 @@ describe("Stage 3 排障抽屉接口与多维运维工具", () => {
           source: "API",
           status: "FAILED",
           type: "TEXT_TO_VIDEO",
-          view: "list",
         }),
       });
       render(element);
 
-      const cardLink = screen.getByRole("link", { name: "卡片" });
-      expect(cardLink.getAttribute("href")).toBe(
-        "/admin/generations?view=card&page=2&q=sora&status=FAILED&type=TEXT_TO_VIDEO&source=API&mode=BUILT_IN",
-      );
+      // 已彻底移除卡片视图切换
+      expect(screen.queryByRole("link", { name: "卡片" })).not.toBeInTheDocument();
+      // 展示使用日志页头与汇总指标条
+      expect(screen.getByRole("heading", { name: "生成使用日志" })).toBeInTheDocument();
+      expect(screen.getByLabelText("使用日志汇总指标")).toBeInTheDocument();
     });
   });
 });

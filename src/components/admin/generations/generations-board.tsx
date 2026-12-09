@@ -2,39 +2,34 @@
 
 import { useState } from "react";
 
-import {
-  GenerationAdminCard,
-  GenerationAdminList,
-  type GenerationAdminJob,
-} from "@/components/admin/admin-actions";
+import type { GenerationsFilterState } from "./filter-url";
 import { GenerationDiagnosticDrawer } from "./generation-diagnostic-drawer";
+import {
+  GenerationUsageLogTable,
+  type GenerationAdminJob,
+} from "./generation-usage-log-table";
 
 type GenerationsBoardProps = {
+  failedCount?: number;
+  filters?: GenerationsFilterState;
   jobs: GenerationAdminJob[];
-  view: "card" | "list";
 };
 
-export function GenerationsBoard({ jobs, view }: GenerationsBoardProps) {
+export function GenerationsBoard({
+  failedCount,
+  filters,
+  jobs,
+}: GenerationsBoardProps) {
   const [inspectJobId, setInspectJobId] = useState<string | null>(null);
 
   return (
     <>
-      {view === "list" ? (
-        <GenerationAdminList
-          jobs={jobs}
-          onInspectJob={(job) => setInspectJobId(job.id)}
-        />
-      ) : (
-        <div className="grid gap-4 md:grid-cols-2">
-          {jobs.map((job) => (
-            <GenerationAdminCard
-              key={job.id}
-              job={job}
-              onInspectJob={(target) => setInspectJobId(target.id)}
-            />
-          ))}
-        </div>
-      )}
+      <GenerationUsageLogTable
+        failedCount={failedCount}
+        filters={filters}
+        jobs={jobs}
+        onInspectJob={(job) => setInspectJobId(job.id)}
+      />
 
       <GenerationDiagnosticDrawer
         jobId={inspectJobId}

@@ -8,10 +8,14 @@ import { useAdminToast } from "./hooks/use-admin-toast";
 import { AdminConfirmDialog } from "./ui/admin-modal";
 
 type CleanupFailedButtonProps = {
+  compact?: boolean;
   failedCount: number;
 };
 
-export function CleanupFailedButton({ failedCount }: CleanupFailedButtonProps) {
+export function CleanupFailedButton({
+  compact = false,
+  failedCount,
+}: CleanupFailedButtonProps) {
   const router = useRouter();
   const toast = useAdminToast();
   const [isPending, startTransition] = useTransition();
@@ -55,14 +59,7 @@ export function CleanupFailedButton({ failedCount }: CleanupFailedButtonProps) {
 
   return (
     <>
-      <div className="studio-card flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
-        <div className="text-sm text-[var(--ink-soft)]">
-          可清理历史失败任务：
-          <span className="mx-1 font-mono text-base font-semibold tabular-nums text-[var(--ink)]">
-            {failedCount}
-          </span>
-          条（普通失败记录默认折叠，契约协调任务受保护不会被误删）。
-        </div>
+      {compact ? (
         <button
           type="button"
           disabled={disabled}
@@ -70,12 +67,38 @@ export function CleanupFailedButton({ failedCount }: CleanupFailedButtonProps) {
             setError(null);
             setShowConfirm(true);
           }}
-          className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full border border-rose-200 bg-white px-4 py-2 text-xs font-semibold text-rose-600 transition hover:border-rose-400 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-50"
+          title="清理旧版可删除的普通失败任务（v1 契约协调任务受保护）"
+          className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg border border-rose-200 bg-white px-2.5 py-1.5 text-xs font-medium text-rose-600 transition hover:border-rose-400 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-45"
         >
           <Trash2 className="size-3.5" aria-hidden />
-          清理 {failedCount} 条失败记录
+          <span>清理失败</span>
+          <span className="rounded bg-rose-50 px-1 font-mono text-[11px] font-semibold tabular-nums text-rose-700">
+            {failedCount}
+          </span>
         </button>
-      </div>
+      ) : (
+        <div className="studio-card flex flex-col gap-3 p-4 sm:flex-row sm:items-center sm:justify-between">
+          <div className="text-sm text-[var(--ink-soft)]">
+            可清理历史失败任务：
+            <span className="mx-1 font-mono text-base font-semibold tabular-nums text-[var(--ink)]">
+              {failedCount}
+            </span>
+            条（普通失败记录默认折叠，契约协调任务受保护不会被误删）。
+          </div>
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={() => {
+              setError(null);
+              setShowConfirm(true);
+            }}
+            className="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-full border border-rose-200 bg-white px-4 py-2 text-xs font-semibold text-rose-600 transition hover:border-rose-400 hover:bg-rose-50 disabled:cursor-not-allowed disabled:opacity-50"
+          >
+            <Trash2 className="size-3.5" aria-hidden />
+            清理 {failedCount} 条失败记录
+          </button>
+        </div>
+      )}
 
       <AdminConfirmDialog
         open={showConfirm}
