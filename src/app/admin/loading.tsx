@@ -2,7 +2,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 
 export default function AdminLoading() {
   return (
-    <main className="pb-16" aria-busy="true" aria-live="polite">
+    <main className="route-loading-fade pb-16" aria-busy="true" aria-live="polite">
       <section className="mx-auto grid max-w-7xl gap-6 px-5 pt-7 md:px-8">
         <div className="flex flex-col gap-3 border-b border-[var(--admin-line)] pb-5">
           <Skeleton className="h-6 w-24 rounded-full" />

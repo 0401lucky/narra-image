@@ -3,7 +3,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 export default function WorksLoading() {
   return (
     <main
-      className="min-h-screen pb-20"
+      className="route-loading-fade min-h-screen pb-20"
       aria-busy="true"
       aria-live="polite"
       aria-label="作品页加载中"

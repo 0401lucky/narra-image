@@ -1,6 +1,7 @@
 "use client";
 
 import { motion } from "motion/react";
+import { MOTION_SPRING } from "@/lib/motion";
 
 import { cn } from "@/lib/utils";
 
@@ -48,7 +49,7 @@ export function AdminSwitch({
     >
       <motion.div
         layout
-        transition={{ damping: 28, stiffness: 420, type: "spring" }}
+        transition={MOTION_SPRING.snappy}
         className={cn(
           "rounded-full bg-white shadow-xs",
           isSmall ? "size-3.5" : "size-4.5",

@@ -2,6 +2,7 @@
 
 import { X } from "lucide-react";
 import { motion } from "motion/react";
+import { MOTION_SPRING, MOTION_TRANSITION } from "@/lib/motion";
 import { useEffect, useId, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
@@ -67,7 +68,7 @@ export function AdminDrawer({
       key="admin-drawer-backdrop"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
-      transition={{ duration: 0.18, ease: "easeOut" }}
+      transition={MOTION_TRANSITION.fade}
       className="fixed inset-0 z-[100] flex justify-end bg-black/45 backdrop-blur-[2px]"
       onClick={() => {
         if (!busy) onClose();
@@ -76,7 +77,7 @@ export function AdminDrawer({
       <motion.div
         initial={{ x: "100%" }}
         animate={{ x: 0 }}
-        transition={{ damping: 30, stiffness: 300, type: "spring" }}
+        transition={MOTION_SPRING.panel}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}

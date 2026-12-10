@@ -5,6 +5,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { motion } from "motion/react";
+import { MOTION_TRANSITION } from "@/lib/motion";
 import { X } from "lucide-react";
 
 import { getThumbUrl } from "@/lib/image-url";
@@ -54,7 +55,7 @@ export function ImageLightbox({
     <motion.div
       initial={{ opacity: 0 }}
       animate={{ opacity: isClosing ? 0 : 1 }}
-      transition={{ duration: isClosing ? 0.16 : 0.2, ease: "easeOut" }}
+      transition={isClosing ? MOTION_TRANSITION.exit : MOTION_TRANSITION.enter}
       onAnimationComplete={() => {
         if (isClosing) onClose();
       }}
@@ -76,7 +77,7 @@ export function ImageLightbox({
       <motion.div
         initial={{ scale: 0.96 }}
         animate={{ scale: isClosing ? 0.97 : 1 }}
-        transition={{ duration: isClosing ? 0.16 : 0.2, ease: "easeOut" }}
+        transition={isClosing ? MOTION_TRANSITION.exit : MOTION_TRANSITION.enter}
         className="flex max-h-[90vh] max-w-[90vw] flex-col items-center gap-4"
         onClick={(event) => event.stopPropagation()}
       >

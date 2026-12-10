@@ -4,10 +4,12 @@ import { MotionConfig, motion } from "motion/react";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 
+import { MOTION_DURATION, MOTION_EASE } from "@/lib/motion";
+
 import { RouteProgressBar } from "./route-progress-bar";
 
 // 舒展克制的减速曲线：无回弹、不拖泥带水
-const EASE_OUT_SOFT: [number, number, number, number] = [0.22, 1, 0.36, 1];
+const EASE_OUT_SOFT = MOTION_EASE.out;
 
 // 锁定视口高度的沉浸式工作台：只做极轻淡入，不加 y 位移，避免画布/固定浮层抖动
 const FULL_VIEWPORT_ROUTES = new Set(["/create", "/video"]);
@@ -35,18 +37,18 @@ export function PageTransition({ children }: { children: React.ReactNode }) {
     ? {
         animate: { opacity: 1, y: 0 },
         initial: false as const,
-        transition: { duration: 0 },
+        transition: { duration: MOTION_DURATION.instant },
       }
     : isFullViewportPage || isHomePage
       ? {
           animate: { opacity: 1 },
           initial: { opacity: 0.25 },
-          transition: { duration: 0.18, ease: EASE_OUT_SOFT },
+          transition: { duration: MOTION_DURATION.fast, ease: EASE_OUT_SOFT },
         }
       : {
           animate: { opacity: 1, y: 0 },
           initial: { opacity: 0, y: 6 },
-          transition: { duration: 0.22, ease: EASE_OUT_SOFT },
+          transition: { duration: MOTION_DURATION.base, ease: EASE_OUT_SOFT },
         };
 
   return (

@@ -1,3 +1,5 @@
+import { MOTION_DURATION, MOTION_EASE } from "@/lib/motion";
+
 import type { HomeScene } from "./types";
 
 export const HERO_SCENES = [
@@ -45,9 +47,9 @@ export const HOME_MOTION = {
   clipboardDeadlineMs: 5000,
   dustParticles: 32,
   maxPixelRatio: 2,
-  revealDuration: 0.75,
+  revealDuration: MOTION_DURATION.reveal,
   revealOffset: 24,
-  ease: [0.22, 1, 0.36, 1] as [number, number, number, number],
+  ease: MOTION_EASE.out,
 } as const;
 
 export const HOME_MEDIA = {

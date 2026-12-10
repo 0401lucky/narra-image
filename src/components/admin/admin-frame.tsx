@@ -12,6 +12,7 @@ import {
   X,
 } from "lucide-react";
 import { motion } from "motion/react";
+import { MOTION_SPRING, MOTION_TRANSITION } from "@/lib/motion";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
@@ -246,14 +247,14 @@ export function AdminFrame({
                 <motion.div
                   initial={{ opacity: 0 }}
                   animate={{ opacity: 1 }}
-                  transition={{ duration: 0.18 }}
+                  transition={MOTION_TRANSITION.fade}
                   className="fixed inset-0 bg-[#292524]/30 backdrop-blur-xs"
                   onClick={() => setIsMobileMenuOpen(false)}
                 />
                 <motion.div
                   initial={{ x: "-100%" }}
                   animate={{ x: 0 }}
-                  transition={{ damping: 28, stiffness: 260, type: "spring" }}
+                  transition={MOTION_SPRING.panel}
                   role="dialog"
                   aria-modal="true"
                   aria-label="后台导航抽屉"
@@ -449,7 +450,7 @@ export function AdminFrame({
             key={pathname}
             initial={{ opacity: 0, y: 4 }}
             animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+            transition={MOTION_TRANSITION.enter}
             className="admin-content w-full flex-1"
           >
             {children}

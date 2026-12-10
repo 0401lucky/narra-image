@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { motion } from "motion/react";
+import { MOTION_SPRING } from "@/lib/motion";
 
 import { cn } from "@/lib/utils";
 
@@ -51,7 +52,7 @@ export function DesktopNavLinks({ activeHref, links }: DesktopNavLinksProps) {
               <motion.span
                 layoutId="site-nav-underline"
                 aria-hidden="true"
-                transition={{ damping: 32, stiffness: 420, type: "spring" }}
+                transition={MOTION_SPRING.snappy}
                 className="absolute inset-x-3.5 bottom-1 h-[2px] rounded-full bg-[var(--accent)] xl:inset-x-4"
               />
             ) : null}

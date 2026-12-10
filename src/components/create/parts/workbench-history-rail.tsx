@@ -19,6 +19,7 @@ import {
 import { Alert } from "@/components/ui/alert";
 import { getThumbUrl } from "@/lib/image-url";
 import { isImageAvailable } from "@/lib/storage/image-availability";
+import { motionIndexStyle } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 
 import type { GenerationItem } from "../types";
@@ -197,7 +198,7 @@ export function WorkbenchHistoryRail({
             </div>
           ) : (
             <ul className="space-y-2">
-              {records.map((record) => {
+              {records.map((record, recordIndex) => {
                 const isSelected = record.id === selectedId;
                 const isChecked = checkedIds.has(record.id);
                 const firstImage = record.images[0] ?? null;
@@ -210,8 +211,9 @@ export function WorkbenchHistoryRail({
                 return (
                   <li
                     key={record.id}
+                    style={motionIndexStyle(recordIndex)}
                     className={cn(
-                      "group relative rounded-2xl border transition",
+                      "motion-fade-up group relative rounded-2xl border transition",
                       isSelected
                         ? "border-[#cf8f5a] bg-[#fffaf2] shadow-[0_10px_24px_rgba(84,52,29,0.1)] ring-1 ring-[#d9643a]/15"
                         : "border-[var(--line)]/70 bg-[#fffaf2]/58 hover:border-[#cfa27a] hover:bg-[#fffaf2]/92",

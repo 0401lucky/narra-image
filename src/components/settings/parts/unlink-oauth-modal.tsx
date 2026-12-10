@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "motion/react";
+import { MOTION_TRANSITION } from "@/lib/motion";
 import { AlertTriangle, Loader2, X } from "lucide-react";
 
 import { Alert } from "@/components/ui/alert";
@@ -59,7 +60,7 @@ export function UnlinkOAuthModal({
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.16, ease: "easeOut" }}
+          transition={MOTION_TRANSITION.fade}
           className="fixed inset-0 z-[105] flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm"
           onClick={() => {
             if (!unlinking) onCancel();
@@ -72,7 +73,7 @@ export function UnlinkOAuthModal({
             initial={{ opacity: 0, scale: 0.96, y: 8 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.97, y: 4 }}
-            transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+            transition={MOTION_TRANSITION.enter}
             className="admin-floating-surface relative w-full max-w-md rounded-[1.8rem] p-6"
             onClick={(event) => event.stopPropagation()}
           >

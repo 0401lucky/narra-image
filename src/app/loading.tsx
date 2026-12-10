@@ -3,7 +3,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 export default function Loading() {
   return (
     <main
-      className="min-h-screen bg-[var(--surface)] pb-20 text-[var(--ink)]"
+      className="route-loading-fade min-h-screen bg-[var(--surface)] pb-20 text-[var(--ink)]"
       aria-busy="true"
       aria-live="polite"
       aria-label="页面加载中"

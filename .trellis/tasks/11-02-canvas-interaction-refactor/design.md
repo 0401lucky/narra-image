@@ -1,5 +1,21 @@
 # Canvas Interaction Refactor Design
 
+## Active Revision 3: Motion System Design
+
+- Tokens: `MOTION_EASE` (`[0.22,1,0.36,1]`), `MOTION_DURATION`
+  (`instant/fast/base/slow/reveal`), `MOTION_SPRING` (`snappy/panel/sheet`) and
+  `MOTION_TRANSITION` presets in `src/lib/motion.ts`; matching
+  `--motion-ease-*` / `--motion-duration-*` CSS variables.
+- CSS utilities `motion-fade-up`, `motion-pop`, `motion-fade` and a stagger
+  helper driven by `--motion-index` (capped delay). All use `backwards` fill and
+  only transform/opacity, so remount-keyed lists animate once and polling
+  updates (same keys) do not replay.
+- Route shell keeps enter-only motion (no AnimatePresence exit) with lighter
+  treatment for full-viewport workbenches.
+- Canvas: dock, camera, lookup, editor, image toolbar and empty state get short
+  CSS entrances; Flow nodes only fade (opacity) so xyflow measurement/handles
+  are unaffected. Press feedback on dock/action buttons uses transform only.
+
 ## Active Revision 2 Approved Design
 
 Status: revision 2 approved on 2026-11-04; see

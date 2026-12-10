@@ -1,5 +1,15 @@
 # Canvas Interaction Refactor Implementation Plan
 
+## Active Revision 3: Motion System Execution
+
+1. Add `src/lib/motion.ts` and CSS motion layer in `globals.css`.
+2. Migrate existing Motion call sites (admin, settings, works, marketing nav,
+   create modals, prompt/lightbox) to shared presets.
+3. Add entrances to create workbench result/history, video stage/history,
+   canvas overlays, loading skeletons and route shell.
+4. Validate: `pnpm lint`, `pnpm exec tsc --noEmit`, affected vitest suites and
+   full non-DB vitest when resources allow. No commit.
+
 ## Active Revision 2 Plan And Approval Gate
 
 Revision 2 implements the unified creation-card/bottom-dock proposal at the top

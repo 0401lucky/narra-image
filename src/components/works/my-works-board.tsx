@@ -18,6 +18,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { motion, AnimatePresence } from "motion/react";
+import { MOTION_SPRING, MOTION_TRANSITION, motionStagger } from "@/lib/motion";
 
 import type { SerializedWork } from "@/lib/prisma-mappers";
 import { downloadImage } from "@/components/works/download-image";
@@ -392,9 +393,8 @@ export function MyWorksBoard({
                   initial={{ opacity: 0, y: 10 }}
                   animate={{ opacity: 1, y: 0 }}
                   transition={{
-                    delay: Math.min((index % 18) * 0.018, 0.22),
-                    duration: 0.22,
-                    ease: "easeOut",
+                    ...MOTION_TRANSITION.enter,
+                    delay: motionStagger(index % 18, 0.018, 0.22),
                   }}
                   onClick={() => {
                     setSelectedWorkId(work.id);
@@ -734,7 +734,7 @@ export function MyWorksBoard({
               initial={{ y: "100%" }}
               animate={{ y: 0 }}
               exit={{ y: "100%" }}
-              transition={{ type: "spring", damping: 25, stiffness: 250 }}
+              transition={MOTION_SPRING.sheet}
               className="fixed inset-x-0 bottom-0 z-50 max-h-[85vh] rounded-t-[2rem] bg-[#fffaf2]/96 border-t border-[var(--line)] shadow-[0_-10px_35px_rgba(94,58,33,0.15)] overflow-y-auto pb-8 backdrop-blur-md xl:hidden"
             >
               <div className="sticky top-0 bg-[#fffaf2]/96 backdrop-blur-md pt-3 pb-1 px-6 border-b border-[var(--line)]/50 z-10">
@@ -898,7 +898,7 @@ export function MyWorksBoard({
               initial={{ y: "100%" }}
               animate={{ y: 0 }}
               exit={{ y: "100%" }}
-              transition={{ type: "spring", damping: 25, stiffness: 250 }}
+              transition={MOTION_SPRING.sheet}
               className="fixed inset-x-0 bottom-0 z-50 rounded-t-[2rem] bg-[#fffaf2]/96 border-t border-[var(--line)] shadow-[0_-10px_35px_rgba(94,58,33,0.15)] overflow-y-auto pb-8 backdrop-blur-md xl:hidden"
             >
               <div className="sticky top-0 bg-[#fffaf2]/96 backdrop-blur-md pt-3 pb-1 px-6 border-b border-[var(--line)]/50 z-10">

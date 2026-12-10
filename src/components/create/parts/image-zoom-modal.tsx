@@ -3,6 +3,7 @@
 // 图片放大遮罩。完全独立的展示组件，无内部状态（除动画）。
 import { Download, ImagePlus, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
+import { MOTION_TRANSITION } from "@/lib/motion";
 import { useEffect } from "react";
 import { cn } from "@/lib/utils";
 import { useCanvasMobileViewport } from "../hooks/use-canvas-mobile-viewport";
@@ -39,7 +40,7 @@ export function ImageZoomModal({ src, meta, onClose, onDownload, onUseForEdit }:
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.2 }}
+          transition={MOTION_TRANSITION.fade}
           className={cn("fixed inset-0 z-50 flex select-none items-center justify-center bg-black/80 p-4 backdrop-blur-md", styles.visibleDialogBackdrop, styles.imageViewer)}
           style={viewport.style}
           onClick={onClose}
@@ -59,7 +60,7 @@ export function ImageZoomModal({ src, meta, onClose, onDownload, onUseForEdit }:
             initial={{ scale: 0.96, opacity: 0 }}
             animate={{ scale: 1, opacity: 1 }}
             exit={{ scale: 0.96, opacity: 0 }}
-            transition={{ duration: 0.2, ease: "easeOut" }}
+            transition={MOTION_TRANSITION.enter}
             src={src}
             alt="放大查看"
             decoding="async"

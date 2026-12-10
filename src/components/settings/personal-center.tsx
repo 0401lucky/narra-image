@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useCallback, useRef, useState } from "react";
 import { motion } from "motion/react";
+import { MOTION_SPRING, MOTION_TRANSITION } from "@/lib/motion";
 
 import { cn } from "@/lib/utils";
 import {
@@ -360,7 +361,7 @@ export function PersonalCenter({
                     <motion.span
                       layoutId="settings-tab-pill"
                       aria-hidden="true"
-                      transition={{ damping: 32, stiffness: 420, type: "spring" }}
+                      transition={MOTION_SPRING.snappy}
                       className="absolute inset-0 rounded-2xl border border-[var(--accent)]/25 bg-white/95 shadow-[0_6px_18px_rgba(94,58,33,0.08)]"
                     />
                   ) : null}
@@ -397,7 +398,7 @@ export function PersonalCenter({
           role="tabpanel"
           initial={{ opacity: 0, y: 6 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+          transition={MOTION_TRANSITION.enter}
           className="min-w-0"
         >
           {activeTab === "profile" ? (

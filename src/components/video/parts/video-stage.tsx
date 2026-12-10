@@ -15,7 +15,7 @@ export function VideoStage({ generation, onDownload, onRetry }: VideoStageProps)
   if (!generation) {
     return (
       <div className="flex flex-1 items-center justify-center p-8">
-        <div className="flex flex-col items-center gap-3 text-center text-[var(--ink-soft)]/70">
+        <div className="motion-fade-up flex flex-col items-center gap-3 text-center text-[var(--ink-soft)]/70">
           <Video className="size-12" />
           <p className="text-sm">在左侧输入提示词，开始生成你的第一段视频</p>
         </div>
@@ -27,7 +27,7 @@ export function VideoStage({ generation, onDownload, onRetry }: VideoStageProps)
 
   return (
     <div className="flex flex-1 flex-col items-center justify-center gap-5 overflow-y-auto p-6 md:p-10">
-      <div className="flex w-full max-w-3xl flex-col items-center">
+      <div key={`${generation.id}-${generation.status}`} className="motion-fade-up flex w-full max-w-3xl flex-col items-center">
         {generation.status === "pending" && (
           <VideoGeneratingProgress startedAt={generation.startedAt ?? generation.createdAt} />
         )}

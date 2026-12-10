@@ -5,6 +5,7 @@
 // 单条生成消息气泡（用户提示 + Narra 结果）。
 import { AlertTriangle, Clock3, Download, ImagePlus, RotateCcw, Ruler, SlidersHorizontal, Sparkles, X, ZoomIn } from "lucide-react";
 import { motion } from "motion/react";
+import { MOTION_EASE } from "@/lib/motion";
 import { useState } from "react";
 
 import { getAspectRatio as getGenerationAspectRatio } from "@/lib/generation/sizes";
@@ -142,7 +143,7 @@ export function GenerationBubble({
               className="space-y-3"
               initial={sawPending ? { opacity: 0, scale: 0.97, y: 10 } : false}
               animate={{ opacity: 1, scale: 1, y: 0 }}
-              transition={{ duration: 0.5, ease: [0.22, 1, 0.36, 1] }}
+              transition={{ duration: 0.5, ease: MOTION_EASE.out }}
             >
               <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--ink-soft)]">
                 <span>结果 {generation.images.length}</span>

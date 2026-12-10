@@ -4,6 +4,7 @@
 import { CheckCircle2, Loader2, XCircle } from "lucide-react";
 
 import type { GenerationItem } from "@/components/create/types";
+import { motionIndexStyle } from "@/lib/motion";
 
 type VideoHistoryRailProps = {
   generations: GenerationItem[];
@@ -23,7 +24,7 @@ export function VideoHistoryRail({ generations, selectedId, onSelect }: VideoHis
   return (
     <div className="shrink-0 border-t border-[var(--line)]/60 bg-[#f6efe6]/82 px-4 py-3 backdrop-blur-md">
       <div className="premium-scrollbar flex gap-3 overflow-x-auto pb-1">
-        {generations.map((generation) => {
+        {generations.map((generation, index) => {
           const video = generation.videos?.[0];
           const isSelected = generation.id === selectedId;
           return (
@@ -31,8 +32,9 @@ export function VideoHistoryRail({ generations, selectedId, onSelect }: VideoHis
               key={generation.id}
               type="button"
               onClick={() => onSelect(generation.id)}
+              style={motionIndexStyle(index)}
               title={generation.prompt}
-              className={`relative h-16 w-24 shrink-0 overflow-hidden rounded-lg border-2 bg-[#cfc6b8] transition ${
+              className={`motion-pop relative h-16 w-24 shrink-0 overflow-hidden rounded-lg border-2 bg-[#cfc6b8] transition ${
                 isSelected ? "border-[var(--accent)]" : "border-transparent hover:border-[var(--line)]"
               }`}
             >

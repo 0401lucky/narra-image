@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { motion } from "motion/react";
+import { MOTION_SPRING } from "@/lib/motion";
 import type { LucideIcon } from "lucide-react";
 
 import { cn } from "@/lib/utils";
@@ -66,7 +67,7 @@ export function AdminTabs<T extends string = string>({
             {active ? (
               <motion.div
                 layoutId={layoutId}
-                transition={{ damping: 32, stiffness: 380, type: "spring" }}
+                transition={MOTION_SPRING.snappy}
                 className={cn(
                   "absolute inset-0 rounded-lg bg-white shadow-[0_1px_3px_rgba(41,37,36,0.08),0_1px_1px_rgba(41,37,36,0.04)]",
                   tone === "accent"
@@ -154,7 +155,7 @@ export function AdminLinkTabs({
             {active ? (
               <motion.div
                 layoutId={layoutId}
-                transition={{ damping: 32, stiffness: 380, type: "spring" }}
+                transition={MOTION_SPRING.snappy}
                 className="absolute inset-0 rounded-lg border border-[#e5dec9]/90 bg-white shadow-[0_1px_3px_rgba(41,37,36,0.08),0_1px_1px_rgba(41,37,36,0.04)]"
               />
             ) : null}

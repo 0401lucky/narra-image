@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { motion } from "motion/react";
+import { MOTION_SPRING } from "@/lib/motion";
 
 import { cn } from "@/lib/utils";
 import {
@@ -81,7 +82,7 @@ export function AdminNav({
                 {isActive ? (
                   <motion.div
                     layoutId={`admin-nav-pill-${layoutNamespace}`}
-                    transition={{ damping: 32, stiffness: 380, type: "spring" }}
+                    transition={MOTION_SPRING.snappy}
                     className="absolute inset-0 rounded-xl border border-[#c25934]/20 bg-[#f9e6df] shadow-[0_1px_2px_rgba(194,89,52,0.06),inset_0_1px_0_rgba(255,255,255,0.75)]"
                   />
                 ) : null}

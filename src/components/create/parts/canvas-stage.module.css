@@ -241,9 +241,12 @@
 .canvasLookup .nodePicker select { border-color: transparent; background: transparent; font-size: 0.7rem; }
 .nodePicker { display: flex; flex: 1; align-items: center; gap: 0.5rem; min-width: 10rem; color: #81614a; }
 .nodePicker select { flex: 1; width: 100%; min-width: 0; padding: 0.45rem; border: 1px solid #decfbb; border-radius: 0.55rem; background: #fffaf3; color: var(--ink); font-size: 0.75rem; }
-.dockPosition { position: absolute; z-index: 22; right: 0.8rem; bottom: max(1rem, env(safe-area-inset-bottom)); left: 0.8rem; display: flex; justify-content: center; pointer-events: none; }
+.dockPosition { position: absolute; z-index: 22; right: 0.8rem; bottom: max(1rem, env(safe-area-inset-bottom)); left: 0.8rem; display: flex; justify-content: center; pointer-events: none; animation: canvasFade var(--motion-duration-base) var(--motion-ease-out) backwards; }
 .dock, .cameraDock { display: flex; align-items: center; gap: 0.25rem; border: 1px solid var(--canvas-dock-line); border-radius: 0.95rem; padding: 0.35rem; background: var(--canvas-dock); box-shadow: 0 10px 32px rgb(80 47 23 / 12%); backdrop-filter: blur(16px); }
+.cameraDock { animation: canvasFade var(--motion-duration-fast) var(--motion-ease-out) backwards; }
 .dock { max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: thin; pointer-events: auto; }
+.dockButton { transition: transform var(--motion-duration-fast) var(--motion-ease-out), background-color var(--motion-duration-fast) ease, color var(--motion-duration-fast) ease; }
+.dockButton:active { transform: scale(0.96); }
 .dockButton { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; gap: 0.45rem; min-width: 40px; min-height: 40px; padding: 0.5rem; border-radius: 0.65rem; color: #84664e; cursor: pointer; }
 .dockButton:hover { color: #593a25; background: #f1e6d6; }
 .dockButton[aria-pressed="true"] { color: #9b4828; background: #f2dfcb; }
@@ -393,6 +396,28 @@
   .metadataActions .saveButton { padding: 0.5rem; font-size: 0.65rem; }
 }
 
+/* Revision 3 motion: overlays enter once on mount. Measured overlays (dock,
+   camera, image toolbar) only fade: rects include transforms and no observer
+   fires when a transform ends, so translating them would skew placement.
+   transform, so canvas cards only fade and never animate geometry or camera.
+   Replaced cards are excluded so an opening editor cannot flash the hidden card. */
+.node:not(.replacedCard) { animation: canvasFade var(--motion-duration-base) var(--motion-ease-out) backwards; }
+.nodeEditor { animation: canvasPop var(--motion-duration-base) var(--motion-ease-out) backwards; }
+.touchStage .nodeEditor { animation-name: canvasFadeUp; }
+.contextToolbar { animation: canvasFade var(--motion-duration-fast) var(--motion-ease-out) backwards; }
+.canvasLookup { animation: canvasFade var(--motion-duration-base) var(--motion-ease-out) backwards; }
+.emptyCanvas { animation: canvasFade var(--motion-duration-slow) var(--motion-ease-out) backwards; }
+.dialogBackdrop { animation: canvasFade var(--motion-duration-fast) ease-out backwards; }
+.dialog { animation: canvasPop var(--motion-duration-base) var(--motion-ease-out) backwards; }
+.newButton, .saveButton, .runButton { transition: transform var(--motion-duration-fast) var(--motion-ease-out), background-color 150ms ease, border-color 150ms ease; }
+.newButton:active:not(:disabled), .saveButton:active:not(:disabled), .runButton:active:not(:disabled) { transform: scale(0.97); }
+
 @media (prefers-reduced-motion: reduce) {
   .stage button { transition: none; }
+  .node, .nodeEditor, .contextToolbar, .canvasLookup, .emptyCanvas, .dialog, .dialogBackdrop, .dockPosition, .cameraDock { animation: none; }
+  .dockButton:active, .newButton:active, .saveButton:active, .runButton:active { transform: none; }
 }
+
+@keyframes canvasFade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes canvasFadeUp { from { opacity: 0; transform: translate3d(0, 12px, 0); } to { opacity: 1; transform: translate3d(0, 0, 0); } }
+@keyframes canvasPop { from { opacity: 0; transform: translate3d(0, 6px, 0) scale(0.985); } to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); } }

@@ -2,6 +2,7 @@
 
 import { Copy, X } from "lucide-react";
 import { motion } from "motion/react";
+import { MOTION_TRANSITION } from "@/lib/motion";
 import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 
@@ -53,14 +54,14 @@ export function PromptModal({
     <motion.div
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
-      transition={{ duration: 0.16, ease: "easeOut" }}
+      transition={MOTION_TRANSITION.fade}
       className="fixed inset-0 z-[100] flex items-center justify-center bg-black/55 p-4 backdrop-blur-[3px]"
       onClick={onClose}
     >
       <motion.div
         initial={{ opacity: 0, scale: 0.96, y: 8 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
-        transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+        transition={MOTION_TRANSITION.enter}
         role="dialog"
         aria-modal="true"
         aria-label="完整提示词"

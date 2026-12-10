@@ -20,6 +20,16 @@
   --font-mono:
     "JetBrains Mono", "SFMono-Regular", "Cascadia Code", "Consolas",
     "Liberation Mono", monospace;
+  /* Shared motion tokens. Keep them independent from color/layout tokens so
+     product surfaces can share timing without coupling their visual themes. */
+  --motion-ease-out: cubic-bezier(0.22, 1, 0.36, 1);
+  --motion-ease-in: cubic-bezier(0.4, 0, 1, 1);
+  --motion-ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+  --motion-duration-instant: 120ms;
+  --motion-duration-fast: 160ms;
+  --motion-duration-base: 220ms;
+  --motion-duration-slow: 320ms;
+  --motion-duration-reveal: 750ms;
 }
 
 @theme {
@@ -772,8 +782,70 @@ html {
   animation: skeleton-fade-in 0.4s ease-out forwards;
 }
 
+/* Shared motion primitives. They intentionally avoid layout and filter
+   interpolation so polling, canvas measurement and responsive reflow stay stable. */
+@keyframes motion-fade-up {
+  from { opacity: 0; transform: translate3d(0, 10px, 0); }
+  to { opacity: 1; transform: translate3d(0, 0, 0); }
+}
+
+@keyframes motion-pop {
+  from { opacity: 0; transform: translate3d(0, 6px, 0) scale(0.985); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+
+@keyframes motion-fade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.motion-fade-up,
+.motion-pop,
+.motion-fade {
+  --motion-delay: calc(min(var(--motion-index, 0), 8) * 30ms);
+  animation-delay: var(--motion-delay);
+  animation-duration: var(--motion-duration-base);
+  animation-timing-function: var(--motion-ease-out);
+  animation-iteration-count: 1;
+  animation-fill-mode: backwards;
+}
+
+.motion-fade-up { animation-name: motion-fade-up; }
+.motion-pop { animation-name: motion-pop; }
+.motion-fade { animation-name: motion-fade; }
+
+.motion-interactive {
+  transition: transform var(--motion-duration-fast) var(--motion-ease-out), opacity var(--motion-duration-fast) ease;
+}
+.motion-interactive:hover { transform: translate3d(0, -2px, 0); }
+.motion-interactive:active { transform: translate3d(0, 0, 0) scale(0.985); }
+
+/* 路由切换的加载骨架：延迟淡入，避免快速导航时闪现；只动画透明度。 */
+@keyframes route-loading-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.route-loading-fade {
+  animation: route-loading-fade-in var(--motion-duration-base) var(--motion-ease-out) 120ms backwards;
+}
+
 /* 全局 a11y 兜底：尊重用户的 reduced-motion 偏好，关掉所有动画/过渡 */
 @media (prefers-reduced-motion: reduce) {
+  .motion-fade-up,
+  .motion-pop,
+  .motion-fade {
+    animation-name: none;
+    opacity: 1;
+    transform: none;
+  }
+
+  .motion-interactive,
+  .motion-interactive:hover,
+  .motion-interactive:active {
+    transform: none;
+  }
+
   *,
   *::before,
   *::after {

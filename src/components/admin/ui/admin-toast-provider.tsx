@@ -8,6 +8,7 @@ import {
   X,
 } from "lucide-react";
 import { motion } from "motion/react";
+import { MOTION_TRANSITION } from "@/lib/motion";
 import {
   useCallback,
   useEffect,
@@ -150,7 +151,7 @@ export function AdminToastProvider({ children }: AdminToastProviderProps) {
                   key={toast.id}
                   initial={{ opacity: 0, scale: 0.96, y: 12 }}
                   animate={{ opacity: 1, scale: 1, y: 0 }}
-                  transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+                  transition={MOTION_TRANSITION.enter}
                   role={toast.variant === "error" ? "alert" : "status"}
                   className={cn(
                     "admin-floating-surface pointer-events-auto flex items-start gap-3 rounded-2xl border p-3.5 shadow-xl",

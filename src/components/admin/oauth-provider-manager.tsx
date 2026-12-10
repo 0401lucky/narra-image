@@ -2,6 +2,7 @@
 
 import { ExternalLink, Loader2, Save, Shield } from "lucide-react";
 import { motion } from "motion/react";
+import { MOTION_TRANSITION } from "@/lib/motion";
 import { useState } from "react";
 
 import { Alert } from "@/components/ui/alert";
@@ -199,7 +200,7 @@ export function OAuthProviderManager({
               <motion.div
                 initial={{ opacity: 0, y: -4 }}
                 animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.16, ease: "easeOut" }}
+                transition={MOTION_TRANSITION.fade}
                 className="mt-5 grid gap-4 border-t border-[var(--line)] pt-5 md:max-w-2xl"
               >
                 <label className="grid gap-1.5">

@@ -1,5 +1,30 @@
 # Canvas interaction refactor
 
+## Active Revision 3: Full-Site Motion System (Scope 1)
+
+Status: the user approved scope 1, a full-site motion redesign, on 2026-12-10.
+This authorizes implementation and local checks only; no commit, push or
+deployment. Revision 2 below is delivered and stays unchanged in behavior.
+
+Requirements:
+
+- M1: One shared motion vocabulary (`src/lib/motion.ts` + CSS custom properties
+  in `globals.css`) replaces ad-hoc durations, easings and spring presets.
+- M2: Cohesive entrance/feedback motion on homepage, `/create` (workbench and
+  canvas overlays), `/video`, `/works`, `/settings`, `/admin` and global route
+  transitions, plus loading skeletons.
+- M3: Performance: animate only `transform`/`opacity`; never animate blur or
+  `backdrop-filter`; no per-frame React state; never animate React Flow node
+  geometry or the scene camera; entrance animations use `backwards` fill so they
+  cannot override later state styles (for example `.replacedCard`).
+- M4: `prefers-reduced-motion` disables movement through both the CSS fallback
+  and Motion's `MotionConfig reducedMotion="user"`.
+- M5: Functionality, accessibility roles, canvas placement measurement, IME and
+  test contracts are unchanged.
+
+Out of scope: new dependencies, View Transitions API, exit animations for App
+Router pages (frozen-router workarounds), physical-device acceptance.
+
 ## Active Revision 2: Unified Creation Cards And Bottom Dock
 
 ### Status And Goal

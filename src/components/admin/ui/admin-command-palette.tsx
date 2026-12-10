@@ -2,6 +2,7 @@
 
 import { ArrowRight, Search, X } from "lucide-react";
 import { motion } from "motion/react";
+import { MOTION_TRANSITION } from "@/lib/motion";
 import { useRouter } from "next/navigation";
 import {
   useEffect,
@@ -110,14 +111,14 @@ export function AdminCommandPalette({
       key="admin-cmd-backdrop"
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
-      transition={{ duration: 0.15, ease: "easeOut" }}
+      transition={MOTION_TRANSITION.fade}
       className="fixed inset-0 z-[110] flex items-start justify-center bg-black/50 px-4 pt-[12vh] backdrop-blur-[3px]"
       onClick={closePalette}
     >
       <motion.div
         initial={{ opacity: 0, scale: 0.96, y: -8 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
-        transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+        transition={MOTION_TRANSITION.enter}
         role="dialog"
         aria-modal="true"
         aria-label="后台快捷跳转面板"

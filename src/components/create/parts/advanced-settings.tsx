@@ -3,6 +3,7 @@
 // 高级设置面板（折叠展开），承担所有"次要参数"输入：
 // 自定义尺寸、张数、质量、格式、压缩、审核、负向提示词，以及移动端的渠道/模型选择。
 import { AnimatePresence, motion } from "motion/react";
+import { MOTION_TRANSITION } from "@/lib/motion";
 import { useId } from "react";
 
 import { imageSizeLimits } from "@/lib/generation/sizes";
@@ -106,7 +107,7 @@ export function AdvancedSettings({
           initial={{ opacity: 0, y: -8 }}
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: -8 }}
-          transition={{ duration: 0.2, ease: "easeOut" }}
+          transition={MOTION_TRANSITION.enter}
           className="max-h-[42vh] overflow-y-auto md:max-h-[42vh] max-md:max-h-none max-md:overflow-visible rounded-b-[1.25rem] border-t border-[var(--line)]/50 bg-[var(--surface)]/50 p-3 sm:max-h-[52vh] sm:rounded-b-[2rem] sm:p-5"
         >
           <section className="mb-4 rounded-2xl border border-[var(--line)]/70 bg-[#fffaf2]/58 p-3 shadow-sm sm:p-4">

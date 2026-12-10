@@ -21,6 +21,7 @@ import { ImageUnavailable } from "@/components/ui/image-unavailable";
 import { getAspectRatio as getGenerationAspectRatio } from "@/lib/generation/sizes";
 import { getThumbUrl } from "@/lib/image-url";
 import { isImageAvailable } from "@/lib/storage/image-availability";
+import { motionIndexStyle } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 
 import { HISTORY_IMAGE_DRAG_MIME } from "../constants";
@@ -146,7 +147,7 @@ export function WorkbenchResultStage({
       {/* 主画廊内容（直接展示图片 / 生成卡片，不堆砌重复提示词块） */}
       <div className="premium-scrollbar flex-1 overflow-y-auto px-4 py-5 sm:px-6">
         {!record ? (
-          <div className="mx-auto flex h-full max-w-md flex-col items-center justify-center text-center">
+          <div className="motion-fade-up mx-auto flex h-full max-w-md flex-col items-center justify-center text-center">
             <div className="mb-4 flex size-16 items-center justify-center rounded-3xl border border-[var(--line)] bg-[#fffaf2] shadow-[0_14px_30px_rgba(84,52,29,0.08)]">
               <Sparkles aria-hidden className="size-7 text-[var(--accent)]" />
             </div>
@@ -160,6 +161,7 @@ export function WorkbenchResultStage({
             const pendingTotal = Math.max(1, Math.min(4, record.count || 1));
             return (
               <div
+                key={`pending-${record.id}`}
                 role="status"
                 aria-label="图片生成中"
                 className={cn("grid gap-4", getGalleryGridClass(pendingTotal))}
@@ -167,8 +169,8 @@ export function WorkbenchResultStage({
                 {Array.from({ length: pendingTotal }, (_, index) => (
                   <div
                     key={index}
-                    className="relative flex min-h-[280px] flex-col items-center justify-center overflow-hidden rounded-2xl border border-dashed border-[var(--line)] bg-[#fffaf2]/88 p-6 shadow-2xs skeleton-shimmer"
-                    style={requestedAspect ? { aspectRatio: requestedAspect } : { aspectRatio: "1 / 1" }}
+                    className="motion-fade relative flex min-h-[280px] flex-col items-center justify-center overflow-hidden rounded-2xl border border-dashed border-[var(--line)] bg-[#fffaf2]/88 p-6 shadow-2xs skeleton-shimmer"
+                    style={motionIndexStyle(index, { aspectRatio: requestedAspect ?? "1 / 1" })}
                   >
                     <Loader2 aria-hidden className="mb-2.5 size-6 animate-spin text-[var(--accent)]" />
                     <p className="text-sm font-semibold text-[var(--ink)]">生成中</p>
@@ -183,7 +185,7 @@ export function WorkbenchResultStage({
             );
           })()
         ) : record.status === "failed" || record.images.length === 0 ? (
-          <div className="max-w-xl rounded-2xl border border-rose-200 bg-rose-50/85 p-5 shadow-2xs">
+          <div key={`failed-${record.id}`} className="motion-fade-up max-w-xl rounded-2xl border border-rose-200 bg-rose-50/85 p-5 shadow-2xs">
             <p className="text-sm font-semibold text-rose-700">本次生成未能完成</p>
             <p className="mt-1.5 text-xs leading-relaxed text-rose-600">
               {record.errorMessage || "生成失败或图片未能成功返回，预扣积分已按规则处理。"}
@@ -208,7 +210,7 @@ export function WorkbenchResultStage({
             </div>
           </div>
         ) : (
-          <div className={cn("grid gap-4", getGalleryGridClass(record.images.length))}>
+          <div key={`images-${record.id}`} className={cn("grid gap-4", getGalleryGridClass(record.images.length))}>
             {record.images.map((image, index) => {
               const imageAvailable = isImageAvailable(image.availability);
               const downgrade = describeSizeDowngrade(record, image);
@@ -223,7 +225,8 @@ export function WorkbenchResultStage({
               return (
                 <article
                   key={image.id}
-                  className="group overflow-hidden rounded-2xl border border-[var(--line)] bg-[#fffcf7] shadow-[0_14px_34px_rgba(84,52,29,0.09)]"
+                  className="motion-pop group overflow-hidden rounded-2xl border border-[var(--line)] bg-[#fffcf7] shadow-[0_14px_34px_rgba(84,52,29,0.09)]"
+                  style={motionIndexStyle(index)}
                 >
                   <div
                     className="relative overflow-hidden bg-[#efe6d8]/65"

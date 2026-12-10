@@ -10,7 +10,7 @@ export function HomeHero() {
     <section id="hero" className={styles.hero} data-home-hero aria-labelledby="home-title">
       <div className={styles.container}>
         <div className={styles.heroGrid}>
-          <div className={styles.heroText}>
+          <div className={`${styles.heroText} motion-fade-up`}>
             <div>
               <span className={styles.heroBadge}>
                 <Sparkle aria-hidden className={styles.badgeIcon} />

@@ -3,7 +3,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 export default function PromptsLoading() {
   return (
     <main
-      className="min-h-screen bg-[#f5efe6] pb-20"
+      className="route-loading-fade min-h-screen bg-[#f5efe6] pb-20"
       aria-busy="true"
       aria-live="polite"
       aria-label="提示词库加载中"
