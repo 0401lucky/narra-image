@@ -1,3 +1,5 @@
+import { formatAppDateKey } from "@/lib/timezone";
+
 type CheckInResult = {
   checkedIn: boolean;
   credits: number | null;
@@ -18,14 +20,7 @@ type CreateCheckInServiceInput = {
 };
 
 export function buildCheckInDateKey(date: Date) {
-  return new Intl.DateTimeFormat("zh-CN", {
-    day: "2-digit",
-    month: "2-digit",
-    timeZone: "Asia/Shanghai",
-    year: "numeric",
-  })
-    .format(date)
-    .replace(/\//g, "-");
+  return formatAppDateKey(date);
 }
 
 function isDuplicateCheckInError(error: unknown) {

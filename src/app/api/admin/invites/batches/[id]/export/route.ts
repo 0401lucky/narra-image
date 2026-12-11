@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { requireAdminRecord } from "@/lib/server/current-user";
 import { getErrorMessage, jsonError } from "@/lib/server/http";
+import { formatAppDateKey } from "@/lib/timezone";
 
 export async function GET(
   request: Request,
@@ -35,7 +36,7 @@ export async function GET(
 
     const body = codes.map((c) => c.code).join("\n");
 
-    const date = batch.createdAt.toISOString().slice(0, 10);
+    const date = formatAppDateKey(batch.createdAt);
     const idPart = batch.id.slice(-6);
     const filename = `invite-codes-${date}-${idPart}.txt`;
 

@@ -57,6 +57,26 @@ describe("API 统一速率限制", () => {
     await expect(assertApiRateLimit("key_1")).rejects.toThrow("今日 API 调用已达上限");
   });
 
+  it("每日调用限额按北京时间零点（而非 UTC 零点）起算", async () => {
+    vi.useFakeTimers();
+    try {
+      // 北京时间 2026-12-11 02:30:00 = UTC 2026-12-10T18:30:00.000Z
+      vi.setSystemTime(new Date("2026-12-10T18:30:00.000Z"));
+      mockCount.mockResolvedValueOnce(1).mockResolvedValueOnce(10);
+
+      await expect(assertApiRateLimit("key_1")).resolves.toBeUndefined();
+      expect(mockCount).toHaveBeenNthCalledWith(2, {
+        where: {
+          apiKeyId: "key_1",
+          clientSource: GenerationClientSource.API,
+          createdAt: { gte: new Date("2026-12-10T16:00:00.000Z") },
+        },
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("后台关闭 API 时拒绝", async () => {
     mockUpsert.mockResolvedValue({
       isEnabled: false,

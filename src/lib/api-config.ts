@@ -4,6 +4,7 @@ import { GenerationClientSource } from "@prisma/client";
 
 import { db } from "@/lib/db";
 import { ApiRateLimitError } from "@/lib/api-errors";
+import { getAppDayStart } from "@/lib/timezone";
 
 const API_CONFIG_SCOPE = "default";
 
@@ -44,8 +45,7 @@ export async function assertApiRateLimit(apiKeyId: string) {
 
   const now = new Date();
   const minuteStart = new Date(now.getTime() - 60 * 1000);
-  const dayStart = new Date(now);
-  dayStart.setHours(0, 0, 0, 0);
+  const dayStart = getAppDayStart(now);
 
   const [minuteCount, dayCount] = await Promise.all([
     db.generationJob.count({

@@ -1,6 +1,7 @@
 import { db } from "@/lib/db";
 import { requireAdminRecord } from "@/lib/server/current-user";
 import { getErrorMessage, jsonError } from "@/lib/server/http";
+import { formatAppDateKey } from "@/lib/timezone";
 
 export async function GET(
   request: Request,
@@ -38,7 +39,7 @@ export async function GET(
       ? codes.filter((code) => code.redeemedCount < code.maxRedemptions)
       : codes;
     const body = exportCodes.map((code) => code.code).join("\n");
-    const date = batch.createdAt.toISOString().slice(0, 10);
+    const date = formatAppDateKey(batch.createdAt);
     const filename = `redeem-codes-${date}-${batch.id.slice(-6)}.txt`;
 
     return new Response(body, {

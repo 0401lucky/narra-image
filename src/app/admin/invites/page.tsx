@@ -19,6 +19,7 @@ import {
 import { AdminPageHeader } from "@/components/admin/ui/admin-page-header";
 import { db } from "@/lib/db";
 import { requireAdminRecord } from "@/lib/server/current-user";
+import { formatAppDateTime } from "@/lib/timezone";
 
 export const dynamic = "force-dynamic";
 
@@ -197,7 +198,7 @@ export default async function AdminInvitesPage(props?: {
                       {batch.title || "未命名批次"}
                     </h3>
                     <p className="mt-1 text-xs text-[var(--ink-soft)]">
-                      创建于 {new Date(batch.createdAt).toLocaleString("zh-CN")}
+                      创建于 {formatAppDateTime(batch.createdAt)}
                     </p>
                   </div>
 

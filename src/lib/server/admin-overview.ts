@@ -5,6 +5,11 @@ import { GenerationStatus, ShowcaseStatus } from "@prisma/client";
 import type { AdminShellSummary } from "@/components/admin/admin-frame";
 import { db } from "@/lib/db";
 import { getStorageManagementOverview } from "@/lib/storage/image-management";
+import {
+  formatAppDateKey,
+  formatAppShortDayLabel,
+  getAppDayStart,
+} from "@/lib/timezone";
 
 export type AdminDashboardTrendPoint = {
   creditsSpent: number;
@@ -134,27 +139,11 @@ export async function getAdminShellSummary(): Promise<AdminShellSummary> {
   };
 }
 
-function formatDayKey(date: Date) {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, "0");
-  const d = String(date.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
-}
-
-function formatShortDayLabel(date: Date) {
-  const m = String(date.getMonth() + 1).padStart(2, "0");
-  const d = String(date.getDate()).padStart(2, "0");
-  return `${m}/${d}`;
-}
-
-export async function getAdminDashboardData(): Promise<AdminDashboardData> {
-  const now = new Date();
-  const todayStart = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const sevenDaysStart = new Date(
-    now.getFullYear(),
-    now.getMonth(),
-    now.getDate() - 6,
-  );
+export async function getAdminDashboardData(
+  now: Date = new Date(),
+): Promise<AdminDashboardData> {
+  const todayStart = getAppDayStart(now);
+  const sevenDaysStart = getAppDayStart(now, -6);
 
   const [
     userCount,
@@ -232,24 +221,20 @@ export async function getAdminDashboardData(): Promise<AdminDashboardData> {
 
   const buckets = new Map<string, AdminDashboardTrendPoint>();
   for (let offset = 6; offset >= 0; offset -= 1) {
-    const day = new Date(
-      now.getFullYear(),
-      now.getMonth(),
-      now.getDate() - offset,
-    );
-    const key = formatDayKey(day);
+    const day = getAppDayStart(now, -offset);
+    const key = formatAppDateKey(day);
     buckets.set(key, {
       creditsSpent: 0,
       dateKey: key,
       failed: 0,
-      label: formatShortDayLabel(day),
+      label: formatAppShortDayLabel(day),
       succeeded: 0,
       total: 0,
     });
   }
 
   for (const job of recentJobs) {
-    const key = formatDayKey(job.createdAt);
+    const key = formatAppDateKey(job.createdAt);
     const bucket = buckets.get(key);
     if (!bucket) continue;
     bucket.total += 1;

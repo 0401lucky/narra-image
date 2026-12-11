@@ -1,3 +1,5 @@
+import { getAppDayStart, parseAppDateBoundary } from "@/lib/timezone";
+
 export type GenerationStatusFilter =
   | ""
   | "ALL"
@@ -302,35 +304,12 @@ export function buildGenerationsFilterUrl(
   return query ? `/admin/generations?${query}` : "/admin/generations";
 }
 
-function parseBoundaryDate(raw: string, bound: "start" | "end"): Date | null {
-  const trimmed = raw.trim();
-  if (!trimmed) return null;
-  if (/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) {
-    const [year, month, day] = trimmed.split("-").map(Number);
-    if (!year || !month || !day) return null;
-    return bound === "start"
-      ? new Date(year, month - 1, day, 0, 0, 0, 0)
-      : new Date(year, month - 1, day, 23, 59, 59, 999);
-  }
-  const parsed = new Date(trimmed);
-  return Number.isNaN(parsed.getTime()) ? null : parsed;
-}
-
 export function resolveTimeRangeBounds(
   filters: Pick<GenerationsFilterState, "range" | "from" | "to">,
   now: Date = new Date(),
 ): { gte?: Date; lte?: Date } | null {
   if (filters.range === "today") {
-    const start = new Date(
-      now.getFullYear(),
-      now.getMonth(),
-      now.getDate(),
-      0,
-      0,
-      0,
-      0,
-    );
-    return { gte: start };
+    return { gte: getAppDayStart(now) };
   }
   if (filters.range === "24h") {
     return { gte: new Date(now.getTime() - 24 * 60 * 60 * 1000) };
@@ -342,8 +321,8 @@ export function resolveTimeRangeBounds(
     return { gte: new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000) };
   }
 
-  const gte = filters.from ? parseBoundaryDate(filters.from, "start") : null;
-  const lte = filters.to ? parseBoundaryDate(filters.to, "end") : null;
+  const gte = filters.from ? parseAppDateBoundary(filters.from, "start") : null;
+  const lte = filters.to ? parseAppDateBoundary(filters.to, "end") : null;
   if (!gte && !lte) return null;
   if (gte && lte && gte.getTime() > lte.getTime()) {
     return { gte: lte, lte: gte };

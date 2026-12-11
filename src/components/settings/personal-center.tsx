@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useRef, useState } from "react";
 import { motion } from "motion/react";
 import { MOTION_SPRING, MOTION_TRANSITION } from "@/lib/motion";
+import { formatAppDateKey } from "@/lib/timezone";
 
 import { cn } from "@/lib/utils";
 import {
@@ -205,7 +206,7 @@ export function PersonalCenter({
         setCheckedInToday(true);
         setTotalCheckIns((count) => count + 1);
         const now = new Date();
-        const dateKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+        const dateKey = formatAppDateKey(now);
         const nextActivity: SerializedCreditActivity = {
           createdAt: now.toISOString(),
           delta: data.checkInSummary.checkInReward,

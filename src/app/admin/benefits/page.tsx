@@ -6,6 +6,7 @@ import { AdminPageHeader } from "@/components/admin/ui/admin-page-header";
 import { getBenefitConfig } from "@/lib/benefits/config";
 import { db } from "@/lib/db";
 import { requireAdminRecord } from "@/lib/server/current-user";
+import { formatAppDateTime } from "@/lib/timezone";
 
 export const dynamic = "force-dynamic";
 
@@ -87,7 +88,7 @@ export default async function AdminBenefitsPage() {
                         +{record.rewardCredits}
                       </td>
                       <td className="px-5 py-3 text-right font-mono text-xs text-[var(--ink-soft)]">
-                        {new Date(record.createdAt).toLocaleString("zh-CN")}
+                        {formatAppDateTime(record.createdAt)}
                       </td>
                     </tr>
                   ))}

@@ -15,6 +15,7 @@ import {
 import { AdminPageHeader } from "@/components/admin/ui/admin-page-header";
 import { db } from "@/lib/db";
 import { requireAdminRecord } from "@/lib/server/current-user";
+import { formatAppDateTime } from "@/lib/timezone";
 
 export const dynamic = "force-dynamic";
 
@@ -25,7 +26,7 @@ function formatMode(mode: RedeemCodeMode) {
 }
 
 function formatTime(value: Date) {
-  return value.toLocaleString("zh-CN", {
+  return formatAppDateTime(value, {
     day: "2-digit",
     hour: "2-digit",
     minute: "2-digit",
