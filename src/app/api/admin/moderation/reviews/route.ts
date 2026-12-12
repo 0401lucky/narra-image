@@ -1,12 +1,12 @@
 import { db } from "@/lib/db";
 import { requireAdminRecord } from "@/lib/server/current-user";
-import { getErrorMessage, jsonError, jsonOk } from "@/lib/server/http";
+import { jsonAdminError, jsonOk } from "@/lib/server/http";
 
 const PAGE_SIZE = 20;
 
 export async function GET(request: Request) {
   try {
-    await requireAdminRecord();
+    await requireAdminRecord("moderation.read");
 
     const url = new URL(request.url);
     const page = Math.max(1, Number(url.searchParams.get("page")) || 1);
@@ -29,7 +29,7 @@ export async function GET(request: Request) {
           negativePrompt: true,
           prompt: true,
           user: {
-            select: { bannedAt: true, email: true, id: true, nickname: true },
+            select: { bannedAt: true, email: true, id: true, nickname: true, role: true },
           },
         },
         skip: (page - 1) * PAGE_SIZE,
@@ -56,12 +56,13 @@ export async function GET(request: Request) {
         user: {
           banned: review.user.bannedAt !== null,
           email: review.user.email,
+          isAdmin: review.user.role === "ADMIN",
           id: review.user.id,
           nickname: review.user.nickname,
         },
       })),
     });
   } catch (error) {
-    return jsonError(getErrorMessage(error), 403);
+    return jsonAdminError(error, 403);
   }
 }

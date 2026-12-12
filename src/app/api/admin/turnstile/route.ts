@@ -6,8 +6,7 @@ import {
 } from "@/lib/auth/turnstile";
 import { requireAdminRecord } from "@/lib/server/current-user";
 import {
-  getErrorMessage,
-  jsonError,
+  jsonAdminError,
   jsonOk,
   parseJsonBody,
 } from "@/lib/server/http";
@@ -37,21 +36,21 @@ function serialize(cfg: Awaited<ReturnType<typeof getTurnstileConfig>>) {
 
 export async function GET() {
   try {
-    await requireAdminRecord();
+    await requireAdminRecord("owner");
     const cfg = await getTurnstileConfig();
     return jsonOk({ config: serialize(cfg) });
   } catch (error) {
-    return jsonError(getErrorMessage(error), 403);
+    return jsonAdminError(error, 403);
   }
 }
 
 export async function PATCH(request: Request) {
   try {
-    await requireAdminRecord();
+    await requireAdminRecord("owner");
     const body = patchSchema.parse(await parseJsonBody(request));
     const cfg = await updateTurnstileConfig(body);
     return jsonOk({ config: serialize(cfg) });
   } catch (error) {
-    return jsonError(getErrorMessage(error), 400);
+    return jsonAdminError(error);
   }
 }

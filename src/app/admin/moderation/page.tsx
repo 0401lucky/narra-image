@@ -1,13 +1,13 @@
 import type { Prisma } from "@prisma/client";
 import { ShieldAlert } from "lucide-react";
-import { redirect } from "next/navigation";
 
+import { requireAdminPage } from "@/app/admin/require-admin-page";
 import { AdminPagination } from "@/components/admin/admin-pagination";
 import { ModerationReviewsBoard } from "@/components/admin/moderation-reviews-board";
 import { ModerationNavTabs } from "@/components/admin/moderation/moderation-nav-tabs";
 import { AdminPageHeader } from "@/components/admin/ui/admin-page-header";
+import { hasAdminPermission } from "@/lib/admin-permissions";
 import { db } from "@/lib/db";
-import { requireAdminRecord } from "@/lib/server/current-user";
 
 export const dynamic = "force-dynamic";
 
@@ -18,12 +18,7 @@ export default async function AdminModerationPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  let admin;
-  try {
-    admin = await requireAdminRecord();
-  } catch {
-    redirect("/login");
-  }
+  const admin = await requireAdminPage("/admin/moderation");
 
   const params = await searchParams;
   const page = Math.max(1, Number(params.page) || 1);
@@ -92,7 +87,7 @@ export default async function AdminModerationPage({
   const userIds = grouped.map((group) => group.userId);
   const users = userIds.length
     ? await db.user.findMany({
-        select: { bannedAt: true, email: true, id: true, nickname: true },
+        select: { bannedAt: true, email: true, id: true, nickname: true, role: true },
         where: { id: { in: userIds } },
       })
     : [];
@@ -104,6 +99,8 @@ export default async function AdminModerationPage({
       const user = usersById.get(group.userId)!;
       return {
         banned: user.bannedAt !== null,
+        canBan: hasAdminPermission(admin, "users.ban") && user.id !== admin.id
+          && (user.role === "USER" || admin.isSuperAdmin),
         count: group._count._all,
         email: user.email,
         lastTriggerAt: group._max.createdAt?.toISOString() ?? null,
@@ -123,7 +120,7 @@ export default async function AdminModerationPage({
           eyebrow="Moderation"
           icon={ShieldAlert}
           title="内容风控与拦截中心"
-          description="集中查看敏感词与 AI 审核拒绝的生成请求（拦截不扣积分），支持对高频违规账号一键封禁，或切换配置拦截阈值。"
+          description="集中查看敏感词与 AI 审核拒绝的生成请求（拦截不扣积分），按用户汇总拦截次数。"
           badges={
             <span className="rounded-full border border-[var(--line)] bg-white px-3 py-1 font-mono text-xs font-medium text-[var(--ink-soft)]">
               当前结果 {totalCount.toLocaleString("zh-CN")} 条
@@ -131,13 +128,15 @@ export default async function AdminModerationPage({
           }
         />
 
-        <ModerationNavTabs
-          activePath="/admin/moderation"
-          totalReviewsCount={totalCount}
-        />
+        {admin.isSuperAdmin ? (
+          <ModerationNavTabs
+            activePath="/admin/moderation"
+            totalReviewsCount={totalCount}
+          />
+        ) : null}
 
         <ModerationReviewsBoard
-          adminId={admin.id}
+          canBan={hasAdminPermission(admin, "users.ban")}
           initialSearch={search}
           kind={kind}
           offenders={offenders}

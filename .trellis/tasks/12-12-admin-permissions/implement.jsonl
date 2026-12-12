@@ -1,0 +1,2 @@
+{"file": ".trellis/spec/frontend/admin-console.md", "reason": "后台组件、API 授权与隐私契约"}
+{"file": ".trellis/spec/operations/release-hardening.md", "reason": "核对迁移与最高管理员的显式初始化"}

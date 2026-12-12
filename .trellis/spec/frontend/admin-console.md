@@ -30,7 +30,8 @@
 ### 2.2 Cross-Layer Admin APIs
 
 - `GET /api/admin/system-status` → `{ data: { summary: AdminShellSummary } }`
-- `GET /api/admin/users/[id]` → `{ data: { user: UserDetailPayload } }`
+- `GET /api/admin/users/[id]` → `{ data: { user: UserDetailPayload } }`（按授权范围返回关联数据）
+- `PATCH /api/admin/users/[id]/role`：仅最高管理员；入参 `{ role: "ADMIN" | "USER", permissions?: AdminPermission[], version: number }`；返回 `{ data: { user: { id, email, role, adminPermissions, adminAccessVersion, isSuperAdmin } } }`。授予或编辑 ADMIN 必须明确传非空权限集；撤销 USER 清空权限。
 - `POST /api/admin/works/batch-review` → 入参 `adminWorkBatchReviewSchema`（`action`, `items: Array<{ id, mediaType: "image" | "video" }>`, `reviewNote?`），返回 `{ data: { updatedCount, updatedIds, skippedCount, skippedIds } }`
 - `GET /api/admin/generations/[id]` → **严格只读**单任务排障与 `GenerationAttempt` 轨迹查询（严禁暴露写方法）
 - `GET /api/admin/redeem-codes/batches/[id]` → `{ data: { codes, redemptions } }`
@@ -44,6 +45,12 @@
 - `GET /api/admin/users/[id]` 必须使用显式 Prisma `select` 白名单，**严禁**查询或返回 `User.passwordHash`、`ApiKey.keyHash`、`SavedProviderConfig.apiKeyEncrypted`。
 - `GET /api/admin/generations/[id]` 与 `/admin/generations` 页面查询渠道/令牌元数据时必须使用显式 Prisma `select` 白名单，**严禁**查询或返回 `GenerationJob.providerApiKeyEncrypted`、`ProviderChannel.apiKeyEncrypted`、`ApiKey.keyHash`。
 - **Worker v1 协调保护契约**：对于 `contractVersion >= 1` 且 `handoffState === "UNKNOWN"`（或 `errorCode === "HANDOFF_UNKNOWN"`）的任务，后台只允许通过 `GenerationDiagnosticDrawer` 提供只读证据展示、复制排障摘要与跳转 `/admin/users?q=<email>` 人工补偿入口，严禁在后台新增强制退款、状态改写或物理删除绕过接口。
+
+### 管理员分项权限契约
+
+- 用户角色和权限应从数据库校验，不以登录 Cookie 角色或界面是否隐藏作为凭据。敏感设置、密钥、删号及授权管理仅限最高管理员；旧管理员不会隐式获得新权限。
+- 页面、API、导航、命令面板和摘要的权限边界一致。鉴权应早于数据查询；关联记录按模块权限限制，未授权的模块不出现在资料抽屉。
+- 版本冲突必须阻止覆盖。权限变更及审计记录应在同一数据库事务提交，下次请求生效；显式区分编辑权限与撤销管理员。
 
 ### 3.2 CSS 层叠与动效性能契约（Tailwind CSS v4）
 
@@ -64,8 +71,9 @@
 
 | 条件 | 行为 / 状态码 |
 |------|---------------|
-| 非管理员请求 `/api/admin/system-status` | `403` + `{ error }` |
-| 非管理员请求其他 `/api/admin/*` 路由 | `400` + `{ error }`（由 `requireAdminRecord()` 抛出） |
+| 未登录或封禁账号请求受保护的后台 API | `401` + `{ error }` |
+| 受保护的后台 API 缺少角色或所需权限 | `403` + `{ error }`；不执行业务读写 |
+| 权限更新提交了过期版本，或目标账号已不处于可授权状态 | `409` + `{ error }`；刷新后核对并重试 |
 | `GET /api/admin/users/[id]` 或 `GET /api/admin/generations/[id]` 目标不存在 | `404` + `{ error: "用户不存在" \| "生成任务不存在" }` |
 | `POST /api/admin/works/batch-review` 含状态不匹配或已不存在的条目 | 合法条目正常更新并刷新 `revalidateTag("featured-works", "max")`，非法条目归入 `skippedIds` 返回 `200` |
 | `/admin/generations` 未传 `status/type/source/mode/channelId/model/user/token/range/from/to` 扩展筛选参数 | `visibleWhere` 保持原始结构不变（隐藏普通 `FAILED`，保留 `HANDOFF_UNKNOWN`）；页面统一以使用日志表格视图呈现，不再保留卡片视图 |

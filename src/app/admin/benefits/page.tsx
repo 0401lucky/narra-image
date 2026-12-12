@@ -1,21 +1,16 @@
 import { Gift } from "lucide-react";
-import { redirect } from "next/navigation";
 
+import { requireAdminPage } from "@/app/admin/require-admin-page";
 import { CheckInBenefitForm } from "@/components/admin/check-in-benefit-form";
 import { AdminPageHeader } from "@/components/admin/ui/admin-page-header";
 import { getBenefitConfig } from "@/lib/benefits/config";
 import { db } from "@/lib/db";
-import { requireAdminRecord } from "@/lib/server/current-user";
 import { formatAppDateTime } from "@/lib/timezone";
 
 export const dynamic = "force-dynamic";
 
 export default async function AdminBenefitsPage() {
-  try {
-    await requireAdminRecord();
-  } catch {
-    redirect("/login");
-  }
+  await requireAdminPage("/admin/benefits");
 
   const [benefitConfig, records, totalCheckIns] = await Promise.all([
     getBenefitConfig(),

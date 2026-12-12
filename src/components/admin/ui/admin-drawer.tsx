@@ -3,7 +3,7 @@
 import { X } from "lucide-react";
 import { motion } from "motion/react";
 import { MOTION_SPRING, MOTION_TRANSITION } from "@/lib/motion";
-import { useEffect, useId, type ReactNode } from "react";
+import { useEffect, useId, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 
 import { cn } from "@/lib/utils";
@@ -39,8 +39,38 @@ export function AdminDrawer({
   title,
   width = "lg",
 }: AdminDrawerProps) {
+  const panelRef = useRef<HTMLDivElement>(null);
   const titleId = useId();
   const descId = useId();
+
+  useEffect(() => {
+    if (!open) return;
+    const origin = document.activeElement;
+    const panel = panelRef.current;
+    panel?.focus({ preventScroll: true });
+
+    function keepFocus(event: KeyboardEvent) {
+      if (!panel || event.key !== "Tab") return;
+      const items = panel.querySelectorAll<HTMLElement>(
+        'a[href], button:enabled, input:enabled, select:enabled, textarea:enabled, [tabindex="0"]',
+      );
+      const first = items[0];
+      const last = items[items.length - 1];
+      if (!first) {
+        event.preventDefault();
+        panel.focus();
+      } else if (!panel.contains(document.activeElement) || document.activeElement === panel ||
+        document.activeElement === (event.shiftKey ? first : last)) {
+        event.preventDefault();
+        (event.shiftKey ? last : first).focus();
+      }
+    }
+    window.addEventListener("keydown", keepFocus);
+    return () => {
+      window.removeEventListener("keydown", keepFocus);
+      if (origin instanceof HTMLElement && origin.isConnected) origin.focus({ preventScroll: true });
+    };
+  }, [open]);
 
   useEffect(() => {
     if (!open) return;
@@ -78,13 +108,15 @@ export function AdminDrawer({
         initial={{ x: "100%" }}
         animate={{ x: 0 }}
         transition={MOTION_SPRING.panel}
+        ref={panelRef}
+        tabIndex={-1}
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
         aria-describedby={description ? descId : undefined}
         onClick={(event) => event.stopPropagation()}
         className={cn(
-          "admin-floating-surface flex h-full w-full flex-col border-l border-[var(--line)] shadow-2xl",
+          "admin-floating-surface flex h-full outline-none w-full flex-col border-l border-[var(--line)] shadow-2xl",
           widthClasses[width],
         )}
       >
@@ -99,7 +131,7 @@ export function AdminDrawer({
               {title}
             </h2>
             {description ? (
-              <p id={descId} className="mt-1 text-xs leading-relaxed text-[var(--ink-soft)]">
+              <p id={descId} className="mt-1 break-all text-xs leading-relaxed text-[var(--ink-soft)]">
                 {description}
               </p>
             ) : null}

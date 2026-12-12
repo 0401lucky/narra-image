@@ -3,7 +3,7 @@ import { revalidateTag } from "next/cache";
 import { db } from "@/lib/db";
 import { getAdminWorkById, getVideoMutationTarget, getWorkMutationTarget } from "@/lib/server/works";
 import { requireAdminRecord } from "@/lib/server/current-user";
-import { getErrorMessage, jsonError, jsonOk, parseJsonBody } from "@/lib/server/http";
+import { jsonAdminError, jsonError, jsonOk, parseJsonBody } from "@/lib/server/http";
 import { applyAdminWorkReview } from "@/lib/work-showcase";
 import { adminWorkReviewSchema } from "@/lib/validators";
 
@@ -20,7 +20,7 @@ export async function PATCH(
   context: { params: Promise<{ id: string }> },
 ) {
   try {
-    const admin = await requireAdminRecord();
+    const admin = await requireAdminRecord("works.review");
     const body = adminWorkReviewSchema.parse(await parseJsonBody(request));
     const { id } = await context.params;
 
@@ -59,6 +59,6 @@ export async function PATCH(
       mediaType: body.mediaType,
     });
   } catch (error) {
-    return jsonError(getErrorMessage(error), resolveStatusCode(error));
+    return jsonAdminError(error, resolveStatusCode(error));
   }
 }

@@ -1,7 +1,7 @@
 import { Role, type Prisma } from "@prisma/client";
 import { Users } from "lucide-react";
-import { redirect } from "next/navigation";
 
+import { requireAdminPage } from "@/app/admin/require-admin-page";
 import { AdminPagination } from "@/components/admin/admin-pagination";
 import { AdminPageHeader } from "@/components/admin/ui/admin-page-header";
 import {
@@ -10,7 +10,6 @@ import {
 } from "@/components/admin/users/users-management-board";
 import { db } from "@/lib/db";
 import { fromPrismaRole } from "@/lib/prisma-mappers";
-import { requireAdminRecord } from "@/lib/server/current-user";
 
 export const dynamic = "force-dynamic";
 
@@ -21,12 +20,7 @@ export default async function AdminUsersPage({
 }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  let admin;
-  try {
-    admin = await requireAdminRecord();
-  } catch {
-    redirect("/login");
-  }
+  const admin = await requireAdminPage("/admin/users");
 
   const params = await searchParams;
   const page = Math.max(1, Number(params.page) || 1);
@@ -80,6 +74,9 @@ export default async function AdminUsersPage({
         orderBy,
         select: {
           _count: { select: { generations: true } },
+          adminAccessVersion: admin.isSuperAdmin,
+          adminPermissions: admin.isSuperAdmin,
+          isSuperAdmin: true,
           bannedAt: true,
           createdAt: true,
           credits: true,
@@ -102,6 +99,11 @@ export default async function AdminUsersPage({
   const totalPages = Math.ceil(filteredCount / PAGE_SIZE);
 
   const serializedUsers = users.map((user) => ({
+    ...(admin.isSuperAdmin ? {
+      adminAccessVersion: user.adminAccessVersion,
+      adminPermissions: user.adminPermissions,
+    } : {}),
+    isSuperAdmin: user.isSuperAdmin,
     banned: user.bannedAt !== null,
     bannedAt: user.bannedAt?.toISOString() ?? null,
     createdAt: user.createdAt.toISOString(),
@@ -129,7 +131,9 @@ export default async function AdminUsersPage({
           eyebrow="Users"
           icon={Users}
           title="用户池与资产管理"
-          description="检索与管理全站用户权限、积分余额及账号状态，点击任意用户可打开 360° 全景档案抽屉。"
+          description={admin.isSuperAdmin
+            ? "选择「设为管理员」分配权限，或筛选管理员编辑现有权限。点击账号可查看用户档案。"
+            : "检索用户，点击账号查看授权范围内的用户档案。"}
           badges={
             <>
               <span className="rounded-full border border-[var(--line)] bg-white px-2.5 py-0.5 font-mono text-xs text-[var(--ink-soft)]">
@@ -148,6 +152,7 @@ export default async function AdminUsersPage({
         />
 
         <UsersManagementBoard
+          access={{ adminPermissions: admin.adminPermissions, isSuperAdmin: admin.isSuperAdmin }}
           currentAdminId={admin.id}
           filters={{ auth, q, role, sort, status, view }}
           totalCount={filteredCount}

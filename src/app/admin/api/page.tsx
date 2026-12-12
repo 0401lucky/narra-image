@@ -1,14 +1,13 @@
 import type { Prisma } from "@prisma/client";
 import { KeyRound } from "lucide-react";
-import { redirect } from "next/navigation";
 
+import { requireAdminPage } from "@/app/admin/require-admin-page";
 import { AdminPagination } from "@/components/admin/admin-pagination";
 import { ApiAdminPanel } from "@/components/admin/api-admin-panel";
 import { AdminPageHeader } from "@/components/admin/ui/admin-page-header";
 import { getApiConfig, serializeApiConfig } from "@/lib/api-config";
 import { serializeApiKey } from "@/lib/api-keys";
 import { db } from "@/lib/db";
-import { requireAdminRecord } from "@/lib/server/current-user";
 
 export const dynamic = "force-dynamic";
 
@@ -22,11 +21,7 @@ export const metadata = {
 export default async function AdminApiPage(props?: {
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  try {
-    await requireAdminRecord();
-  } catch {
-    redirect("/login");
-  }
+  await requireAdminPage("/admin/api");
 
   const params = props?.searchParams ? await props.searchParams : {};
   const page = Math.max(1, Number(params.page) || 1);

@@ -9,8 +9,8 @@ import {
   ShieldCheck,
 } from "lucide-react";
 import Link from "next/link";
-import { redirect } from "next/navigation";
 
+import { requireAdminPage } from "@/app/admin/require-admin-page";
 import { SettingsSubNav } from "@/components/admin/settings-sub-nav";
 import { formatStorageBytes } from "@/components/admin/storage/utils";
 import { AdminPageHeader } from "@/components/admin/ui/admin-page-header";
@@ -18,7 +18,6 @@ import { getAllOAuthProviders } from "@/lib/auth/oauth-config";
 import { getTurnstileConfig } from "@/lib/auth/turnstile";
 import { getModerationConfigMeta } from "@/lib/moderation/config";
 import { getChannelsForAdmin } from "@/lib/providers/built-in-provider";
-import { requireAdminRecord } from "@/lib/server/current-user";
 import { getLoginCoverConfig } from "@/lib/server/login-cover";
 import { getStorageManagementOverview } from "@/lib/storage/image-management";
 import { cn } from "@/lib/utils";
@@ -32,11 +31,7 @@ export const metadata = {
 type StatusTone = "active" | "warning" | "neutral";
 
 export default async function AdminSettingsPage() {
-  try {
-    await requireAdminRecord();
-  } catch {
-    redirect("/login");
-  }
+  await requireAdminPage("/admin/settings");
 
   const [
     storageOverview,

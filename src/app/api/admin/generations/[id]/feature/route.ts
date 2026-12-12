@@ -2,14 +2,14 @@ import { revalidateTag } from "next/cache";
 
 import { db } from "@/lib/db";
 import { requireAdminRecord } from "@/lib/server/current-user";
-import { getErrorMessage, jsonError, jsonOk, parseJsonBody } from "@/lib/server/http";
+import { jsonAdminError, jsonOk, parseJsonBody } from "@/lib/server/http";
 
 export async function PATCH(
   request: Request,
   context: { params: Promise<{ id: string }> },
 ) {
   try {
-    const admin = await requireAdminRecord();
+    const admin = await requireAdminRecord("works.review");
     const { featured } = (await parseJsonBody<{ featured?: boolean }>(request)) ?? {};
     const { id } = await context.params;
 
@@ -19,11 +19,7 @@ export async function PATCH(
         featuredAt: featured ? new Date() : null,
         featuredById: featured ? admin.id : null,
       },
-      include: {
-        images: {
-          orderBy: { createdAt: "asc" },
-        },
-      },
+      select: { id: true, featuredAt: true, featuredById: true },
     });
 
     revalidateTag("featured-works", "max");
@@ -32,6 +28,6 @@ export async function PATCH(
       generation: updatedJob,
     });
   } catch (error) {
-    return jsonError(getErrorMessage(error), 400);
+    return jsonAdminError(error);
   }
 }

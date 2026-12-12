@@ -34,17 +34,31 @@ async function main() {
     process.env.BOOTSTRAP_ADMIN_PASSWORD_HASH?.trim();
 
   if (bootstrapAdminEmail && bootstrapAdminPasswordHash) {
-    await prisma.user.upsert({
-      where: { email: bootstrapAdminEmail.toLowerCase() },
-      update: {
-        role: Role.ADMIN,
-      },
-      create: {
-        credits: 500,
-        email: bootstrapAdminEmail.toLowerCase(),
-        passwordHash: bootstrapAdminPasswordHash,
-        role: Role.ADMIN,
-      },
+    const email = bootstrapAdminEmail.toLowerCase();
+    await prisma.$transaction(async (tx) => {
+      // An existing account cannot prove ownership through an email match.
+      // A repeat seed must never promote it or restore a revoked grant.
+      const existing = await tx.user.findFirst({
+        where: { OR: [{ role: Role.ADMIN }, { email }] },
+        select: { id: true },
+      });
+      if (existing) return;
+      const owner = await tx.user.create({
+        data: {
+          credits: 500,
+          email,
+          passwordHash: bootstrapAdminPasswordHash,
+          role: Role.ADMIN,
+          isSuperAdmin: true,
+        },
+        select: { id: true, adminAccessVersion: true },
+      });
+      await tx.adminAccessLog.create({
+        data: {
+          targetId: owner.id, action: "INITIALIZE_OWNER",
+          newRole: Role.ADMIN, accessVersion: owner.adminAccessVersion,
+        },
+      });
     });
   }
 }

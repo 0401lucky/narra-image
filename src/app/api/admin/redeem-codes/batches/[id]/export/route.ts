@@ -1,6 +1,6 @@
 import { db } from "@/lib/db";
 import { requireAdminRecord } from "@/lib/server/current-user";
-import { getErrorMessage, jsonError } from "@/lib/server/http";
+import { jsonAdminError, jsonError } from "@/lib/server/http";
 import { formatAppDateKey } from "@/lib/timezone";
 
 export async function GET(
@@ -8,7 +8,7 @@ export async function GET(
   context: { params: Promise<{ id: string }> },
 ) {
   try {
-    await requireAdminRecord();
+    await requireAdminRecord("redeemCodes.manage");
     const { id } = await context.params;
     const url = new URL(request.url);
     const scope = url.searchParams.get("scope") === "all" ? "all" : "available";
@@ -50,6 +50,6 @@ export async function GET(
       },
     });
   } catch (error) {
-    return jsonError(getErrorMessage(error), 400);
+    return jsonAdminError(error);
   }
 }

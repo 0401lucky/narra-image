@@ -17,10 +17,11 @@ export default async function AdminLayout({
     redirect("/login");
   }
 
-  const shellSummary = await getAdminShellSummary();
+  const shellSummary = await getAdminShellSummary(admin);
 
   return (
     <AdminFrame
+      access={{ adminPermissions: admin.adminPermissions, isSuperAdmin: admin.isSuperAdmin }}
       currentUser={serializeUser(admin)}
       shellSummary={shellSummary}
     >

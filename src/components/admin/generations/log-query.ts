@@ -13,6 +13,39 @@ import {
   type GenerationsFilterState,
 } from "./filter-url";
 
+// Never spread a full GenerationJob into client props: it holds provider secrets.
+export const ADMIN_LOG_FIELDS = {
+  aspectRatio: true,
+  attemptCount: true,
+  clientSource: true,
+  completedAt: true,
+  contractVersion: true,
+  count: true,
+  createdAt: true,
+  creditsSpent: true,
+  durationSeconds: true,
+  errorCode: true,
+  errorMessage: true,
+  generationType: true,
+  handoffState: true,
+  id: true,
+  model: true,
+  negativePrompt: true,
+  outputFormat: true,
+  prompt: true,
+  providerChannelId: true,
+  providerLabel: true,
+  providerMode: true,
+  quality: true,
+  refundAppliedAt: true,
+  seed: true,
+  size: true,
+  sourceImageUrls: true,
+  startedAt: true,
+  status: true,
+  userId: true,
+} as const satisfies Prisma.GenerationJobSelect;
+
 export const DEFAULT_GENERATION_STATUS_WHERE: Prisma.GenerationJobWhereInput = {
   OR: [
     {

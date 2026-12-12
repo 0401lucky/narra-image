@@ -4,7 +4,7 @@ import { getChannelsForAdmin } from "@/lib/providers/built-in-provider";
 import { encryptProviderSecret } from "@/lib/providers/provider-secret";
 import { requireAdminRecord } from "@/lib/server/current-user";
 import {
-  getErrorMessage,
+  jsonAdminError,
   jsonError,
   jsonOk,
   parseJsonBody,
@@ -18,7 +18,7 @@ type RouteContext = { params: Promise<{ id: string }> };
  */
 export async function PATCH(request: Request, context: RouteContext) {
   try {
-    await requireAdminRecord();
+    await requireAdminRecord("owner");
     const { id } = await context.params;
     const body = channelUpdateSchema.parse(await parseJsonBody(request));
     const env = getEnv();
@@ -45,7 +45,7 @@ export async function PATCH(request: Request, context: RouteContext) {
 
     return jsonOk({ channels: await getChannelsForAdmin() });
   } catch (error) {
-    return jsonError(getErrorMessage(error), 400);
+    return jsonAdminError(error);
   }
 }
 
@@ -54,13 +54,13 @@ export async function PATCH(request: Request, context: RouteContext) {
  */
 export async function DELETE(_request: Request, context: RouteContext) {
   try {
-    await requireAdminRecord();
+    await requireAdminRecord("owner");
     const { id } = await context.params;
 
     await db.providerChannel.delete({ where: { id } });
 
     return jsonOk({ channels: await getChannelsForAdmin() });
   } catch (error) {
-    return jsonError(getErrorMessage(error), 400);
+    return jsonAdminError(error);
   }
 }

@@ -1,10 +1,10 @@
 import { requireAdminRecord } from "@/lib/server/current-user";
-import { jsonError, jsonOk, getErrorMessage, parseJsonBody } from "@/lib/server/http";
+import { jsonError, jsonOk, jsonAdminError, parseJsonBody } from "@/lib/server/http";
 import { getAllOAuthProviders, upsertOAuthProvider } from "@/lib/auth/oauth-config";
 
 export async function GET() {
   try {
-    await requireAdminRecord();
+    await requireAdminRecord("owner");
     const providers = await getAllOAuthProviders();
 
     return jsonOk({
@@ -15,13 +15,13 @@ export async function GET() {
       })),
     });
   } catch (error) {
-    return jsonError(getErrorMessage(error), 400);
+    return jsonAdminError(error);
   }
 }
 
 export async function POST(request: Request) {
   try {
-    await requireAdminRecord();
+    await requireAdminRecord("owner");
     const body = await parseJsonBody<{
       type: string;
       displayName: string;
@@ -52,6 +52,6 @@ export async function POST(request: Request) {
       })),
     });
   } catch (error) {
-    return jsonError(getErrorMessage(error), 400);
+    return jsonAdminError(error);
   }
 }

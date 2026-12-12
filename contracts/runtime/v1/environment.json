@@ -72,6 +72,7 @@
         "worker/internal/worker/config.go",
         "scripts/start-prod.mjs",
         "scripts/lib/migration-runtime.mjs",
+        "scripts/init-admin-owner.mjs",
         "prisma.config.ts",
         "prisma/seed.ts"
       ],

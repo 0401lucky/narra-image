@@ -123,7 +123,7 @@ describe("后台基础 UI 原语与路由契约", () => {
     mockPush.mockReset();
     const onOpenChange = vi.fn();
 
-    render(<AdminCommandPalette open onOpenChange={onOpenChange} />);
+    render(<AdminCommandPalette access={{ isSuperAdmin: true, adminPermissions: [] }} open onOpenChange={onOpenChange} />);
 
     const input = await screen.findByPlaceholderText(/输入模块名称或关键词快速跳转/);
     await user.type(input, "渠道{Enter}");
@@ -139,6 +139,7 @@ describe("后台基础 UI 原语与路由契约", () => {
 
     render(
       <AdminFrame
+        access={{ isSuperAdmin: true, adminPermissions: [] }}
         currentUser={{ avatarUrl: null, id: "admin_u12345678", nickname: "lucky" }}
       >
         <AdminTabs

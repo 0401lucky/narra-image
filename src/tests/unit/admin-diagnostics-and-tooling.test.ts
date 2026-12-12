@@ -181,6 +181,8 @@ describe("Stage 3 排障抽屉接口与多维运维工具", () => {
       expect(response.status).toBe(200);
       const body = await response.json();
       expect(body.data.job.id).toBe("job_diag_1");
+      expect(body.data.job.user.credits).toBeNull();
+      expect(body.data.job.providerBaseUrl).toBeNull();
       expect(body.data.job.handoffState).toBe("UNKNOWN");
       expect(body.data.job.channel).toEqual({
         id: "ch_1",
@@ -192,6 +194,8 @@ describe("Stage 3 排障抽屉接口与多维运维工具", () => {
 
       const jobSelect = mockJobFindUnique.mock.calls[0]?.[0]?.select;
       expect(jobSelect.providerApiKeyEncrypted).toBeUndefined();
+      expect(jobSelect.providerBaseUrl).toBe(false);
+      expect(jobSelect.user.select.credits).toBe(false);
       const channelSelect = mockChannelFindUnique.mock.calls[0]?.[0]?.select;
       expect(channelSelect.apiKeyEncrypted).toBeUndefined();
     });
@@ -271,7 +275,7 @@ describe("Stage 3 排障抽屉接口与多维运维工具", () => {
 
       expect(mockJobFindMany).toHaveBeenCalledWith(
         expect.objectContaining({
-          include: expect.objectContaining({
+          select: expect.objectContaining({
             videos: { orderBy: { createdAt: "asc" } },
           }),
           where: {
@@ -284,6 +288,8 @@ describe("Stage 3 排障抽屉接口与多维运维工具", () => {
           },
         }),
       );
+      const selection = mockJobFindMany.mock.calls.at(-1)?.[0]?.select;
+      expect(selection).not.toHaveProperty("providerApiKeyEncrypted");
     });
 
     it("服务端页面以使用日志模式渲染且不从 use client 模块直接调用纯函数", async () => {

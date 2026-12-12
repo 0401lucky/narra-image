@@ -1,11 +1,11 @@
 import { requireAdminRecord } from "@/lib/server/current-user";
-import { getErrorMessage, jsonError, jsonOk } from "@/lib/server/http";
+import { jsonAdminError, jsonOk } from "@/lib/server/http";
 import { updateBenefitConfig } from "@/lib/benefits/config";
 import { benefitConfigSchema } from "@/lib/validators";
 
 export async function PATCH(request: Request) {
   try {
-    await requireAdminRecord();
+    await requireAdminRecord("benefits.manage");
     const body = benefitConfigSchema.parse(await request.json());
     const config = await updateBenefitConfig({ checkInReward: body.checkInReward });
 
@@ -13,6 +13,6 @@ export async function PATCH(request: Request) {
       checkInReward: config.checkInReward,
     });
   } catch (error) {
-    return jsonError(getErrorMessage(error), 400);
+    return jsonAdminError(error);
   }
 }

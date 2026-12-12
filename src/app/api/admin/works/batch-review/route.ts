@@ -2,14 +2,14 @@ import { revalidateTag } from "next/cache";
 
 import { db } from "@/lib/db";
 import { requireAdminRecord } from "@/lib/server/current-user";
-import { getErrorMessage, jsonError, jsonOk, parseJsonBody } from "@/lib/server/http";
+import { jsonAdminError, jsonOk, parseJsonBody } from "@/lib/server/http";
 import { getVideoMutationTarget, getWorkMutationTarget } from "@/lib/server/works";
 import { adminWorkBatchReviewSchema } from "@/lib/validators";
 import { applyAdminWorkReview } from "@/lib/work-showcase";
 
 export async function POST(request: Request) {
   try {
-    const admin = await requireAdminRecord();
+    const admin = await requireAdminRecord("works.review");
     const body = adminWorkBatchReviewSchema.parse(await parseJsonBody(request));
 
     const updatedIds: string[] = [];
@@ -65,6 +65,6 @@ export async function POST(request: Request) {
       updatedIds,
     });
   } catch (error) {
-    return jsonError(getErrorMessage(error), 400);
+    return jsonAdminError(error);
   }
 }

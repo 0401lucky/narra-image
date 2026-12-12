@@ -1,11 +1,10 @@
 import { Server } from "lucide-react";
-import { redirect } from "next/navigation";
 
+import { requireAdminPage } from "@/app/admin/require-admin-page";
 import { ChannelManager } from "@/components/admin/channel-manager";
 import { SettingsSubNav } from "@/components/admin/settings-sub-nav";
 import { AdminPageHeader } from "@/components/admin/ui/admin-page-header";
 import { getChannelsForAdmin } from "@/lib/providers/built-in-provider";
-import { requireAdminRecord } from "@/lib/server/current-user";
 
 export const dynamic = "force-dynamic";
 
@@ -14,11 +13,7 @@ export const metadata = {
 };
 
 export default async function AdminChannelsPage() {
-  try {
-    await requireAdminRecord();
-  } catch {
-    redirect("/login");
-  }
+  await requireAdminPage("/admin/settings/channels");
 
   const channels = await getChannelsForAdmin();
 

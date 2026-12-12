@@ -7,7 +7,7 @@ import { failGenerationJobAndRefundInTransaction } from "@/lib/generation/job-re
 import { serializeGeneration } from "@/lib/prisma-mappers";
 import { projectGenerationSourceUrls } from "@/lib/storage/image-source-presentation";
 import { requireAdminRecord } from "@/lib/server/current-user";
-import { getErrorMessage, jsonError, jsonOk, parseJsonBody } from "@/lib/server/http";
+import { jsonAdminError, jsonOk, parseJsonBody } from "@/lib/server/http";
 import { adminGenerationBulkDeleteSchema } from "@/lib/validators";
 
 const ADMIN_DELETE_REFUND_MESSAGE = "管理员删除生成记录。";
@@ -19,7 +19,7 @@ const ADMIN_COORDINATION_WHERE = {
 
 export async function GET() {
   try {
-    await requireAdminRecord();
+    await requireAdminRecord("generations.manage");
 
     const jobs = await db.generationJob.findMany({
       where: {
@@ -49,13 +49,13 @@ export async function GET() {
       }))),
     });
   } catch (error) {
-    return jsonError(getErrorMessage(error), 403);
+    return jsonAdminError(error, 403);
   }
 }
 
 export async function DELETE(request: Request) {
   try {
-    await requireAdminRecord();
+    await requireAdminRecord("generations.manage");
     const body = adminGenerationBulkDeleteSchema.parse(
       await parseJsonBody(request),
     );
@@ -143,6 +143,6 @@ export async function DELETE(request: Request) {
       refundedCredits: result.refundedCredits,
     });
   } catch (error) {
-    return jsonError(getErrorMessage(error), 400);
+    return jsonAdminError(error);
   }
 }

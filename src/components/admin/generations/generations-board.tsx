@@ -10,12 +10,14 @@ import {
 } from "./generation-usage-log-table";
 
 type GenerationsBoardProps = {
+  canAdjustCredits: boolean;
   failedCount?: number;
   filters?: GenerationsFilterState;
   jobs: GenerationAdminJob[];
 };
 
 export function GenerationsBoard({
+  canAdjustCredits,
   failedCount,
   filters,
   jobs,
@@ -32,6 +34,7 @@ export function GenerationsBoard({
       />
 
       <GenerationDiagnosticDrawer
+        canAdjustCredits={canAdjustCredits}
         jobId={inspectJobId}
         onClose={() => setInspectJobId(null)}
       />

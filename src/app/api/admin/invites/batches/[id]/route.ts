@@ -1,5 +1,5 @@
 import { requireAdminRecord } from "@/lib/server/current-user";
-import { getErrorMessage, jsonError, jsonOk, parseJsonBody } from "@/lib/server/http";
+import { jsonAdminError, jsonError, jsonOk, parseJsonBody } from "@/lib/server/http";
 import { db } from "@/lib/db";
 
 export async function GET(
@@ -7,7 +7,7 @@ export async function GET(
   context: { params: Promise<{ id: string }> },
 ) {
   try {
-    await requireAdminRecord();
+    await requireAdminRecord("invites.manage");
     const { id } = await context.params;
 
     const batch = await db.inviteBatch.findUnique({
@@ -40,7 +40,7 @@ export async function GET(
       codes,
     });
   } catch (error) {
-    return jsonError(getErrorMessage(error), 400);
+    return jsonAdminError(error);
   }
 }
 
@@ -49,7 +49,7 @@ export async function PATCH(
   context: { params: Promise<{ id: string }> },
 ) {
   try {
-    await requireAdminRecord();
+    await requireAdminRecord("invites.manage");
     const { id } = await context.params;
     const body = (await parseJsonBody<{ isPublic: boolean }>(request)) as { isPublic: boolean };
 
@@ -66,7 +66,7 @@ export async function PATCH(
 
     return jsonOk(batch);
   } catch (error) {
-    return jsonError(getErrorMessage(error), 400);
+    return jsonAdminError(error);
   }
 }
 
@@ -75,7 +75,7 @@ export async function DELETE(
   context: { params: Promise<{ id: string }> },
 ) {
   try {
-    await requireAdminRecord();
+    await requireAdminRecord("invites.manage");
     const { id } = await context.params;
 
     const batch = await db.inviteBatch.findUnique({ where: { id } });
@@ -95,6 +95,6 @@ export async function DELETE(
       message: `已删除批次及其 ${result} 个邀请码`,
     });
   } catch (error) {
-    return jsonError(getErrorMessage(error), 400);
+    return jsonAdminError(error);
   }
 }

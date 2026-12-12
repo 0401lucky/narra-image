@@ -3,6 +3,11 @@ import "server-only";
 import { cache } from "react";
 import { Role } from "@prisma/client";
 
+import {
+  AdminAccessError,
+  hasAdminPermission,
+  type AdminPermission,
+} from "@/lib/admin-permissions";
 import { db } from "@/lib/db";
 import { readSession } from "@/lib/auth/session";
 
@@ -15,6 +20,9 @@ export const getCurrentUserRecord = cache(async () => {
   const user = await db.user.findUnique({
     where: { id: session.userId },
     select: {
+      adminAccessVersion: true,
+      adminPermissions: true,
+      isSuperAdmin: true,
       avatarUrl: true,
       bannedAt: true,
       credits: true,
@@ -55,10 +63,14 @@ export async function requireCurrentUserRecord() {
   return user;
 }
 
-export async function requireAdminRecord() {
-  const user = await requireCurrentUserRecord();
+export async function requireAdminRecord(permission?: AdminPermission | "owner") {
+  const user = await getCurrentUserRecord();
+  if (!user) throw new AdminAccessError("请先登录", 401);
   if (user.role !== Role.ADMIN) {
-    throw new Error("没有管理员权限");
+    throw new AdminAccessError("没有管理员权限");
+  }
+  if (permission && !hasAdminPermission(user, permission)) {
+    throw new AdminAccessError();
   }
 
   return user;

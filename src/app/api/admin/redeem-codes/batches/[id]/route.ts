@@ -1,6 +1,6 @@
 import { db } from "@/lib/db";
 import { requireAdminRecord } from "@/lib/server/current-user";
-import { getErrorMessage, jsonError, jsonOk, parseJsonBody } from "@/lib/server/http";
+import { jsonAdminError, jsonError, jsonOk, parseJsonBody } from "@/lib/server/http";
 import { redeemCodeToggleSchema } from "@/lib/validators";
 
 export async function GET(
@@ -8,7 +8,7 @@ export async function GET(
   context: { params: Promise<{ id: string }> },
 ) {
   try {
-    await requireAdminRecord();
+    await requireAdminRecord("redeemCodes.manage");
     const { id } = await context.params;
 
     const [batch, redemptions] = await Promise.all([
@@ -58,7 +58,7 @@ export async function GET(
       })),
     });
   } catch (error) {
-    return jsonError(getErrorMessage(error), 400);
+    return jsonAdminError(error);
   }
 }
 
@@ -67,7 +67,7 @@ export async function PATCH(
   context: { params: Promise<{ id: string }> },
 ) {
   try {
-    await requireAdminRecord();
+    await requireAdminRecord("redeemCodes.manage");
     const { id } = await context.params;
     const body = redeemCodeToggleSchema.parse(await parseJsonBody(request));
 
@@ -84,7 +84,7 @@ export async function PATCH(
 
     return jsonOk(batch);
   } catch (error) {
-    return jsonError(getErrorMessage(error), 400);
+    return jsonAdminError(error);
   }
 }
 
@@ -93,7 +93,7 @@ export async function DELETE(
   context: { params: Promise<{ id: string }> },
 ) {
   try {
-    await requireAdminRecord();
+    await requireAdminRecord("redeemCodes.manage");
     const { id } = await context.params;
 
     const batch = await db.redeemCodeBatch.findUnique({
@@ -112,6 +112,6 @@ export async function DELETE(
       message: `已删除批次及其 ${batch._count.codes} 个兑换码`,
     });
   } catch (error) {
-    return jsonError(getErrorMessage(error), 400);
+    return jsonAdminError(error);
   }
 }

@@ -5,7 +5,7 @@ import { Prisma } from "@prisma/client";
 import { db } from "@/lib/db";
 import { normalizeRedeemCode, toPrismaRedeemCodeMode } from "@/lib/redeem-codes";
 import { requireAdminRecord } from "@/lib/server/current-user";
-import { getErrorMessage, jsonError, jsonOk, parseJsonBody } from "@/lib/server/http";
+import { jsonAdminError, jsonError, jsonOk, parseJsonBody } from "@/lib/server/http";
 import { redeemCodeCreateSchema } from "@/lib/validators";
 
 function createRedeemCode() {
@@ -22,7 +22,7 @@ function createUniqueCodes(count: number) {
 
 export async function POST(request: Request) {
   try {
-    const admin = await requireAdminRecord();
+    const admin = await requireAdminRecord("redeemCodes.manage");
     const body = redeemCodeCreateSchema.parse(await parseJsonBody(request));
     const mode = toPrismaRedeemCodeMode(body.mode);
     const isShared = body.mode === "shared";
@@ -81,6 +81,6 @@ export async function POST(request: Request) {
     ) {
       return jsonError("兑换码已存在，请换一个码", 400);
     }
-    return jsonError(getErrorMessage(error), 400);
+    return jsonAdminError(error);
   }
 }

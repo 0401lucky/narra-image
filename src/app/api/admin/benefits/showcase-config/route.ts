@@ -1,20 +1,20 @@
 import { requireAdminRecord } from "@/lib/server/current-user";
-import { getErrorMessage, jsonError, jsonOk, parseJsonBody } from "@/lib/server/http";
+import { jsonAdminError, jsonError, jsonOk, parseJsonBody } from "@/lib/server/http";
 import { getBenefitConfig, updateBenefitConfig } from "@/lib/benefits/config";
 
 export async function GET() {
   try {
-    await requireAdminRecord();
+    await requireAdminRecord("owner");
     const config = await getBenefitConfig();
     return jsonOk({ autoApproveShowcase: config.autoApproveShowcase });
   } catch (error) {
-    return jsonError(getErrorMessage(error), 403);
+    return jsonAdminError(error, 403);
   }
 }
 
 export async function PATCH(request: Request) {
   try {
-    await requireAdminRecord();
+    await requireAdminRecord("owner");
     const body = (await parseJsonBody(request)) as { autoApproveShowcase?: boolean };
 
     if (typeof body.autoApproveShowcase !== "boolean") {
@@ -27,6 +27,6 @@ export async function PATCH(request: Request) {
 
     return jsonOk({ autoApproveShowcase: config.autoApproveShowcase });
   } catch (error) {
-    return jsonError(getErrorMessage(error), 400);
+    return jsonAdminError(error);
   }
 }

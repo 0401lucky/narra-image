@@ -2,6 +2,7 @@ import { Role } from "@prisma/client";
 
 import { SiteHeader } from "@/components/marketing/site-header";
 import { PromptLibraryBoard } from "@/components/prompts/prompt-library-board";
+import { hasAdminPermission } from "@/lib/admin-permissions";
 import { getCurrentUserRecord } from "@/lib/server/current-user";
 import { serializeUser } from "@/lib/prisma-mappers";
 import { listPrompts } from "@/lib/prompts/service";
@@ -28,7 +29,7 @@ export default async function PromptsPage() {
       <PromptLibraryBoard
         canCreate={Boolean(user)}
         initialData={initialData}
-        isAdmin={user?.role === Role.ADMIN}
+        isAdmin={user?.role === Role.ADMIN && hasAdminPermission(user, "prompts.manage")}
       />
     </main>
   );

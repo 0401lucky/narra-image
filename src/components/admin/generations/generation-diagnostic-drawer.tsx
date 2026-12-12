@@ -79,7 +79,7 @@ type GenerationDiagnosticData = {
   status: string;
   updatedAt: string;
   user: {
-    credits: number;
+    credits: number | null;
     email: string;
     id: string;
     nickname: string | null;
@@ -129,11 +129,13 @@ function buildPlainTextReport(job: GenerationDiagnosticData) {
 }
 
 type GenerationDiagnosticDrawerProps = {
+  canAdjustCredits: boolean;
   jobId: string | null;
   onClose: () => void;
 };
 
 export function GenerationDiagnosticDrawer({
+  canAdjustCredits,
   jobId,
   onClose,
 }: GenerationDiagnosticDrawerProps) {
@@ -273,18 +275,20 @@ export function GenerationDiagnosticDrawer({
                     <code className="rounded bg-amber-100 px-1 font-mono">
                       providerRequestId
                     </code>{" "}
-                    与上游账单核对后，前往用户管理页执行人工积分补偿。
+                    与上游账单核对后，由有调账权限的管理员处理。
                   </p>
-                  <div className="mt-3">
-                    <Link
-                      href={`/admin/users?q=${encodeURIComponent(detail.user.email)}`}
-                      onClick={onClose}
-                      className="inline-flex items-center gap-1 rounded-full bg-amber-900 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-amber-800"
-                    >
-                      前往调整该用户积分
-                      <ArrowUpRight className="size-3.5" aria-hidden />
-                    </Link>
-                  </div>
+                  {canAdjustCredits && (
+                    <div className="mt-3">
+                      <Link
+                        href={`/admin/users?q=${encodeURIComponent(detail.user.email)}`}
+                        onClick={onClose}
+                        className="inline-flex items-center gap-1 rounded-full bg-amber-900 px-3.5 py-1.5 text-xs font-semibold text-white transition hover:bg-amber-800"
+                      >
+                        前往调整该用户积分
+                        <ArrowUpRight className="size-3.5" aria-hidden />
+                      </Link>
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
@@ -467,9 +471,11 @@ export function GenerationDiagnosticDrawer({
                 </dt>
                 <dd className="mt-1 font-medium text-[var(--ink)]">
                   {detail.user.nickname || "未设昵称"}（{detail.user.email}）
-                  <span className="ml-2 font-mono text-[var(--admin-ink-credit)]">
-                    当前余额 {detail.user.credits}
-                  </span>
+                  {detail.user.credits != null && (
+                    <span className="ml-2 font-mono text-[var(--admin-ink-credit)]">
+                      当前余额 {detail.user.credits}
+                    </span>
+                  )}
                 </dd>
               </div>
 

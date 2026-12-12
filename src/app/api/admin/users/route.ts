@@ -1,11 +1,11 @@
 import { db } from "@/lib/db";
 import { requireAdminRecord } from "@/lib/server/current-user";
-import { getErrorMessage, jsonError, jsonOk } from "@/lib/server/http";
+import { jsonAdminError, jsonOk } from "@/lib/server/http";
 import { fromPrismaRole } from "@/lib/prisma-mappers";
 
 export async function GET(request: Request) {
   try {
-    await requireAdminRecord();
+    await requireAdminRecord("users.read");
 
     const url = new URL(request.url);
     const page = Math.max(1, Number(url.searchParams.get("page")) || 1);
@@ -53,6 +53,6 @@ export async function GET(request: Request) {
       })),
     });
   } catch (error) {
-    return jsonError(getErrorMessage(error), 403);
+    return jsonAdminError(error, 403);
   }
 }

@@ -1,6 +1,6 @@
 import { ShieldAlert } from "lucide-react";
-import { redirect } from "next/navigation";
 
+import { requireAdminPage } from "@/app/admin/require-admin-page";
 import { ModerationConfigForm } from "@/components/admin/moderation-config-form";
 import { ModerationNavTabs } from "@/components/admin/moderation/moderation-nav-tabs";
 import { SettingsSubNav } from "@/components/admin/settings-sub-nav";
@@ -8,16 +8,11 @@ import { AdminPageHeader } from "@/components/admin/ui/admin-page-header";
 import { db } from "@/lib/db";
 import { getModerationConfigMeta } from "@/lib/moderation/config";
 import { getSensitiveWordsSnapshot } from "@/lib/moderation/sensitive-words";
-import { requireAdminRecord } from "@/lib/server/current-user";
 
 export const dynamic = "force-dynamic";
 
 export default async function AdminModerationSettingsPage() {
-  try {
-    await requireAdminRecord();
-  } catch {
-    redirect("/login");
-  }
+  await requireAdminPage("/admin/settings/moderation");
 
   const [config, words, totalReviewsCount] = await Promise.all([
     getModerationConfigMeta(),

@@ -28,6 +28,12 @@
 - shared PostgreSQL helper 与 standalone worker DB runner 使用 `scripts/lib/local-docker-safety.mjs` 的 `LocalDockerSession`：只读解析 context 后只接受 local unix/npipe endpoint，随后每条 Docker 命令固定 `--host`。本地镜像检查通过后才建空 Docker config，容器操作不得继承用户 auth/proxy/context；删除需同时核对原 ID、精确名称和 owner label，不传 `--volumes`。
 - worker/canvas DB runner 使用 `createDisposablePrismaWorkspace` 的显式隔离 Prisma config 与 `disposableTestEnvironment` 的 deny-env preload；仅注入 URL 不等于阻止读取本地凭证。旧 `verify:migrations` 的 `buildDatabaseEnvironment` 仍继承调用者环境，执行它必须额外使用已审计外层隔离/deny-env，不能宣称所有旧 wrapper 已自主隔离。
 
+### 管理员权限迁移边界
+
+- `20261212120000_admin_permissions` 为追加迁移。切换前先备份并排空旧实例；已有受限管理员时不可直接让旧版恢复服务，旧版不识别权限列表。不要用 `db push` 替代迁移，已有权限快照、唯一最高管理员部分索引及角色约束必须随正式迁移落地。
+- 原有管理员保留迁移时明确列出的业务权限快照，不能用“空列表即全权”。仅原有唯一且未封禁的管理员自动成为最高管理员。多管理员必须在可信部署环境单独执行 `node scripts/init-admin-owner.mjs --user-id <ID>`，只接受未封禁的已有管理员，幂等但不可替换。禁止在普通启动中执行此命令或用 seed 覆盖旧授权。
+- 空库引导注册同时要求 `BOOTSTRAP_ADMIN_EMAIL` 和 `BOOTSTRAP_INVITE_CODE` 精确匹配，且库中无管理员（含封禁）。首次初始化、授权编辑、撤销及版本快照与 `AdminAccessLog` 同事务落库。验证覆盖空库、单/多管理员、指定后重试、替换拒绝、版本冲突、旧会话及回滚风险。
+
 ## 4. Health 与 Readiness 语义
 
 - Worker `/healthz`：纯 liveness，不因 DB/schema 暂时不可用伪装进程崩溃。

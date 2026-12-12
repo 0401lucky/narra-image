@@ -1,7 +1,7 @@
 import { getChannelsForAdmin } from "@/lib/providers/built-in-provider";
 import { requireAdminRecord } from "@/lib/server/current-user";
 import {
-  getErrorMessage,
+  jsonAdminError,
   jsonError,
   jsonOk,
 } from "@/lib/server/http";
@@ -11,7 +11,7 @@ import {
  */
 export async function GET() {
   try {
-    await requireAdminRecord();
+    await requireAdminRecord("owner");
     const channels = await getChannelsForAdmin();
     // Return first channel as the "providerConfig" for backwards compat
     const first = channels[0];
@@ -30,7 +30,7 @@ export async function GET() {
       channels,
     });
   } catch (error) {
-    return jsonError(getErrorMessage(error), 403);
+    return jsonAdminError(error, 403);
   }
 }
 

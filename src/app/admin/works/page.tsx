@@ -1,14 +1,13 @@
 import { ShowcaseStatus } from "@prisma/client";
 import { ImageIcon } from "lucide-react";
-import { redirect } from "next/navigation";
 
+import { requireAdminPage } from "@/app/admin/require-admin-page";
 import { AdminPagination } from "@/components/admin/admin-pagination";
 import { AdminWorksBoard } from "@/components/admin/admin-works-board";
 import { ShowcaseAutoApproveToggle } from "@/components/admin/showcase-auto-approve-toggle";
 import { AdminPageHeader } from "@/components/admin/ui/admin-page-header";
 import { WorksFilterBar } from "@/components/admin/works/works-filter-bar";
 import { getBenefitConfig } from "@/lib/benefits/config";
-import { requireAdminRecord } from "@/lib/server/current-user";
 import {
   getAdminReviewCounts,
   listAdminReviewPage,
@@ -22,11 +21,7 @@ const PAGE_SIZE = 20;
 export default async function AdminWorksPage(props?: {
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  try {
-    await requireAdminRecord();
-  } catch {
-    redirect("/login");
-  }
+  const admin = await requireAdminPage("/admin/works");
 
   const params = props?.searchParams ? await props.searchParams : {};
   const page = Math.max(1, Number(params.page) || 1);
@@ -57,7 +52,7 @@ export default async function AdminWorksPage(props?: {
       q,
       status,
     }),
-    getBenefitConfig(),
+    admin.isSuperAdmin ? getBenefitConfig() : null,
   ]);
 
   const totalPages = Math.ceil(pageData.totalCount / PAGE_SIZE);
@@ -75,9 +70,9 @@ export default async function AdminWorksPage(props?: {
           description="分队列审核用户提交至精选画廊的图片与视频作品，支持关键词检索与多选批量处理。"
         />
 
-        <ShowcaseAutoApproveToggle
-          initialValue={benefitConfig.autoApproveShowcase}
-        />
+        {benefitConfig ? (
+          <ShowcaseAutoApproveToggle initialValue={benefitConfig.autoApproveShowcase} />
+        ) : null}
 
         <WorksFilterBar
           counts={counts}

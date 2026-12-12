@@ -30,6 +30,7 @@ type ModerationReview = {
 };
 
 type Offender = {
+  canBan: boolean;
   banned: boolean;
   count: number;
   email: string;
@@ -39,7 +40,7 @@ type Offender = {
 };
 
 type ModerationReviewsBoardProps = {
-  adminId: string;
+  canBan: boolean;
   initialSearch?: string;
   kind: string;
   offenders: Offender[];
@@ -64,7 +65,7 @@ function formatTime(value: string) {
 }
 
 export function ModerationReviewsBoard({
-  adminId,
+  canBan,
   initialSearch = "",
   kind,
   offenders,
@@ -166,7 +167,7 @@ export function ModerationReviewsBoard({
                     <th className="px-4 py-3 font-medium">累计拦截</th>
                     <th className="px-4 py-3 font-medium">最近触发时间</th>
                     <th className="px-4 py-3 font-medium">账号状态</th>
-                    <th className="px-4 py-3 text-right font-medium">管控操作</th>
+                    {canBan ? <th className="px-4 py-3 text-right font-medium">管控操作</th> : null}
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[var(--line)]/70">
@@ -201,25 +202,28 @@ export function ModerationReviewsBoard({
                           </span>
                         )}
                       </td>
-                      <td className="px-4 py-3 text-right">
-                        <button
-                          type="button"
-                          disabled={offender.userId === adminId}
-                          onClick={() => {
-                            setBanError(null);
-                            setBanTarget(offender);
-                          }}
-                          className={cn(
-                            "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition disabled:cursor-not-allowed disabled:opacity-45",
-                            offender.banned
-                              ? "border-emerald-200 bg-white text-emerald-700 hover:bg-emerald-50"
-                              : "border-rose-200 bg-white text-rose-600 hover:bg-rose-50",
-                          )}
-                        >
-                          <Ban className="size-3.5" aria-hidden />
-                          {offender.banned ? "解封" : "封禁"}
-                        </button>
-                      </td>
+                      {canBan ? (
+                        <td className="px-4 py-3 text-right">
+                          {offender.canBan ? (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setBanError(null);
+                                setBanTarget(offender);
+                              }}
+                              className={cn(
+                                "inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-xs font-medium transition disabled:cursor-not-allowed disabled:opacity-45",
+                                offender.banned
+                                  ? "border-emerald-200 bg-white text-emerald-700 hover:bg-emerald-50"
+                                  : "border-rose-200 bg-white text-rose-600 hover:bg-rose-50",
+                              )}
+                            >
+                              <Ban className="size-3.5" aria-hidden />
+                              {offender.banned ? "解封" : "封禁"}
+                            </button>
+                          ) : "—"}
+                        </td>
+                      ) : null}
                     </tr>
                   ))}
                 </tbody>
