@@ -33,12 +33,14 @@ export type GenerationVideo = {
 };
 
 export type GenerationItem = {
+  cancelRequestedAt?: string | null;
   completedAt?: string | null;
   conversationId?: string | null;
   count: number;
   createdAt: string;
   creditsSpent: number;
   durationMs?: number | null;
+  errorCode?: string | null;
   errorMessage?: string | null;
   generationType: GenerationType;
   id: string;

@@ -24,6 +24,7 @@ import { canvasGenerationParametersSchema } from "@/lib/validators";
 import { cn } from "@/lib/utils";
 
 import { MAX_REFERENCE_IMAGES } from "./constants";
+import { getGenerationDisplayStatus } from "./generation-display-status";
 import { isGenerationItem } from "./generation-item";
 import { useCanvasDocuments } from "./hooks/use-canvas-documents";
 import { useCanvasEditor } from "./hooks/use-canvas-editor";
@@ -171,6 +172,8 @@ function StudioWorkspace({
 
   const [isPending, setIsPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [cancellingIds, setCancellingIds] = useState<ReadonlySet<string>>(() => new Set());
+  const [cancelErrors, setCancelErrors] = useState<ReadonlyMap<string, string>>(() => new Map());
   const [clipboardNotice, setClipboardNotice] = useState<string | null>(null);
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
   const [promptPickerOpen, setPromptPickerOpen] = useState(false);
@@ -180,7 +183,9 @@ function StudioWorkspace({
   const [zoomState, setZoomState] = useState<ZoomState | null>(null);
 
   const promptTextareaRef = useRef<HTMLTextAreaElement | null>(null);
-  const runtimeRef = useRef({ active: false, epoch: 0, requests: new Set<AbortController>() });
+  const runtimeRef = useRef({
+    active: false, epoch: 0, requests: new Set<AbortController>(), cancelling: new Set<string>(),
+  });
   const submitPendingRef = useRef(false);
   const providerProbeRef = useRef<StudioRequest | null>(null);
   const challengeRef = useRef<{ token: string | null; revision: number }>({ token: null, revision: 0 });
@@ -195,6 +200,7 @@ function StudioWorkspace({
       runtime.epoch += 1;
       runtime.requests.forEach((controller) => controller.abort());
       runtime.requests.clear();
+      runtime.cancelling.clear();
       submitPendingRef.current = false;
     };
   }, []);
@@ -290,14 +296,23 @@ function StudioWorkspace({
   // 根任务轮询器与权威可用性缓存（工作台与画布共用）
   const knownStatusesRef = useRef(new Map<string, GenerationItem["status"]>());
   const registeredJobsRef = useRef(new Map<string, GenerationItem>());
+  const clearCancelError = useCallback((id: string) => {
+    setCancelErrors((current) => {
+      if (!current.has(id)) return current;
+      const next = new Map(current);
+      next.delete(id);
+      return next;
+    });
+  }, []);
   const handleWorkbenchJobUpdate = useCallback((updated: GenerationItem) => {
     const previous = knownStatusesRef.current.get(updated.id);
     knownStatusesRef.current.set(updated.id, updated.status);
     updateRecord(updated);
     if (previous === "pending" && updated.status !== "pending") {
+      clearCancelError(updated.id);
       router.refresh();
     }
-  }, [router, updateRecord]);
+  }, [clearCancelError, router, updateRecord]);
 
   const { registerWorkbench, getJob, updateJob, canvasJobs } = useStudioJobs({
     ownerId,
@@ -808,11 +823,18 @@ function StudioWorkspace({
   }
 
   async function handleCancelGeneration(target: GenerationItem) {
-    if (target.status !== "pending") return;
+    const { id } = target;
+    const { cancelling } = runtimeRef.current;
+    if (cancelling.has(id) || getGenerationDisplayStatus(getJob(id) ?? target) !== "pending") return;
     const request = beginRequest();
     if (!request) return;
+    // 同步防止重复请求。切换到另一条记录时仍能独立取消，错误也只回到原记录。
+    cancelling.add(id);
+    setCancellingIds(new Set(cancelling));
+    clearCancelError(id);
+    let message: string | null = null;
     try {
-      const response = await fetch(`/api/me/generations/${target.id}`, {
+      const response = await fetch(`/api/me/generations/${encodeURIComponent(id)}`, {
         method: "DELETE",
         signal: request.controller.signal,
       });
@@ -823,19 +845,26 @@ function StudioWorkspace({
       } | null;
       if (!request.isCurrent()) return;
       if (!response.ok) {
-        setError(typeof result?.error === "string" && result.error ? result.error : "取消生成失败，请稍后再试");
+        message = typeof result?.error === "string" && result.error ? result.error : "取消生成失败，请稍后再试";
         return;
       }
       const updated = result?.data?.generation;
-      if (!isGenerationItem(updated) || updated.id !== target.id) {
-        setError("服务端返回的任务状态不正确，请稍后再试");
+      if (!isGenerationItem(updated) || updated.id !== id) {
+        message = "服务端返回的任务状态不正确，请稍后再试";
         return;
       }
       updateJob(updated);
-      router.refresh();
     } catch {
-      if (request.isCurrent()) setError("取消生成失败，请稍后再试");
+      message = "取消生成失败，请稍后再试";
     } finally {
+      if (request.isCurrent()) {
+        cancelling.delete(id);
+        setCancellingIds(new Set(cancelling));
+        const reason = message;
+        if (reason && getJob(id)?.status === "pending") {
+          setCancelErrors((current) => new Map(current).set(id, reason));
+        }
+      }
       request.finish();
     }
   }
@@ -1026,7 +1055,7 @@ function StudioWorkspace({
                   <ImageIcon aria-hidden className="size-3.5" />
                   结果
                   {pendingCount > 0 && (
-                    <span className="size-1.5 rounded-full bg-[var(--accent)] animate-pulse" />
+                    <span aria-hidden className="size-1.5 rounded-full bg-[var(--accent)]" />
                   )}
                 </button>
               </div>
@@ -1035,6 +1064,7 @@ function StudioWorkspace({
             {/* 左栏：生成记录 */}
             <WorkbenchHistoryRail
               records={records}
+              cancellingIds={cancellingIds}
               selectedId={selectedId}
               checkedIds={checkedIds}
               allChecked={allChecked}
@@ -1133,6 +1163,8 @@ function StudioWorkspace({
             <WorkbenchResultStage
               className={cn(mobileTab === "result" ? "flex" : "hidden lg:flex")}
               record={selectedRecord}
+              cancelling={selectedRecord !== null && cancellingIds.has(selectedRecord.id)}
+              cancelError={selectedRecord?.status === "pending" ? cancelErrors.get(selectedRecord.id) : null}
               onZoom={handleZoomImage}
               onDownload={(url) => { void handleDownload(url); }}
               onAddToReference={handleAddToReference}

@@ -56,3 +56,10 @@ export const STUDIO_READ_TIMEOUT_MS = 30_000;
 
 // localStorage 键。如果未来要做 schema 升级，新键名带上 _v2 即可。
 export const SESSIONS_STORAGE_KEY = "narra_sessions";
+
+// 顺序参与按任务 ID 选图。每套插画的粒子原点使用 640 × 480 画布坐标。
+export const WORKBENCH_ILLUSTRATIONS = [
+  { theme: "whale", hint: "轻点星鲸，喷出星光", shape: "starlight", origin: "385 137", count: 11 },
+  { theme: "crane", hint: "轻点纸鹤，放飞鹤群", shape: "little-crane", origin: "375 156", count: 6 },
+  { theme: "book", hint: "轻点绘本，翻飞书页", shape: "gold-leaf", origin: "320 259", count: 8 },
+] as const;

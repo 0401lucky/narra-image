@@ -1,0 +1,261 @@
+.scene, .paper, .atmosphere, .sky, .art {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+.scene {
+  container-type: size;
+  overflow: hidden;
+  isolation: isolate;
+}
+
+.paper {
+  overflow: hidden;
+  background: radial-gradient(ellipse at 48% 45%, #fffffb 10%, #ffefdc 88%);
+}
+
+.atmosphere {
+  background:
+    radial-gradient(ellipse at 16% 48%, #ffae7b73 0, transparent 55%),
+    radial-gradient(ellipse at 85% 55%, #b59ad59c 0, transparent 56%),
+    radial-gradient(ellipse at 51% 110%, #ff94a561 0, transparent 65%);
+}
+
+.scene[data-theme="whale"][data-index="0"] .atmosphere {
+  background:
+    radial-gradient(ellipse at 3% 28%, #ffbf8478, transparent 55%),
+    radial-gradient(ellipse at 91% 23%, #8a88c58c, transparent 61%),
+    radial-gradient(ellipse at 54% 104%, #ffc0b9c4, transparent 65%);
+}
+
+.scene[data-theme="book"][data-index="0"] .atmosphere {
+  background:
+    radial-gradient(ellipse at 50% 50%, #ffe9ad 7%, transparent 53%),
+    radial-gradient(ellipse at 10% 18%, #edb29d9c, transparent 48%),
+    radial-gradient(ellipse at 94% 30%, #af9bcb75, transparent 56%);
+}
+
+.scene[data-multi="false"] .atmosphere {
+  animation: drift 10s ease-in-out infinite alternate;
+}
+
+.scene[data-index="0"] [data-part="hills"] {
+  animation: tide 12s ease-in-out infinite alternate;
+}
+
+.sun {
+  position: absolute;
+  width: 68cqmin;
+  height: 68cqmin;
+  top: 50%;
+  left: 50%;
+  translate: -50% -50%;
+  color: #c5634b;
+}
+
+.sun [data-part="light"] {
+  transform-origin: center;
+  animation: breathe 4.5s ease-in-out var(--phase) infinite alternate;
+}
+
+.scene:not([data-index="0"]) .sky {
+  z-index: 1;
+  translate: 0 -12%;
+  height: 120%;
+  width: 120%;
+  left: -10%;
+}
+
+.scene[data-index="1"] .sun { left: 58%; top: 49%; color: #ae7896; }
+.scene[data-index="1"] .sky { scale: -1 1; }
+.scene[data-index="1"] .atmosphere { rotate: 180deg; }
+.scene[data-index="2"] .sun { left: 44%; top: 58%; color: #d47532; }
+.scene[data-index="2"] .atmosphere { background: radial-gradient(ellipse at 50% 84%, #ff955c94, transparent 68%); }
+.scene[data-index="3"] .sun { left: 56%; top: 43%; color: #9471af; }
+.scene[data-index="3"] .atmosphere { background: radial-gradient(ellipse at 75% 35%, #c19cd8a8, transparent 70%), #f7e8ec; }
+
+/* 插画使用统一的 640 × 480 坐标系，旋转中心与各层裁切轮廓相配。 */
+.art svg {
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  animation: arrive .42s var(--motion-ease-out, ease-out);
+}
+
+.scene[data-multi="true"] .art { transform: translateY(min(7cqh, 5.25cqw)) scale(1.09); }
+.art [data-part="float"] { transform-origin: 320px 199px; }
+.scene[data-theme="book"] [data-part="float"] { transform-origin: 320px 270px; }
+.art [data-part="peduncle"] { transform-origin: 174px 399px; }
+.art [data-part="tail"] { transform-origin: 94px 310px; }
+.art [data-part="flipper"] { transform-origin: 459px 417px; }
+.art [data-part="far-fin"] { transform-origin: 540px 470px; }
+.art [data-part="near-wing"] { transform-origin: 262px 430px; }
+.art [data-part="far-wing"] { transform-origin: 400px 341px; }
+.art [data-part="spark"] { transform-box: fill-box; transform-origin: center; opacity: .55; }
+.art [data-part="trail"] { opacity: 0; }
+.art [data-part="landscape"] { transform-origin: 320px 252px; }
+.art [data-part="page-sun"] { transform-origin: 327px 158px; }
+.art [data-part="book-stars"] { transform-origin: 320px 245px; }
+.art [data-part="leaf"] { opacity: 0; }
+.art [data-part="distant-birds"] { transform-origin: 305px 152px; }
+.art [data-part="wake"] { opacity: .75; }
+.art [data-part="constellation"] { stroke: #fff5d8; stroke-width: 1.1; stroke-linecap: round; stroke-dasharray: 1 6; fill: none; }
+
+.art [data-part="glow"] {
+  position: absolute;
+  inset: 0;
+  opacity: .65;
+  background: radial-gradient(ellipse at 50% 42%, #fff8da 8%, #ffefd740 43%, transparent 67%);
+}
+
+.departure, .art [data-part="response"] {
+  height: 100%;
+  position: relative;
+  transform-origin: 50% 42%;
+}
+
+/* 仅插画本身可点按，点击区域随图形缩放，横图两边不占用触摸手势。 */
+.touch {
+  position: absolute;
+  pointer-events: auto;
+  left: 50%;
+  top: calc(50% - min(10cqh, 7.5cqw));
+  translate: -50% -50%;
+  width: min(62cqw, 83cqh);
+  height: min(60cqh, 45cqw);
+  border-radius: 50%;
+  background: transparent;
+  cursor: pointer;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.scene[data-multi="true"] .touch {
+  top: 50%;
+  width: min(76cqw, 100cqh);
+  height: min(76cqh, 57cqw);
+}
+
+.touch:focus-visible {
+  outline: 2px dashed #b4471f;
+  outline-offset: -5px;
+}
+
+.label {
+  position: absolute;
+  inset-inline: 0;
+  top: calc(50% + min(23cqh, 17.25cqw));
+  text-align: center;
+  color: #533125;
+  letter-spacing: .16em;
+  font-size: clamp(14px, 3.8cqh, 17px);
+  font-weight: 550;
+}
+
+.label small {
+  display: block;
+  margin-top: 7px;
+  letter-spacing: .06em;
+  color: #735144;
+  font-weight: normal;
+  font-size: 12px;
+}
+
+.serial {
+  position: absolute;
+  top: 12px;
+  left: 14px;
+  color: #714930;
+  font: 11px Consolas, monospace;
+  letter-spacing: .09em;
+  z-index: 2;
+}
+
+@container (height < 240px) or (width < 200px) {
+  .label small { display: none; }
+}
+
+@container (height < 165px) or (width < 125px) {
+  .label { display: none; }
+  .serial { top: 5px; left: 7px; font-size: 10px; letter-spacing: 0; }
+}
+
+.scene[data-phase="cancelling"] .art { opacity: .65; transition: opacity var(--motion-duration-slow); }
+
+.scene[data-active="false"] .paper *,
+.scene[data-active="false"] .art svg,
+.scene:not([data-phase="waiting"]) .atmosphere,
+.scene:not([data-phase="waiting"]) [data-part="hills"],
+.scene:not([data-phase="waiting"]) [data-part="light"] {
+  animation-play-state: paused;
+}
+
+.scene[data-phase="revealing"] .paper {
+  opacity: 0;
+  animation: close .46s var(--motion-ease-out, ease-out) calc(.14s + var(--delay)) backwards;
+}
+
+.scene[data-phase="revealing"] .departure {
+  animation: depart .62s var(--motion-ease-out, ease-out) var(--delay) both;
+}
+
+.scene[data-phase="revealing"] .art::after {
+  content: "";
+  position: absolute;
+  inset: -15%;
+  background: radial-gradient(circle at 50% 45%, #fffefa, #fff5d8ab 31%, transparent 59%);
+  animation: flash .63s ease-out var(--delay) both;
+  transform-origin: 50% 45%;
+  opacity: 0;
+}
+
+.scene[data-reduced="true"] .paper,
+.scene[data-reduced="true"] .paper *,
+.scene[data-reduced="true"] .art::after {
+  animation: none !important;
+  transition: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .paper, .paper *, .art::after { animation: none !important; transition: none !important; }
+  .touch { display: none; }
+}
+
+@keyframes arrive {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+
+@keyframes drift {
+  from { transform: scale(1.25) translate(-7%, -4%); }
+  to { transform: scale(1.3) translate(8%, 6%); }
+}
+
+@keyframes tide {
+  from { transform: translateX(-28px); }
+  to { transform: translateX(22px); }
+}
+
+@keyframes breathe {
+  from { transform: scale(.92); opacity: .5; }
+  to { transform: scale(1.08); opacity: 1; }
+}
+
+@keyframes flash {
+  from { opacity: 0; transform: scale(.55); }
+  43% { opacity: .58; }
+  to { transform: scale(1.36); opacity: 0; }
+}
+
+@keyframes depart {
+  from { transform: none; opacity: 1; }
+  to { transform: translateY(-3%) scale(1.04); opacity: 0; }
+}
+
+@keyframes close {
+  from { opacity: 1; transform: scale(1); }
+  to { opacity: 0; transform: scale(.97); }
+}

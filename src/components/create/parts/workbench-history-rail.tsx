@@ -5,6 +5,7 @@
 // 左栏「生成记录」列表（桌面端固定侧栏，平板/手机端滑出抽屉）。
 import {
   AlertCircle,
+  Ban,
   CheckSquare,
   Clock3,
   ImageOff,
@@ -22,11 +23,13 @@ import { isImageAvailable } from "@/lib/storage/image-availability";
 import { motionIndexStyle } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 
+import { getGenerationDisplayStatus } from "../generation-display-status";
 import type { GenerationItem } from "../types";
 import { getGenerationSourceImageUrls } from "../utils";
 
 type WorkbenchHistoryRailProps = {
   records: GenerationItem[];
+  cancellingIds: ReadonlySet<string>;
   selectedId: string | null;
   checkedIds: ReadonlySet<string>;
   allChecked: boolean;
@@ -70,6 +73,7 @@ function formatRecordTimestamp(dateStr: string) {
 
 export function WorkbenchHistoryRail({
   records,
+  cancellingIds,
   selectedId,
   checkedIds,
   allChecked,
@@ -205,8 +209,8 @@ export function WorkbenchHistoryRail({
                 const firstAvailable = firstImage && isImageAvailable(firstImage.availability);
                 const isImageToImage = record.generationType === "image_to_image"
                   || getGenerationSourceImageUrls(record).length > 0;
-                const duration = formatDurationShort(record.durationMs);
-                const successCount = record.status === "succeeded" ? record.images.length : 0;
+                const status = getGenerationDisplayStatus(record, cancellingIds.has(record.id));
+                const duration = record.status === "pending" ? null : formatDurationShort(record.durationMs);
 
                 return (
                   <li
@@ -235,13 +239,16 @@ export function WorkbenchHistoryRail({
 
                       <button
                         type="button"
+                        aria-current={isSelected ? "true" : undefined}
                         onClick={() => onSelectRecord(record.id)}
                         className="flex min-w-0 flex-1 cursor-pointer items-start gap-2.5 text-left"
                       >
                         <div className="relative flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-[var(--line)]/80 bg-[#efe5d7]">
-                          {record.status === "pending" ? (
-                            <Sparkles aria-hidden className="size-4 animate-pulse text-[var(--accent)]" />
-                          ) : record.status === "failed" ? (
+                          {status === "pending" ? (
+                            <Sparkles aria-hidden className="size-4 text-[var(--accent)]" />
+                          ) : status === "cancelled" || status === "cancelling" ? (
+                            <Ban aria-hidden className="size-4 text-[var(--ink-soft)]" />
+                          ) : status === "failed" ? (
                             <AlertCircle aria-hidden className="size-4 text-rose-500" />
                           ) : firstAvailable ? (
                             <img
@@ -264,14 +271,17 @@ export function WorkbenchHistoryRail({
                           </div>
 
                           <div className="mt-1.5 flex flex-wrap items-center gap-1">
-                            {record.status === "pending" ? (
-                              <span className="inline-flex items-center gap-1 rounded-md border border-amber-300/70 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700">
-                                <Loader2 aria-hidden className="size-2.5 animate-spin" />
+                            {status === "pending" ? (
+                              <span className="rounded-md border border-amber-300/70 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700">
                                 生成中
                               </span>
-                            ) : record.status === "succeeded" ? (
+                            ) : status === "cancelling" || status === "cancelled" ? (
+                              <span className="rounded-md border border-[var(--line)] bg-[#f5f1eb] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--ink-soft)]">
+                                {status === "cancelling" ? "正在取消" : "已取消"}
+                              </span>
+                            ) : status === "succeeded" ? (
                               <span className="rounded-md border border-emerald-200/90 bg-emerald-50 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-700">
-                                成功 {successCount}
+                                成功 {record.images.length}
                               </span>
                             ) : (
                               <span className="rounded-md border border-rose-200/90 bg-rose-50 px-1.5 py-0.5 text-[10px] font-semibold text-rose-600">

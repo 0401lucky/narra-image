@@ -1,0 +1,43 @@
+.stage,
+.card {
+  container-type: inline-size;
+}
+
+/* 三栏模式下结果区比视口窄，预先安排按钮行，避免终态少一个按钮时向上跳。 */
+@container (width < 520px) {
+  .header {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
+/* 与出图后的信息行和操作行等高，后排图片显影时不会被推走。 */
+.footer {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: .5rem;
+  height: 4.75rem;
+  padding: 0 .75rem;
+}
+
+@container (width < 216px) {
+  .footer {
+    padding-inline: .5rem;
+  }
+
+  .footer .duration,
+  .footer .downloadText {
+    display: none;
+  }
+
+  .footer button {
+    padding-inline: .5rem;
+  }
+}
+
+@container (width < 158px) {
+  .footer .referenceText {
+    display: none;
+  }
+}

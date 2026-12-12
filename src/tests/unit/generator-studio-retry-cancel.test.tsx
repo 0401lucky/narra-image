@@ -1,6 +1,7 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
+import { POLL_DELAYS_MS } from "@/components/create/constants";
 import { GeneratorStudio } from "@/components/create/generator-studio";
 import type { GenerationItem } from "@/components/create/types";
 
@@ -34,6 +35,7 @@ function makeJob(overrides: Partial<GenerationItem>): GenerationItem {
 }
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
   router.refresh.mockClear();
 });
@@ -108,5 +110,85 @@ describe("生图工作台：失败重新生成与取消生成", () => {
       expect.objectContaining({ method: "DELETE" }),
     ));
     expect(await within(stage).findByText("用户取消生成。")).toBeInTheDocument();
+  });
+
+  it("按记录隔离并发取消，拒绝后只在对应结果区显示原因，受理后等待轮询确认", async () => {
+    vi.useFakeTimers();
+    const a = makeJob({ id: "a", prompt: "星鲸" });
+    const b = makeJob({ id: "b", prompt: "纸鹤" });
+    const responseA = Promise.withResolvers<Response>();
+    const responseB = Promise.withResolvers<Response>();
+    const remove = vi.fn((url: string) => url.endsWith("/a") ? responseA.promise : responseB.promise);
+    vi.stubGlobal("fetch", (url: string, init?: RequestInit) => {
+      if (init?.method === "DELETE") return remove(url);
+      const generation = url.endsWith("/a") ? a : {
+        ...b, status: "failed", errorCode: "GENERATION_CANCELLED", errorMessage: "用户取消生成。",
+      };
+      return Promise.resolve(Response.json({ data: { generation } }));
+    });
+    render(
+      <GeneratorStudio
+        ownerId="owner_test"
+        checkInSummary={baseCheckIn}
+        currentUser={baseUser}
+        initialGenerations={[a, b]}
+      />,
+    );
+    const rail = within(screen.getByRole("complementary", { name: "生成记录" }));
+    const stage = within(screen.getByRole("region", { name: "生成结果" }));
+    const cancel = stage.getByRole("button", { name: "取消生成" });
+    fireEvent.click(cancel);
+    expect(cancel).toBeDisabled();
+    fireEvent.click(cancel);
+    expect(remove).toHaveBeenCalledTimes(1);
+    fireEvent.click(rail.getByText("纸鹤"));
+    fireEvent.click(stage.getByRole("button", { name: "取消生成" }));
+    expect(rail.getAllByText("正在取消")).toHaveLength(2);
+    expect(remove).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      responseA.resolve(Response.json({ error: "已提交渠道，请等待结果" }, { status: 409 }));
+      responseB.resolve(Response.json({ data: { generation: { ...b, cancelRequestedAt: b.createdAt } } }));
+    });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(stage.getByRole("status")).toHaveTextContent("正在取消");
+    expect(rail.getAllByText("正在取消")).toHaveLength(1);
+    fireEvent.click(rail.getByText("星鲸"));
+    expect(stage.getByRole("alert")).toHaveTextContent("已提交渠道，请等待结果");
+    expect(stage.getByRole("button", { name: "取消生成" })).toBeEnabled();
+    fireEvent.click(rail.getByText("纸鹤"));
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    await act(async () => vi.advanceTimersByTimeAsync(POLL_DELAYS_MS[0]));
+    expect(stage.getByRole("status")).toHaveTextContent("已取消");
+    expect(rail.getByText("已取消")).toBeInTheDocument();
+    expect(rail.getByText("生成中")).toBeInTheDocument();
+    expect(router.refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("轮询先得到成功终态时，迟到的取消拒绝不覆盖图片或展示无效报错", async () => {
+    vi.useFakeTimers();
+    const record = makeJob({ count: 1 });
+    const response = Promise.withResolvers<Response>();
+    const generation = { ...record, status: "succeeded", images: [{ id: "image", url: "/result.png" }] };
+    vi.stubGlobal("fetch", (_url: string, init?: RequestInit) => init?.method === "DELETE"
+      ? response.promise
+      : Promise.resolve(Response.json({ data: { generation } })));
+    render(
+      <GeneratorStudio
+        ownerId="owner_test"
+        checkInSummary={baseCheckIn}
+        currentUser={baseUser}
+        initialGenerations={[record]}
+      />,
+    );
+    fireEvent.click(screen.getByRole("button", { name: "取消生成" }));
+    await act(async () => vi.advanceTimersByTimeAsync(POLL_DELAYS_MS[0]));
+    expect(screen.getByAltText("生成结果 1")).toBeInTheDocument();
+    await act(async () => {
+      response.resolve(Response.json({ error: "无法取消" }, { status: 409 }));
+    });
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByAltText("生成结果 1")).toBeInTheDocument();
+    expect(screen.queryByText("正在取消")).not.toBeInTheDocument();
   });
 });

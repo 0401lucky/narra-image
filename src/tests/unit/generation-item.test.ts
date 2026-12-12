@@ -23,6 +23,13 @@ describe("generation UI DTO guard", () => {
     expect(JSON.stringify(legacy)).toBe(original);
   });
 
+  it("accepts nullable and serialized cancellation metadata", () => {
+    expect(isGenerationItem({ ...legacy, cancelRequestedAt: null, errorCode: null })).toBe(true);
+    expect(isGenerationItem({
+      ...legacy, status: "failed", cancelRequestedAt: legacy.createdAt, errorCode: "GENERATION_CANCELLED",
+    })).toBe(true);
+  });
+
   it.each([
     null, undefined, [], "generation", 1,
   ])("rejects a non-record DTO %j", (value) => {
@@ -33,6 +40,7 @@ describe("generation UI DTO guard", () => {
     { id: "" }, { id: "  " }, { id: [] }, { conversationId: {} },
     { count: 0 }, { count: 1.5 }, { count: Number.NaN }, { creditsSpent: Number.POSITIVE_INFINITY },
     { createdAt: "not-a-date" }, { updatedAt: "not-a-date" }, { completedAt: {} },
+    { cancelRequestedAt: "not-a-date" }, { cancelRequestedAt: 1 }, { errorCode: [] },
     { status: ["succeeded"] }, { status: "unknown" }, { providerMode: ["custom"] }, { generationType: ["text_to_image"] },
     { prompt: {} }, { model: null }, { size: [] }, { quality: 2 }, { outputFormat: 1 },
     { images: null }, { images: [null] }, { images: [{ id: "image", url: [] }] },

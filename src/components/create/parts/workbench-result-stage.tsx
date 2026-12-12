@@ -1,39 +1,39 @@
 "use client";
 
-/* eslint-disable @next/next/no-img-element */
-
 // 右栏「生成结果」纯图片画廊：直接聚焦生成结果图、点击放大查看、下载与加入参考图。
 import {
   AlertTriangle,
   Clock3,
   Download,
   ImagePlus,
-  Loader2,
   RotateCcw,
   Ruler,
   SlidersHorizontal,
   Sparkles,
   X,
-  ZoomIn,
 } from "lucide-react";
+import { useEffect, useState } from "react";
 
-import { ImageUnavailable } from "@/components/ui/image-unavailable";
-import { getAspectRatio as getGenerationAspectRatio } from "@/lib/generation/sizes";
-import { getThumbUrl } from "@/lib/image-url";
+import { Alert } from "@/components/ui/alert";
+import { getGenerationSizeLabel } from "@/lib/generation/sizes";
 import { isImageAvailable } from "@/lib/storage/image-availability";
-import { motionIndexStyle } from "@/lib/motion";
 import { cn } from "@/lib/utils";
 
-import { HISTORY_IMAGE_DRAG_MIME } from "../constants";
+import { getGenerationDisplayStatus } from "../generation-display-status";
+import { useWorkbenchResultMotion } from "../hooks/use-workbench-result-motion";
 import type { GenerationItem } from "../types";
 import {
   describeSizeDowngrade,
   getImageDimensionLabel,
   getImageRatioLabel,
 } from "../utils";
+import { WorkbenchResultMedia } from "./workbench-result-media";
+import styles from "./workbench-result-stage.module.css";
 
 type WorkbenchResultStageProps = {
   record: GenerationItem | null;
+  cancelling?: boolean;
+  cancelError?: string | null;
   onZoom: (url: string, meta?: { dimensionLabel?: string; ratioLabel?: string; recordId?: string; imageId?: string }) => void;
   onDownload: (url: string) => void;
   onAddToReference: (url: string) => void;
@@ -42,6 +42,37 @@ type WorkbenchResultStageProps = {
   onCancel: (generation: GenerationItem) => void;
   className?: string;
 };
+
+type WaitTimerProps = {
+  createdAt: string;
+  active: boolean;
+};
+
+// 首屏保留固定占位，挂载和回到前台都按任务创建时间重算，不累计浏览器延迟。
+function WaitTimer({ createdAt, active }: WaitTimerProps) {
+  const start = Date.parse(createdAt);
+  const [elapsed, setElapsed] = useState<number | null>(null);
+  useEffect(() => {
+    if (!active || !Number.isFinite(start)) return;
+    const tick = () => setElapsed(Math.max(0, Math.floor((Date.now() - start) / 1000)));
+    tick();
+    const handle = window.setInterval(tick, 1000);
+    return () => window.clearInterval(handle);
+  }, [active, start]);
+  if (!Number.isFinite(start)) return null;
+  const digits = (n: number) => String(n).padStart(2, "0");
+  const clock = elapsed === null ? "--:--" : [
+    ...(elapsed >= 3600 ? [Math.floor(elapsed / 3600)] : []),
+    Math.floor(elapsed / 60) % 60,
+    elapsed % 60,
+  ].map(digits).join(":");
+
+  return (
+    <span role="timer" aria-live="off" className="whitespace-nowrap text-xs tabular-nums text-[var(--ink-soft)]">
+      已等待 {clock}
+    </span>
+  );
+}
 
 function formatDuration(ms: number | null | undefined) {
   if (typeof ms !== "number" || !Number.isFinite(ms) || ms < 0) return null;
@@ -61,6 +92,8 @@ function getGalleryGridClass(itemCount: number) {
 
 export function WorkbenchResultStage({
   record,
+  cancelling = false,
+  cancelError,
   onZoom,
   onDownload,
   onAddToReference,
@@ -69,37 +102,50 @@ export function WorkbenchResultStage({
   onCancel,
   className,
 }: WorkbenchResultStageProps) {
-  const durationLabel = formatDuration(record?.durationMs);
-  const requestedAspect = record ? getGenerationAspectRatio(record.size) : undefined;
+  const { ref, active, reducedMotion, revealing, finish } = useWorkbenchResultMotion(record);
+  const status = record && getGenerationDisplayStatus(record, cancelling);
+  const pending = record?.status === "pending";
+  const cancelled = status === "cancelled";
+  const durationLabel = pending ? null : formatDuration(record?.durationMs);
+  const total = pending ? Math.max(1, Math.min(4, record.count || 1)) : record?.images.length ?? 0;
 
   return (
     <section
+      ref={ref}
       aria-label="生成结果"
       className={cn(
+        styles.stage,
         "flex h-full min-h-0 min-w-0 flex-1 flex-col bg-[radial-gradient(circle_at_74%_10%,rgba(217,100,58,0.07),transparent_32%),linear-gradient(180deg,#faf6ef_0%,#f2e9dc_100%)]",
         className,
       )}
     >
       {/* 顶栏 */}
-      <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--line)]/70 bg-[#fffaf2]/78 px-4 py-3 backdrop-blur-sm sm:px-5">
+      <div className={cn(styles.header, "flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-[var(--line)]/70 bg-[#fffaf2]/78 px-4 py-3 backdrop-blur-sm sm:px-5")}>
         <div className="flex flex-wrap items-center gap-2">
           <h2 className="text-base font-semibold tracking-tight text-[var(--ink)]">生成结果</h2>
           {record && (
             <>
-              {record.status === "pending" ? (
-                <span className="inline-flex items-center gap-1 rounded-full border border-amber-300/70 bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-700">
-                  <Loader2 aria-hidden className="size-3 animate-spin" />
-                  生成中
-                </span>
-              ) : record.status === "succeeded" ? (
-                <span className="inline-flex items-center gap-1 rounded-full border border-emerald-200 bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-700">
-                  已完成 · {record.images.length} 张
-                </span>
-              ) : (
-                <span className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2.5 py-0.5 text-[11px] font-semibold text-rose-600">
-                  生成失败
-                </span>
-              )}
+              <span
+                role="status"
+                aria-live="polite"
+                aria-label={status === "pending" ? "图片生成中" : undefined}
+                tabIndex={-1}
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-semibold",
+                  status === "pending" && "bg-[#f9e9d9] text-[#914021]",
+                  (status === "cancelling" || cancelled) && "bg-[#eee9e3] text-[#645952]",
+                  status === "succeeded" && "bg-emerald-50 text-emerald-700",
+                  status === "failed" && "bg-rose-50 text-rose-700",
+                )}
+              >
+                <span aria-hidden className="size-1.5 rounded-full bg-current" />
+                {status === "pending" && "生成中"}
+                {status === "cancelling" && "正在取消"}
+                {cancelled && "已取消"}
+                {status === "succeeded" && `已完成 · ${total} 张`}
+                {status === "failed" && "生成失败"}
+              </span>
+              {pending && <WaitTimer key={record.id} createdAt={record.createdAt} active={active} />}
               {durationLabel && (
                 <span className="inline-flex items-center gap-1 rounded-full border border-[var(--line)]/80 bg-white/75 px-2.5 py-0.5 text-[11px] text-[var(--ink-soft)]">
                   <Clock3 aria-hidden className="size-3" />
@@ -120,17 +166,18 @@ export function WorkbenchResultStage({
               <SlidersHorizontal aria-hidden className="size-3.5" />
               复用参数
             </button>
-            {record.status === "pending" && (
+            {pending && (
               <button
                 type="button"
+                disabled={status === "cancelling"}
                 onClick={() => onCancel(record)}
-                className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-[var(--line)] bg-white/85 px-3 py-1.5 text-xs font-semibold text-[var(--ink-soft)] transition hover:border-rose-300 hover:bg-rose-50 hover:text-rose-600"
+                className="inline-flex cursor-pointer items-center gap-1 rounded-xl border border-[var(--line)] bg-white/85 px-3 py-1.5 text-xs font-semibold text-[var(--ink-soft)] transition enabled:hover:border-rose-300 enabled:hover:bg-rose-50 enabled:hover:text-rose-600 disabled:cursor-not-allowed disabled:opacity-60"
               >
                 <X aria-hidden className="size-3.5" />
                 取消生成
               </button>
             )}
-            {record.status === "failed" && (
+            {(status === "failed" || cancelled) && (
               <button
                 type="button"
                 onClick={() => onRetry(record)}
@@ -145,7 +192,8 @@ export function WorkbenchResultStage({
       </div>
 
       {/* 主画廊内容（直接展示图片 / 生成卡片，不堆砌重复提示词块） */}
-      <div className="premium-scrollbar flex-1 overflow-y-auto px-4 py-5 sm:px-6">
+      {cancelError && status === "pending" && <Alert className="mx-4 mt-3 shrink-0 sm:mx-6">{cancelError}</Alert>}
+      <div className="premium-scrollbar flex-1 overflow-y-auto px-4 py-5 [scrollbar-gutter:stable] sm:px-6">
         {!record ? (
           <div className="motion-fade-up mx-auto flex h-full max-w-md flex-col items-center justify-center text-center">
             <div className="mb-4 flex size-16 items-center justify-center rounded-3xl border border-[var(--line)] bg-[#fffaf2] shadow-[0_14px_30px_rgba(84,52,29,0.08)]">
@@ -156,39 +204,19 @@ export function WorkbenchResultStage({
               在中间「生图工作台」填写提示词或拖入参考图，点击「开始生成」后，图片会直接在这里呈现。
             </p>
           </div>
-        ) : record.status === "pending" ? (
-          (() => {
-            const pendingTotal = Math.max(1, Math.min(4, record.count || 1));
-            return (
-              <div
-                key={`pending-${record.id}`}
-                role="status"
-                aria-label="图片生成中"
-                className={cn("grid gap-4", getGalleryGridClass(pendingTotal))}
-              >
-                {Array.from({ length: pendingTotal }, (_, index) => (
-                  <div
-                    key={index}
-                    className="motion-fade relative flex min-h-[280px] flex-col items-center justify-center overflow-hidden rounded-2xl border border-dashed border-[var(--line)] bg-[#fffaf2]/88 p-6 shadow-2xs skeleton-shimmer"
-                    style={motionIndexStyle(index, { aspectRatio: requestedAspect ?? "1 / 1" })}
-                  >
-                    <Loader2 aria-hidden className="mb-2.5 size-6 animate-spin text-[var(--accent)]" />
-                    <p className="text-sm font-semibold text-[var(--ink)]">生成中</p>
-                    {pendingTotal > 1 && (
-                      <p className="mt-1 text-[11px] text-[var(--ink-soft)]">
-                        第 {index + 1} / {pendingTotal} 张
-                      </p>
-                    )}
-                  </div>
-                ))}
-              </div>
-            );
-          })()
-        ) : record.status === "failed" || record.images.length === 0 ? (
-          <div key={`failed-${record.id}`} className="motion-fade-up max-w-xl rounded-2xl border border-rose-200 bg-rose-50/85 p-5 shadow-2xs">
-            <p className="text-sm font-semibold text-rose-700">本次生成未能完成</p>
-            <p className="mt-1.5 text-xs leading-relaxed text-rose-600">
-              {record.errorMessage || "生成失败或图片未能成功返回，预扣积分已按规则处理。"}
+        ) : status === "failed" || cancelled ? (
+          <div
+            key={record.id}
+            className={cn(
+              "motion-fade-up max-w-xl rounded-2xl border p-5 shadow-2xs",
+              cancelled ? "border-[var(--line)] bg-[#fffaf2] text-[var(--ink)]" : "border-rose-200 bg-rose-50/85 text-rose-700",
+            )}
+          >
+            <p className="text-sm font-semibold">
+              {cancelled ? "已取消生成" : record.status === "succeeded" ? "本次未返回图片" : "本次生成未能完成"}
+            </p>
+            <p className="mt-1.5 text-xs leading-relaxed [overflow-wrap:anywhere]">
+              {record.errorMessage || (cancelled ? "可复用参数再次生成。" : "生成失败或图片未能成功返回，预扣积分已按规则处理。")}
             </p>
             <div className="mt-4 flex flex-wrap items-center gap-2">
               <button
@@ -210,56 +238,34 @@ export function WorkbenchResultStage({
             </div>
           </div>
         ) : (
-          <div key={`images-${record.id}`} className={cn("grid gap-4", getGalleryGridClass(record.images.length))}>
-            {record.images.map((image, index) => {
-              const imageAvailable = isImageAvailable(image.availability);
-              const downgrade = describeSizeDowngrade(record, image);
-              const dimensionLabel = getImageDimensionLabel(record, image);
-              const ratioLabel = getImageRatioLabel(record, image);
-              const thumbWidth = record.images.length > 1 ? 640 : 1080;
-              const imageAspect =
-                image.actualWidth && image.actualHeight
-                  ? `${image.actualWidth} / ${image.actualHeight}`
-                  : requestedAspect;
+          <div key={record.id} className={cn("grid items-start gap-4", getGalleryGridClass(total))}>
+            {Array.from({ length: total }, (_, index) => {
+              const image = pending ? undefined : record.images[index];
+              const imageAvailable = image && isImageAvailable(image.availability);
+              const downgrade = image && describeSizeDowngrade(record, image);
+              const dimensionLabel = image && getImageDimensionLabel(record, image);
+              const ratioLabel = image && getImageRatioLabel(record, image);
 
               return (
                 <article
-                  key={image.id}
-                  className="motion-pop group overflow-hidden rounded-2xl border border-[var(--line)] bg-[#fffcf7] shadow-[0_14px_34px_rgba(84,52,29,0.09)]"
-                  style={motionIndexStyle(index)}
+                  key={index}
+                  className={cn(styles.card, "min-w-0 overflow-hidden rounded-2xl border border-[var(--line)] bg-[#fffcf7] shadow-[0_14px_34px_rgba(84,52,29,0.09)]")}
                 >
-                  <div
-                    className="relative overflow-hidden bg-[#efe6d8]/65"
-                    style={imageAspect ? { aspectRatio: imageAspect } : undefined}
-                  >
-                    {imageAvailable ? (
-                      <>
-                        <img
-                          src={getThumbUrl(image.url, thumbWidth)}
-                          alt={`生成结果 ${index + 1}`}
-                          loading="lazy"
-                          decoding="async"
-                          draggable
-                          onDragStart={(event) => {
-                            event.dataTransfer.setData(HISTORY_IMAGE_DRAG_MIME, image.url);
-                            event.dataTransfer.setData("text/uri-list", image.url);
-                            event.dataTransfer.effectAllowed = "copy";
-                          }}
-                          onClick={() => onZoom(image.url, { dimensionLabel, ratioLabel, recordId: record.id, imageId: image.id })}
-                          className="block size-full max-h-[68vh] cursor-zoom-in object-contain transition-transform duration-200 ease-out group-hover:scale-[1.015]"
-                        />
-                        <span
-                          aria-hidden
-                          className="pointer-events-none absolute right-2.5 top-2.5 inline-flex items-center gap-1 rounded-full bg-black/55 px-2.5 py-1 text-[11px] font-medium text-white opacity-0 backdrop-blur-xs transition group-hover:opacity-100"
-                        >
-                          <ZoomIn className="size-3" />
-                          点击放大
-                        </span>
-                      </>
-                    ) : (
-                      <ImageUnavailable availability={image.availability} className="min-h-60 size-full" />
-                    )}
-                  </div>
+                  <WorkbenchResultMedia
+                    record={record}
+                    index={index}
+                    total={total}
+                    active={active}
+                    reducedMotion={reducedMotion}
+                    cancelling={status === "cancelling"}
+                    reveal={revealing.some((item) => item.id === image?.id)}
+                    onFinish={finish}
+                    onZoom={() => {
+                      if (image && imageAvailable) {
+                        onZoom(image.url, { dimensionLabel, ratioLabel, recordId: record.id, imageId: image.id });
+                      }
+                    }}
+                  />
 
                   {downgrade && (
                     <div
@@ -273,39 +279,49 @@ export function WorkbenchResultStage({
                     </div>
                   )}
 
-                  <div className="space-y-2 border-t border-[var(--line)]/60 bg-[#fffaf2]/92 px-3.5 py-2.5">
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--ink-soft)]">
-                      <span className="inline-flex items-center gap-1 font-medium text-[var(--ink)]">
-                        <Ruler aria-hidden className="size-3 text-[var(--ink-soft)]" />
-                        {dimensionLabel}
-                        <span className="text-[var(--ink-soft)]">· {ratioLabel}</span>
-                      </span>
-                      {durationLabel && <span>{durationLabel}</span>}
+                  {!image && total > 1 && (
+                    <div className={cn(styles.footer, "items-center border-t border-[var(--line)]/60 bg-[#fffaf2]/92 text-[11px] text-[var(--ink-soft)]")}>
+                      <span className="inline-flex items-center gap-1"><Ruler aria-hidden className="size-3" />请求尺寸</span>
+                      <span className="font-medium text-[var(--ink)]">{getGenerationSizeLabel(record.size)}</span>
                     </div>
+                  )}
+                  {image && (
+                    <div className={cn(styles.footer, "border-t border-[var(--line)]/60 bg-[#fffaf2]/92")}>
+                      <div className="flex items-center justify-between gap-2 text-[11px] text-[var(--ink-soft)]">
+                        <span className="inline-flex items-center gap-1 font-medium text-[var(--ink)]">
+                          <Ruler aria-hidden className="size-3 text-[var(--ink-soft)]" />
+                          {dimensionLabel}
+                          <span className="text-[var(--ink-soft)]">· {ratioLabel}</span>
+                        </span>
+                        {durationLabel && <span className={styles.duration}>{durationLabel}</span>}
+                      </div>
 
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        disabled={!imageAvailable}
-                        onClick={() => onAddToReference(image.url)}
-                        className="inline-flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[var(--line)] bg-[#f4ebde] px-2.5 py-1.5 text-xs font-semibold text-[var(--ink)] transition hover:border-[var(--accent)] hover:bg-[#fff4e8] hover:text-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-45"
-                      >
-                        <ImagePlus aria-hidden className="size-3.5" />
-                        加入参考图
-                      </button>
-                      <button
-                        type="button"
-                        disabled={!imageAvailable}
-                        onClick={() => onDownload(image.url)}
-                        aria-label="下载保存"
-                        title="下载保存"
-                        className="inline-flex cursor-pointer items-center justify-center gap-1 rounded-xl border border-[var(--line)] bg-white px-3 py-1.5 text-xs font-medium text-[var(--ink-soft)] transition hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-45"
-                      >
-                        <Download aria-hidden className="size-3.5" />
-                        下载
-                      </button>
+                      <div className="flex items-center gap-1.5">
+                        <button
+                          type="button"
+                          aria-label="加入参考图"
+                          title="加入参考图"
+                          disabled={!imageAvailable}
+                          onClick={() => onAddToReference(image.url)}
+                          className="inline-flex flex-auto cursor-pointer whitespace-nowrap items-center justify-center gap-1.5 rounded-xl border border-[var(--line)] bg-[#f4ebde] px-2.5 py-1.5 text-xs font-semibold text-[var(--ink)] transition hover:border-[var(--accent)] hover:bg-[#fff4e8] hover:text-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-45"
+                        >
+                          <ImagePlus aria-hidden className="size-3.5" />
+                          <span className={styles.referenceText}>加入参考图</span>
+                        </button>
+                        <button
+                          type="button"
+                          disabled={!imageAvailable}
+                          onClick={() => onDownload(image.url)}
+                          aria-label="下载保存"
+                          title="下载保存"
+                          className="inline-flex flex-auto cursor-pointer items-center justify-center gap-1 rounded-xl border border-[var(--line)] bg-white px-3 py-1.5 text-xs font-medium text-[var(--ink-soft)] transition hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-45"
+                        >
+                          <Download aria-hidden className="size-3.5" />
+                          <span className={styles.downloadText}>下载</span>
+                        </button>
+                      </div>
                     </div>
-                  </div>
+                  )}
                 </article>
               );
             })}

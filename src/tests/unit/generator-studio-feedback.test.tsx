@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 
 import { GeneratorStudio } from "@/components/create/generator-studio";
@@ -49,6 +49,45 @@ afterEach(() => {
 });
 
 describe("生图工作台：草稿保护、复用参数、提示词库与我的作品联动", () => {
+  it("快捷键提交时保留上次结果，重复输入不重发，提交失败保留最新草稿", async () => {
+    const user = userEvent.setup();
+    const response = Promise.withResolvers<Response>();
+    const send = vi.fn(() => response.promise);
+    vi.stubGlobal("fetch", send);
+    render(
+      <GeneratorStudio
+        ownerId="owner_1"
+        checkInSummary={{ checkInReward: 50, checkedInToday: false }}
+        currentUser={{ credits: 100, role: "user" }}
+        initialPrompt="新的画面"
+        initialGenerations={[recordA]}
+      />,
+    );
+    const input = screen.getByLabelText("提示词");
+    const submit = screen.getByRole("button", { name: /开始生成/ });
+    const stage = within(screen.getByRole("region", { name: "生成结果" }));
+    const image = stage.getByAltText("生成结果 1");
+    await user.click(input);
+    fireEvent.keyDown(input, { key: "Enter", ctrlKey: true, keyCode: 229 });
+    fireEvent.keyDown(input, { key: "Enter", ctrlKey: true, repeat: true });
+    expect(send).not.toHaveBeenCalled();
+    await user.keyboard("{Control>}{Enter}{Enter}{/Control}");
+    expect(submit).toBeDisabled();
+    expect(submit).toHaveTextContent("正在提交任务");
+    expect(stage.getByAltText("生成结果 1")).toBe(image);
+    await user.click(submit);
+    await user.type(input, "细节");
+    expect(send).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      response.resolve(Response.json({ error: "余额不足" }, { status: 400 }));
+    });
+    expect(screen.getByRole("alert")).toHaveTextContent("余额不足");
+    expect(input).toHaveValue("新的画面细节");
+    expect(submit).toBeEnabled();
+    expect(stage.getByAltText("生成结果 1")).toBe(image);
+    expect(screen.getAllByRole("listitem")).toHaveLength(1);
+  });
+
   it("切换左栏记录不覆盖中栏草稿，点复用参数才回填，点新建清空草稿", async () => {
     const user = userEvent.setup();
     render(

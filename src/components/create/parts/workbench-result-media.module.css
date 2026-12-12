@@ -1,0 +1,20 @@
+.reveal {
+  animation: develop var(--motion-duration-reveal, 750ms) var(--motion-ease-out, ease-out) backwards;
+}
+
+@keyframes develop {
+  from {
+    opacity: 0;
+    transform: scale(1.024);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reveal {
+    animation: none;
+  }
+}

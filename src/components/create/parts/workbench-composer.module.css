@@ -1,0 +1,44 @@
+@media (prefers-reduced-motion: no-preference) {
+  .submit {
+    transition: transform var(--motion-duration-fast) var(--motion-ease-out),
+      background-color var(--motion-duration-base) var(--motion-ease-out),
+      opacity var(--motion-duration-fast) ease;
+  }
+
+  .submit:enabled:active {
+    transform: scale(.985);
+  }
+
+  .submit[aria-busy="true"] {
+    animation: press var(--motion-duration-base) var(--motion-ease-out);
+  }
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .submit:enabled:hover:not(:active) {
+    transform: translateY(-2px);
+  }
+
+  .submit::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(105deg, transparent 28%, #ffcba654 52%, transparent 73%);
+    transform: translateX(-110%);
+  }
+
+  .submit:disabled::after {
+    opacity: 0;
+  }
+
+  .submit:hover::after {
+    transform: translateX(110%);
+    transition: transform var(--motion-duration-reveal) var(--motion-ease-out);
+  }
+}
+
+@keyframes press {
+  0%, 40% { transform: scale(.985); }
+  100% { transform: scale(1); }
+}

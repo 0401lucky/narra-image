@@ -54,6 +54,7 @@ import type {
   ProviderSelectionMode,
   ReferenceImage,
 } from "../types";
+import styles from "./workbench-composer.module.css";
 import { WorkbenchSizePanel } from "./workbench-size-panel";
 
 type WorkbenchComposerProps = {
@@ -320,10 +321,10 @@ export const WorkbenchComposer = forwardRef<HTMLTextAreaElement, WorkbenchCompos
                 onCompositionStart={() => { isComposingRef.current = true; }}
                 onCompositionEnd={() => { isComposingRef.current = false; }}
                 onKeyDown={(event) => {
-                  const composing = isComposingRef.current || event.nativeEvent.isComposing;
+                  const composing = isComposingRef.current || event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229;
                   if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !composing) {
                     event.preventDefault();
-                    if (canSubmit && !isPending) onKeyDownSubmit();
+                    if (canSubmit && !isPending && !event.repeat) onKeyDownSubmit();
                   }
                 }}
                 placeholder={
@@ -858,10 +859,15 @@ export const WorkbenchComposer = forwardRef<HTMLTextAreaElement, WorkbenchCompos
           <button
             type="button"
             onClick={onSubmit}
+            aria-busy={isPending}
             disabled={isPending || !canSubmit}
-            className="flex w-full cursor-pointer items-center justify-center gap-2 rounded-2xl bg-[#24170f] px-4 py-3 text-sm font-semibold text-white shadow-[0_14px_28px_rgba(36,23,15,0.2)] transition hover:-translate-y-0.5 hover:bg-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:translate-y-0 disabled:hover:bg-[#24170f]"
+            className={cn(
+              styles.submit,
+              "relative flex w-full cursor-pointer items-center justify-center gap-2 overflow-hidden rounded-2xl bg-[#24170f] px-4 py-3 text-sm font-semibold text-white shadow-[0_14px_28px_rgba(36,23,15,0.2)] transition-colors enabled:hover:bg-[var(--accent)] disabled:cursor-not-allowed",
+              isPending ? "disabled:cursor-wait" : "disabled:opacity-50",
+            )}
           >
-            <Sparkles aria-hidden className={cn("size-4", isPending && "animate-spin")} />
+            <Sparkles aria-hidden className={cn("size-4", isPending && "motion-safe:animate-spin")} />
             <span>{isPending ? "正在提交任务..." : "开始生成"}</span>
             <span className="rounded-full bg-white/15 px-2 py-0.5 text-[11px] font-medium">
               {providerMode === "custom" ? "免积分" : `${totalCreditCost} 积分`}
