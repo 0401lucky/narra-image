@@ -50,6 +50,13 @@ next-env.d.ts
 # codex 辅助进程日志
 .codex-*.log
 
+# 本地素材与设计稿（前导斜杠限定根目录，勿误伤 src/app/images 路由）
+/images/
+/design-references/
+
+# 宣传片渲染产物（体积大，可由 narra-image-promo 重新渲染）
+/narra-image-promo/renders/
+
 # 本地个人文件（Trellis 平台文件除外）
 .claude/settings.local.json
 .claude/operations-log.md
