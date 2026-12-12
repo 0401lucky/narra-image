@@ -1,11 +1,10 @@
 import { KeyRound } from "lucide-react";
-import { redirect } from "next/navigation";
 
+import { requireAdminPage } from "@/app/admin/require-admin-page";
 import { OAuthProviderManager } from "@/components/admin/oauth-provider-manager";
 import { SettingsSubNav } from "@/components/admin/settings-sub-nav";
 import { AdminPageHeader } from "@/components/admin/ui/admin-page-header";
 import { getAllOAuthProviders } from "@/lib/auth/oauth-config";
-import { requireAdminRecord } from "@/lib/server/current-user";
 
 export const dynamic = "force-dynamic";
 
@@ -14,11 +13,7 @@ export const metadata = {
 };
 
 export default async function AdminOAuthPage() {
-  try {
-    await requireAdminRecord();
-  } catch {
-    redirect("/login");
-  }
+  await requireAdminPage("/admin/settings/oauth");
 
   const providers = await getAllOAuthProviders();
 

@@ -6,8 +6,7 @@ import {
 } from "@/lib/moderation/config";
 import { requireAdminRecord } from "@/lib/server/current-user";
 import {
-  getErrorMessage,
-  jsonError,
+  jsonAdminError,
   jsonOk,
   parseJsonBody,
 } from "@/lib/server/http";
@@ -24,22 +23,22 @@ const patchSchema = z.object({
 
 export async function GET() {
   try {
-    await requireAdminRecord();
+    await requireAdminRecord("owner");
     const config = await getModerationConfigMeta();
     return jsonOk({ config });
   } catch (error) {
-    return jsonError(getErrorMessage(error), 403);
+    return jsonAdminError(error, 403);
   }
 }
 
 export async function PATCH(request: Request) {
   try {
-    await requireAdminRecord();
+    await requireAdminRecord("owner");
     const body = patchSchema.parse(await parseJsonBody(request));
     await updateModerationConfig(body);
     const config = await getModerationConfigMeta();
     return jsonOk({ config });
   } catch (error) {
-    return jsonError(getErrorMessage(error), 400);
+    return jsonAdminError(error);
   }
 }

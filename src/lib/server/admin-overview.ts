@@ -3,6 +3,12 @@ import "server-only";
 import { GenerationStatus, ShowcaseStatus } from "@prisma/client";
 
 import type { AdminShellSummary } from "@/components/admin/admin-frame";
+import {
+  AdminAccessError,
+  type AdminAccess,
+  type AdminPermission,
+  hasAdminPermission,
+} from "@/lib/admin-permissions";
 import { db } from "@/lib/db";
 import { getStorageManagementOverview } from "@/lib/storage/image-management";
 import {
@@ -54,7 +60,11 @@ async function safeCount(fn: () => Promise<number>): Promise<number> {
   }
 }
 
-export async function getAdminShellSummary(): Promise<AdminShellSummary> {
+export async function getAdminShellSummary(admin: AdminAccess): Promise<AdminShellSummary> {
+  function scopedCount(permission: AdminPermission | "owner", count: () => Promise<number>) {
+    return hasAdminPermission(admin, permission) ? safeCount(count) : 0;
+  }
+
   const [
     activeChannelCount,
     pendingImages,
@@ -64,24 +74,24 @@ export async function getAdminShellSummary(): Promise<AdminShellSummary> {
     coordinationCount,
     failedPromptSourcesCount,
   ] = await Promise.all([
-    safeCount(() => db.providerChannel.count({ where: { isActive: true } })),
-    safeCount(() =>
+    scopedCount("owner", () => db.providerChannel.count({ where: { isActive: true } })),
+    scopedCount("works.review", () =>
       db.generationImage.count({ where: { showcaseStatus: ShowcaseStatus.PENDING } }),
     ),
-    safeCount(() =>
+    scopedCount("works.review", () =>
       db.generatedVideo.count({ where: { showcaseStatus: ShowcaseStatus.PENDING } }),
     ),
-    safeCount(() =>
+    scopedCount("works.review", () =>
       db.generationImage.count({
         where: { showcaseStatus: ShowcaseStatus.TAKEDOWN_PENDING },
       }),
     ),
-    safeCount(() =>
+    scopedCount("works.review", () =>
       db.generatedVideo.count({
         where: { showcaseStatus: ShowcaseStatus.TAKEDOWN_PENDING },
       }),
     ),
-    safeCount(() =>
+    scopedCount("generations.manage", () =>
       db.generationJob.count({
         where: {
           contractVersion: { gte: 1 },
@@ -90,7 +100,7 @@ export async function getAdminShellSummary(): Promise<AdminShellSummary> {
         },
       }),
     ),
-    safeCount(() =>
+    scopedCount("prompts.manage", () =>
       db.promptSource.count({
         where: { isEnabled: true, status: "FAILED" },
       }),
@@ -104,7 +114,7 @@ export async function getAdminShellSummary(): Promise<AdminShellSummary> {
     pendingWorks,
   };
 
-  if (activeChannelCount === 0) {
+  if (admin.isSuperAdmin && activeChannelCount === 0) {
     return {
       badges,
       statusHref: "/admin/settings/channels",
@@ -133,15 +143,18 @@ export async function getAdminShellSummary(): Promise<AdminShellSummary> {
 
   return {
     badges,
-    statusHref: "/admin/settings/channels",
-    statusLabel: `${activeChannelCount} 渠道运行中`,
+    statusHref: admin.isSuperAdmin ? "/admin/settings/channels" : "/admin",
+    statusLabel: admin.isSuperAdmin ? `${activeChannelCount} 渠道运行中` : "管理后台",
     statusTone: "healthy",
   };
 }
 
 export async function getAdminDashboardData(
+  admin: AdminAccess,
   now: Date = new Date(),
 ): Promise<AdminDashboardData> {
+  if (!hasAdminPermission(admin, "overview.read")) throw new AdminAccessError();
+
   const todayStart = getAppDayStart(now);
   const sevenDaysStart = getAppDayStart(now, -6);
 
@@ -199,8 +212,8 @@ export async function getAdminDashboardData(
     }),
     db.promptSource.count({ where: { isEnabled: true, status: "FAILED" } }),
     db.promptLibraryItem.count(),
-    db.providerChannel.count({ where: { isActive: true } }),
-    db.providerChannel.count(),
+    admin.isSuperAdmin ? db.providerChannel.count({ where: { isActive: true } }) : 0,
+    admin.isSuperAdmin ? db.providerChannel.count() : 0,
     db.inviteCode.count({ where: { claimedAt: null, usedAt: null } }),
     db.redeemCode.count({
       where: {
@@ -216,7 +229,7 @@ export async function getAdminDashboardData(
       },
       where: { createdAt: { gte: sevenDaysStart } },
     }),
-    getStorageManagementOverview().catch(() => null),
+    admin.isSuperAdmin ? getStorageManagementOverview().catch(() => null) : null,
   ]);
 
   const buckets = new Map<string, AdminDashboardTrendPoint>();

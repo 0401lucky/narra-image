@@ -7,7 +7,6 @@ import {
   List,
   Search,
   Shield,
-  ShieldOff,
   Trash2,
   X,
 } from "lucide-react";
@@ -19,10 +18,12 @@ import {
   UserAdminCard,
   type AdminUserCardData,
 } from "@/components/admin/user-admin-card";
+import { hasAdminPermission, type AdminAccess } from "@/lib/admin-permissions";
 import { cn } from "@/lib/utils";
 import { useAdminToast } from "../hooks/use-admin-toast";
 import { AdminConfirmDialog } from "../ui/admin-modal";
 import { AdminTabs } from "../ui/admin-tabs";
+import { AdminPermissionDrawer } from "./admin-permission-drawer";
 import { UserDetailDrawer } from "./user-detail-drawer";
 
 export type UsersFilterState = {
@@ -35,6 +36,7 @@ export type UsersFilterState = {
 };
 
 type UsersManagementBoardProps = {
+  access: AdminAccess;
   currentAdminId: string;
   filters: UsersFilterState;
   totalCount: number;
@@ -42,6 +44,7 @@ type UsersManagementBoardProps = {
 };
 
 export function UsersManagementBoard({
+  access,
   currentAdminId,
   filters,
   users,
@@ -76,35 +79,6 @@ export function UsersManagementBoard({
     });
   }
 
-  async function confirmRoleToggle() {
-    if (!roleTarget) return;
-    setActionError(null);
-    setActionBusy(true);
-    const nextRole = roleTarget.role === "admin" ? "USER" : "ADMIN";
-    try {
-      const res = await fetch(`/api/admin/users/${roleTarget.id}/role`, {
-        body: JSON.stringify({ role: nextRole }),
-        headers: { "Content-Type": "application/json" },
-        method: "PATCH",
-      });
-      const json = (await res.json().catch(() => ({}))) as { error?: string };
-      if (!res.ok) {
-        const msg = json.error || "修改权限失败";
-        setActionError(msg);
-        toast.error("角色变更失败", msg);
-        return;
-      }
-      toast.success(
-        nextRole === "ADMIN" ? "已授予管理员权限" : "已撤销管理员权限",
-        roleTarget.email,
-      );
-      setRoleTarget(null);
-      startTransition(() => router.refresh());
-    } finally {
-      setActionBusy(false);
-    }
-  }
-
   async function confirmBanToggle() {
     if (!banTarget) return;
     setActionError(null);
@@ -128,6 +102,8 @@ export function UsersManagementBoard({
       );
       setBanTarget(null);
       startTransition(() => router.refresh());
+    } catch {
+      setActionError("网络异常，请刷新后核对账号状态。");
     } finally {
       setActionBusy(false);
     }
@@ -151,9 +127,85 @@ export function UsersManagementBoard({
       toast.success("用户已永久删除", deleteTarget.email);
       setDeleteTarget(null);
       startTransition(() => router.refresh());
+    } catch {
+      setActionError("网络异常，请刷新后核对账号状态。");
     } finally {
       setActionBusy(false);
     }
+  }
+
+  const canAdjust = hasAdminPermission(access, "users.credits");
+
+  function renderAdjustment(user: AdminUserCardData) {
+    if (!canAdjust || (!access.isSuperAdmin && user.role === "admin")) return null;
+    return <CreditAdjuster userId={user.id} currentCredits={user.credits} />;
+  }
+
+  function renderActions(user: AdminUserCardData) {
+    const canManage = user.id !== currentAdminId && !user.isSuperAdmin;
+    const canEdit = access.isSuperAdmin && canManage && user.adminAccessVersion !== undefined
+      && (!user.banned || user.role === "admin");
+    const canBan = canManage && hasAdminPermission(access, "users.ban")
+      && (access.isSuperAdmin || user.role === "user");
+    const editLabel = user.role === "admin" ? "编辑权限" : "设为管理员";
+
+    return (
+      <div className="inline-flex flex-wrap items-center gap-1.5 sm:justify-end">
+        <button
+          type="button"
+          onClick={() => setInspectUser(user)}
+          className="inline-flex items-center gap-1 rounded-lg border border-[var(--line)] bg-white px-2.5 py-2 text-xs font-medium text-[var(--ink)] transition hover:border-[#c85a32] hover:text-[#c85a32]"
+        >
+          <Eye className="size-3.5" aria-hidden />
+          档案
+        </button>
+        {canEdit ? (
+          <button
+            type="button"
+            disabled={isPending}
+            onClick={() => setRoleTarget(user)}
+            aria-label={`${editLabel} ${user.email}`}
+            className="inline-flex items-center gap-1 rounded-lg border border-[#e9cbb9] bg-[#fff4ed] px-2.5 py-2 text-xs font-medium text-[#a84524] transition hover:bg-[#f9e6df] disabled:opacity-50"
+          >
+            <Shield className="size-3.5" aria-hidden />
+            {editLabel}
+          </button>
+        ) : null}
+        {canBan ? (
+          <button
+            type="button"
+            onClick={() => {
+              setActionError(null);
+              setBanTarget({ nextBanned: !user.banned, user });
+            }}
+            aria-label={`${user.banned ? "解封用户" : "封禁用户"} ${user.email}`}
+            title={user.banned ? "解封账号" : "封禁账号"}
+            className={cn(
+              "inline-flex size-8 items-center justify-center rounded-lg border bg-white transition",
+              user.banned
+                ? "border-emerald-200 text-emerald-700 hover:bg-emerald-50"
+                : "border-rose-200 text-rose-600 hover:bg-rose-50",
+            )}
+          >
+            <Ban className="size-3.5" aria-hidden />
+          </button>
+        ) : null}
+        {access.isSuperAdmin && canManage && user.role === "user" ? (
+          <button
+            type="button"
+            onClick={() => {
+              setActionError(null);
+              setDeleteTarget(user);
+            }}
+            aria-label={`删除用户 ${user.email}`}
+            title="删除用户"
+            className="inline-flex size-8 items-center justify-center rounded-lg border border-rose-200 bg-rose-50/60 text-rose-600 transition hover:bg-rose-100"
+          >
+            <Trash2 className="size-3.5" aria-hidden />
+          </button>
+        ) : null}
+      </div>
+    );
   }
 
   const hasActiveFilter =
@@ -316,12 +368,13 @@ export function UsersManagementBoard({
               key={user.id}
               user={user}
               isCurrentAdmin={user.id === currentAdminId}
-              onInspect={setInspectUser}
+              actions={renderActions(user)}
+              adjustment={renderAdjustment(user)}
             />
           ))}
         </div>
       ) : (
-        <div className="studio-card overflow-hidden">
+        <div className="studio-card min-w-0 overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full min-w-[980px] text-left text-sm">
               <thead className="border-b border-[var(--line)] text-xs text-[var(--ink-soft)]">
@@ -330,7 +383,7 @@ export function UsersManagementBoard({
                   <th className="px-3 py-3.5 font-medium">身份与状态</th>
                   <th className="px-3 py-3.5 font-medium">积分余额</th>
                   <th className="px-3 py-3.5 font-medium">累计生成</th>
-                  <th className="px-3 py-3.5 font-medium">快捷调账</th>
+                  {canAdjust && <th className="px-3 py-3.5 font-medium">快捷调账</th>}
                   <th className="px-3 py-3.5 font-medium">注册时间</th>
                   <th className="px-4 py-3.5 text-right font-medium">管理操作</th>
                 </tr>
@@ -370,7 +423,7 @@ export function UsersManagementBoard({
                                 : "border border-[var(--line)] bg-[#faf7f1] text-[var(--ink-soft)]",
                             )}
                           >
-                            {user.role === "admin" ? "管理员" : "用户"}
+                            {user.isSuperAdmin ? "最高管理员" : user.role === "admin" ? "管理员" : "用户"}
                           </span>
                           {user.oauthProvider ? (
                             <span className="rounded-full bg-sky-50 px-2 py-0.5 font-medium text-sky-700">
@@ -400,94 +453,18 @@ export function UsersManagementBoard({
                         {user.generationCount.toLocaleString("zh-CN")}
                       </td>
 
-                      <td className="px-3 py-3.5 align-middle">
-                        <CreditAdjuster
-                          userId={user.id}
-                          currentCredits={user.credits}
-                        />
-                      </td>
+                      {canAdjust && (
+                        <td className="px-3 py-3.5 align-middle">
+                          {renderAdjustment(user) ?? "—"}
+                        </td>
+                      )}
 
                       <td className="px-3 py-3.5 align-middle font-mono text-xs text-[var(--ink-soft)]">
                         {new Date(user.createdAt).toLocaleDateString("zh-CN")}
                       </td>
 
                       <td className="px-4 py-3.5 text-right align-middle">
-                        <div className="inline-flex items-center justify-end gap-1">
-                          <button
-                            type="button"
-                            onClick={() => setInspectUser(user)}
-                            className="inline-flex items-center gap-1 rounded-lg border border-[var(--line)] bg-white px-2.5 py-1.5 text-xs font-medium text-[var(--ink)] transition hover:border-[#c85a32] hover:text-[#c85a32]"
-                            title="查看 360° 用户详情"
-                          >
-                            <Eye className="size-3.5" aria-hidden />
-                            档案
-                          </button>
-
-                          {!isSelf ? (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setActionError(null);
-                                  setRoleTarget(user);
-                                }}
-                                aria-label={
-                                  user.role === "admin"
-                                    ? `取消管理员 ${user.email}`
-                                    : `设为管理员 ${user.email}`
-                                }
-                                title={
-                                  user.role === "admin" ? "取消管理员" : "设为管理员"
-                                }
-                                className="inline-flex size-8 items-center justify-center rounded-lg border border-[var(--line)] bg-white text-[var(--ink-soft)] transition hover:border-amber-300 hover:text-amber-700"
-                              >
-                                {user.role === "admin" ? (
-                                  <ShieldOff className="size-3.5" aria-hidden />
-                                ) : (
-                                  <Shield className="size-3.5" aria-hidden />
-                                )}
-                              </button>
-
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setActionError(null);
-                                  setBanTarget({
-                                    nextBanned: !user.banned,
-                                    user,
-                                  });
-                                }}
-                                aria-label={
-                                  user.banned
-                                    ? `解封用户 ${user.email}`
-                                    : `封禁用户 ${user.email}`
-                                }
-                                title={user.banned ? "解封账号" : "封禁账号"}
-                                className={cn(
-                                  "inline-flex size-8 items-center justify-center rounded-lg border bg-white transition",
-                                  user.banned
-                                    ? "border-emerald-200 text-emerald-700 hover:bg-emerald-50"
-                                    : "border-rose-200 text-rose-600 hover:bg-rose-50",
-                                )}
-                              >
-                                <Ban className="size-3.5" aria-hidden />
-                              </button>
-
-                              <button
-                                type="button"
-                                onClick={() => {
-                                  setActionError(null);
-                                  setDeleteTarget(user);
-                                }}
-                                aria-label={`删除用户 ${user.email}`}
-                                title="删除用户"
-                                className="inline-flex size-8 items-center justify-center rounded-lg border border-rose-200 bg-rose-50/60 text-rose-600 transition hover:bg-rose-100"
-                              >
-                                <Trash2 className="size-3.5" aria-hidden />
-                              </button>
-                            </>
-                          ) : null}
-                        </div>
+                        {renderActions(user)}
                       </td>
                     </tr>
                   );
@@ -499,36 +476,20 @@ export function UsersManagementBoard({
       )}
 
       <UserDetailDrawer
+        access={access}
+        key={inspectUser?.id ?? "closed"}
         userId={inspectUser?.id ?? null}
         userEmail={inspectUser?.email}
         onClose={() => setInspectUser(null)}
       />
 
-      <AdminConfirmDialog
-        open={roleTarget !== null}
-        onClose={() => {
-          if (!actionBusy) setRoleTarget(null);
-        }}
-        onConfirm={() => void confirmRoleToggle()}
-        busy={actionBusy}
-        tone="warning"
-        title={
-          roleTarget?.role === "admin" ? "撤销管理员权限" : "授予管理员权限"
-        }
-        description={
-          roleTarget?.role === "admin"
-            ? "撤销后该账号将恢复为普通用户，无法再访问 /admin 后台。"
-            : "授予后该账号将拥有管理后台完整访问与配置修改权限。"
-        }
-        confirmLabel={actionBusy ? "提交中…" : "确认变更角色"}
-        error={actionError}
-      >
-        {roleTarget ? (
-          <div className="rounded-xl border border-[var(--line)] bg-[#f8f4ec] p-3 text-xs text-[var(--ink-soft)]">
-            账号：{roleTarget.email}
-          </div>
-        ) : null}
-      </AdminConfirmDialog>
+      {access.isSuperAdmin && roleTarget ? (
+        <AdminPermissionDrawer
+          key={roleTarget.id}
+          user={roleTarget}
+          onClose={() => setRoleTarget(null)}
+        />
+      ) : null}
 
       <AdminConfirmDialog
         open={banTarget !== null}

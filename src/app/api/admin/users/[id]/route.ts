@@ -1,7 +1,8 @@
+import { hasAdminPermission } from "@/lib/admin-permissions";
 import { db } from "@/lib/db";
 import { fromPrismaRole } from "@/lib/prisma-mappers";
 import { requireAdminRecord } from "@/lib/server/current-user";
-import { getErrorMessage, jsonError, jsonOk } from "@/lib/server/http";
+import { jsonAdminError, jsonError, jsonOk } from "@/lib/server/http";
 import { imageAvailabilityInclude } from "@/lib/storage/image-availability";
 import { presentGenerationImage } from "@/lib/storage/image-presentation";
 
@@ -10,89 +11,36 @@ export async function GET(
   context: { params: Promise<{ id: string }> },
 ) {
   try {
-    await requireAdminRecord();
+    const admin = await requireAdminRecord("users.read");
+    const showKeys = hasAdminPermission(admin, "owner");
+    const showBenefits = hasAdminPermission(admin, "benefits.manage");
+    const showReviews = hasAdminPermission(admin, "moderation.read");
+    const showGenerations = hasAdminPermission(admin, "generations.manage");
+    const showInvites = hasAdminPermission(admin, "invites.manage");
+    const showRedemptions = hasAdminPermission(admin, "redeemCodes.manage");
     const { id } = await context.params;
 
     const record = await db.user.findUnique({
       select: {
         _count: {
           select: {
-            apiKeys: true,
+            apiKeys: showKeys,
             canvases: true,
-            checkInRecords: true,
-            contentReviews: true,
+            checkInRecords: showBenefits,
+            contentReviews: showReviews,
             generations: true,
             likedWorks: true,
-            redeemRedemptions: true,
+            redeemRedemptions: showRedemptions,
           },
-        },
-        apiKeys: {
-          orderBy: { createdAt: "desc" },
-          select: {
-            _count: { select: { generations: true } },
-            createdAt: true,
-            id: true,
-            keyPrefix: true,
-            lastUsedAt: true,
-            name: true,
-            revokedAt: true,
-          },
-          take: 10,
         },
         avatarUrl: true,
         bannedAt: true,
-        checkInRecords: {
-          orderBy: { createdAt: "desc" },
-          select: {
-            createdAt: true,
-            dateKey: true,
-            id: true,
-            rewardCredits: true,
-          },
-          take: 8,
-        },
         createdAt: true,
         credits: true,
         email: true,
-        generations: {
-          orderBy: { createdAt: "desc" },
-          select: {
-            createdAt: true,
-            creditsSpent: true,
-            errorMessage: true,
-            generationType: true,
-            id: true,
-            images: {
-              include: imageAvailabilityInclude,
-              orderBy: { createdAt: "asc" },
-              take: 1,
-            },
-            model: true,
-            prompt: true,
-            status: true,
-          },
-          take: 8,
-        },
         id: true,
-        inviteUsed: {
-          select: {
-            batch: { select: { title: true } },
-            code: true,
-            note: true,
-          },
-        },
         nickname: true,
         oauthProvider: true,
-        redeemRedemptions: {
-          orderBy: { createdAt: "desc" },
-          select: {
-            code: { select: { code: true } },
-            createdAt: true,
-            id: true,
-            rewardCredits: true,
-          },
-          take: 8,
-        },
         role: true,
       },
       where: { id },
@@ -102,9 +50,88 @@ export async function GET(
       return jsonError("用户不存在", 404);
     }
 
+    // Keep the basic profile independent of other modules. Unselected sections
+    // don't perform any corresponding queries, even for a single profile.
+    const [apiKeys, checkInRecords, generations, inviteUsed, redeemRedemptions] = await Promise.all([
+      showKeys
+        ? db.apiKey.findMany({
+            where: { userId: id },
+            orderBy: { createdAt: "desc" },
+            select: {
+              _count: { select: { generations: true } },
+              createdAt: true,
+              id: true,
+              keyPrefix: true,
+              lastUsedAt: true,
+              name: true,
+              revokedAt: true,
+            },
+            take: 10,
+          })
+        : [],
+      showBenefits
+        ? db.checkInRecord.findMany({
+            where: { userId: id },
+            orderBy: { createdAt: "desc" },
+            select: {
+              createdAt: true,
+              dateKey: true,
+              id: true,
+              rewardCredits: true,
+            },
+            take: 8,
+          })
+        : [],
+      showGenerations
+        ? db.generationJob.findMany({
+            where: { userId: id },
+            orderBy: { createdAt: "desc" },
+            select: {
+              createdAt: true,
+              creditsSpent: true,
+              errorMessage: true,
+              generationType: true,
+              id: true,
+              images: {
+                include: imageAvailabilityInclude,
+                orderBy: { createdAt: "asc" },
+                take: 1,
+              },
+              model: true,
+              prompt: true,
+              status: true,
+            },
+            take: 8,
+          })
+        : [],
+      showInvites
+        ? db.inviteCode.findUnique({
+            where: { usedById: id },
+            select: {
+              batch: { select: { title: true } },
+              code: true,
+              note: true,
+            },
+          })
+        : null,
+      showRedemptions
+        ? db.redeemRedemption.findMany({
+            where: { userId: id },
+            orderBy: { createdAt: "desc" },
+            select: {
+              code: { select: { code: true } },
+              createdAt: true,
+              id: true,
+              rewardCredits: true,
+            },
+            take: 8,
+          })
+        : [],
+    ]);
+
     return jsonOk({
       user: {
-        apiKeys: record.apiKeys.map((key) => ({
+        apiKeys: apiKeys.map((key) => ({
           createdAt: key.createdAt.toISOString(),
           generationCount: key._count.generations,
           id: key.id,
@@ -116,27 +143,35 @@ export async function GET(
         avatarUrl: record.avatarUrl,
         banned: record.bannedAt !== null,
         bannedAt: record.bannedAt?.toISOString() ?? null,
-        checkIns: record.checkInRecords.map((c) => ({
+        checkIns: checkInRecords.map((c) => ({
           createdAt: c.createdAt.toISOString(),
           dateKey: c.dateKey,
           id: c.id,
           rewardCredits: c.rewardCredits,
         })),
-        counts: record._count,
+        counts: {
+          apiKeys: showKeys ? record._count.apiKeys : 0,
+          canvases: record._count.canvases,
+          checkInRecords: showBenefits ? record._count.checkInRecords : 0,
+          contentReviews: showReviews ? record._count.contentReviews : 0,
+          generations: record._count.generations,
+          likedWorks: record._count.likedWorks,
+          redeemRedemptions: showRedemptions ? record._count.redeemRedemptions : 0,
+        },
         createdAt: record.createdAt.toISOString(),
         credits: record.credits,
         email: record.email,
         id: record.id,
-        inviteUsed: record.inviteUsed
+        inviteUsed: inviteUsed
           ? {
-              batchTitle: record.inviteUsed.batch?.title ?? null,
-              code: record.inviteUsed.code,
-              note: record.inviteUsed.note,
+              batchTitle: inviteUsed.batch?.title ?? null,
+              code: inviteUsed.code,
+              note: inviteUsed.note,
             }
           : null,
         nickname: record.nickname,
         oauthProvider: record.oauthProvider,
-        recentGenerations: record.generations.map((job) => {
+        recentGenerations: generations.map((job) => {
           const firstImg = job.images[0];
           const presented = firstImg ? presentGenerationImage(firstImg) : null;
           return {
@@ -152,7 +187,7 @@ export async function GET(
               presented?.availability === "available" ? presented.url : null,
           };
         }),
-        redemptions: record.redeemRedemptions.map((r) => ({
+        redemptions: redeemRedemptions.map((r) => ({
           code: r.code.code,
           createdAt: r.createdAt.toISOString(),
           id: r.id,
@@ -162,7 +197,7 @@ export async function GET(
       },
     });
   } catch (error) {
-    return jsonError(getErrorMessage(error), 400);
+    return jsonAdminError(error);
   }
 }
 
@@ -171,7 +206,7 @@ export async function DELETE(
   context: { params: Promise<{ id: string }> },
 ) {
   try {
-    const admin = await requireAdminRecord();
+    const admin = await requireAdminRecord("owner");
     const { id } = await context.params;
 
     if (id === admin.id) {
@@ -179,19 +214,24 @@ export async function DELETE(
     }
 
     const user = await db.user.findUnique({
-      select: { email: true, id: true },
+      select: { email: true, id: true, role: true },
       where: { id },
     });
     if (!user) {
       return jsonError("用户不存在", 404);
     }
 
-    await db.user.delete({ where: { id } });
+    if (user.role === "ADMIN") {
+      return jsonError("请先撤销该账号的管理员权限", 403);
+    }
+
+    const deleted = await db.user.deleteMany({ where: { id, role: "USER" } });
+    if (!deleted.count) return jsonError("用户状态已改变，请刷新后重试", 409);
 
     return jsonOk({
       deleted: { email: user.email, id: user.id },
     });
   } catch (error) {
-    return jsonError(getErrorMessage(error), 400);
+    return jsonAdminError(error);
   }
 }

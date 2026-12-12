@@ -1,11 +1,10 @@
 import { HardDrive } from "lucide-react";
-import { redirect } from "next/navigation";
 
+import { requireAdminPage } from "@/app/admin/require-admin-page";
 import { SettingsSubNav } from "@/components/admin/settings-sub-nav";
 import { StorageManager } from "@/components/admin/storage/storage-manager";
 import { AdminPageHeader } from "@/components/admin/ui/admin-page-header";
 import { Alert } from "@/components/ui/alert";
-import { requireAdminRecord } from "@/lib/server/current-user";
 import type { ImageMaintenanceJob } from "@/lib/storage/image-maintenance-types";
 import { getStorageManagementOverview } from "@/lib/storage/image-management";
 import type { ImageManagementOverview } from "@/lib/storage/image-management-types";
@@ -25,11 +24,7 @@ export default async function ImageStorageSettingsPage({
 }: {
   searchParams: Promise<{ job?: string }>;
 }) {
-  try {
-    await requireAdminRecord();
-  } catch {
-    redirect("/login");
-  }
+  await requireAdminPage("/admin/settings/storage");
   const query = await searchParams;
   let data: StorageManagementPageData | null;
   try {

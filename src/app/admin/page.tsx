@@ -15,25 +15,34 @@ import {
   Users,
 } from "lucide-react";
 import Link from "next/link";
-import { redirect } from "next/navigation";
 
+import { requireAdminPage } from "@/app/admin/require-admin-page";
 import { AdminTrendChart } from "@/components/admin/dashboard/admin-trend-chart";
+import { canOpenAdminPage } from "@/components/admin/page-access";
 import { formatStorageBytes } from "@/components/admin/storage/utils";
 import { AdminPageHeader } from "@/components/admin/ui/admin-page-header";
 import { getAdminDashboardData } from "@/lib/server/admin-overview";
-import { requireAdminRecord } from "@/lib/server/current-user";
 import { cn } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
 
-export default async function AdminPage() {
-  try {
-    await requireAdminRecord();
-  } catch {
-    redirect("/login");
-  }
+// Overview grants totals, not the right to open the underlying records.
+function DashboardTile({ children, className, href }: {
+  children: React.ReactNode;
+  className: string;
+  href?: string;
+}) {
+  return href ? (
+    <Link href={href} className={cn(className, "admin-card-interactive group")}>{children}</Link>
+  ) : (
+    <div className={className}>{children}</div>
+  );
+}
 
-  const data = await getAdminDashboardData();
+export default async function AdminPage() {
+  const admin = await requireAdminPage("/admin");
+
+  const data = await getAdminDashboardData(admin);
   const totalFeatured = data.featuredImagesCount + data.featuredVideosCount;
 
   const kpis = [
@@ -73,10 +82,12 @@ export default async function AdminPage() {
     {
       delta: `${data.inviteRemainingCount} 可领邀请 · ${data.activeRedeemCodeCount} 有效兑换码`,
       deltaTone: "neutral",
-      href: "/admin/redeem-codes",
+      href: admin.isSuperAdmin ? "/admin/settings/channels" : "/admin/redeem-codes",
       icon: Ticket,
-      label: "启用生图渠道",
-      value: `${data.activeChannelCount} / ${data.totalChannelCount}`,
+      label: admin.isSuperAdmin ? "启用生图渠道" : "有效兑换码",
+      value: admin.isSuperAdmin
+        ? `${data.activeChannelCount} / ${data.totalChannelCount}`
+        : data.activeRedeemCodeCount.toLocaleString("zh-CN"),
     },
   ] as const;
 
@@ -111,6 +122,15 @@ export default async function AdminPage() {
     },
   ] as const;
 
+  const shortcuts = [
+    { desc: "检索用户档案", href: "/admin/users", icon: Users, title: "用户管理" },
+    { desc: "排障与重试证据", href: "/admin/generations", icon: ClipboardList, title: "生成流水" },
+    { desc: "查看拦截记录", href: "/admin/moderation", icon: ShieldAlert, title: "内容风控" },
+    { desc: "口令与积分活动", href: "/admin/redeem-codes", icon: BadgePercent, title: "兑换码发行" },
+    { desc: "批次与公开领取", href: "/admin/invites", icon: Ticket, title: "邀请码管理" },
+    { desc: "灵感来源同步", href: "/admin/prompts", icon: BookOpenText, title: "提示词库" },
+  ].filter(({ href }) => canOpenAdminPage(admin, href));
+
   return (
     <main className="pb-16">
       <section className="mx-auto grid max-w-7xl gap-6 px-5 pt-7 md:px-8">
@@ -118,18 +138,19 @@ export default async function AdminPage() {
           eyebrow="Overview"
           icon={LayoutDashboard}
           title="运营中枢概览"
-          description="实时聚合站点核心产出趋势、待处理审核队列与基础设施健康水位。"
+          description="查看站点核心产出趋势、运营数据与待处理审核队列。"
         />
 
         {/* 4-Column Responsive Bento KPI Row */}
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {kpis.map((kpi) => {
             const Icon = kpi.icon;
+            const clickable = canOpenAdminPage(admin, kpi.href);
             return (
-              <Link
+              <DashboardTile
                 key={kpi.label}
-                href={kpi.href}
-                className="studio-card admin-card-interactive group flex flex-col justify-between p-5"
+                href={clickable ? kpi.href : undefined}
+                className="studio-card flex flex-col justify-between p-5"
               >
                 <div className="flex items-start justify-between gap-3">
                   <div>
@@ -156,12 +177,14 @@ export default async function AdminPage() {
                   >
                     {kpi.delta}
                   </span>
-                  <ArrowUpRight
-                    className="size-3.5 shrink-0 text-[var(--ink-soft)]/50 transition group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-[#c85a32]"
-                    aria-hidden
-                  />
+                  {clickable && (
+                    <ArrowUpRight
+                      className="size-3.5 shrink-0 text-[var(--ink-soft)]/50 transition group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-[#c85a32]"
+                      aria-hidden
+                    />
+                  )}
                 </div>
-              </Link>
+              </DashboardTile>
             );
           })}
         </div>
@@ -172,79 +195,81 @@ export default async function AdminPage() {
             <AdminTrendChart points={data.trend} />
 
             {/* Infrastructure & Storage Health Strip */}
-            <div className="grid gap-4 sm:grid-cols-2">
-              <Link
-                href="/admin/settings/channels"
-                className="studio-card admin-card-interactive flex flex-col justify-between p-5"
-              >
-                <div className="flex items-center justify-between gap-3">
-                  <span className="flex items-center gap-2 text-sm font-semibold text-[var(--ink)]">
-                    <Server className="size-4 text-[#b54722]" aria-hidden />
-                    生图渠道状态
-                  </span>
-                  <span
-                    className={cn(
-                      "rounded-full px-2.5 py-0.5 text-xs font-semibold",
-                      data.activeChannelCount > 0
-                        ? "bg-emerald-100 text-emerald-800"
-                        : "bg-amber-100 text-amber-800",
-                    )}
-                  >
-                    {data.activeChannelCount > 0
-                      ? `${data.activeChannelCount} 个活跃`
-                      : "未配置活跃渠道"}
-                  </span>
-                </div>
-                <p className="mt-2.5 text-xs leading-relaxed text-[var(--ink-soft)]">
-                  共登记 {data.totalChannelCount} 个上游提供商，点击可进行延迟探测或调整模型目录。
-                </p>
-              </Link>
-
-              <Link
-                href="/admin/settings/storage"
-                className="studio-card admin-card-interactive flex flex-col justify-between p-5"
-              >
-                <div className="flex items-center justify-between gap-3">
-                  <span className="flex items-center gap-2 text-sm font-semibold text-[var(--ink)]">
-                    <HardDrive className="size-4 text-[#b54722]" aria-hidden />
-                    图片存储水位
-                  </span>
-                  <span className="font-mono text-xs font-semibold text-[var(--ink-soft)]">
-                    {data.storage
-                      ? `${Math.round(data.storage.usedRatio * 100)}%`
-                      : "待检查"}
-                  </span>
-                </div>
-
-                {data.storage ? (
-                  <div className="mt-3">
-                    <div className="h-2 w-full overflow-hidden rounded-full bg-[#ebe3d5]">
-                      <div
-                        className={cn(
-                          "h-full rounded-full transition-all",
-                          data.storage.usedRatio >= 0.85
-                            ? "bg-rose-500"
-                            : data.storage.usedRatio >= 0.65
-                              ? "bg-amber-500"
-                              : "bg-[#c85a32]",
-                        )}
-                        style={{
-                          width: `${Math.max(3, Math.round(data.storage.usedRatio * 100))}%`,
-                        }}
-                      />
-                    </div>
-                    <p className="mt-2 font-mono text-[11px] text-[var(--ink-soft)]">
-                      已用 {formatStorageBytes(data.storage.usedBytes)} / 上限{" "}
-                      {formatStorageBytes(data.storage.limitBytes)}
-                    </p>
+            {admin.isSuperAdmin && (
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Link
+                  href="/admin/settings/channels"
+                  className="studio-card admin-card-interactive flex flex-col justify-between p-5"
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="flex items-center gap-2 text-sm font-semibold text-[var(--ink)]">
+                      <Server className="size-4 text-[#b54722]" aria-hidden />
+                      生图渠道状态
+                    </span>
+                    <span
+                      className={cn(
+                        "rounded-full px-2.5 py-0.5 text-xs font-semibold",
+                        data.activeChannelCount > 0
+                          ? "bg-emerald-100 text-emerald-800"
+                          : "bg-amber-100 text-amber-800",
+                      )}
+                    >
+                      {data.activeChannelCount > 0
+                        ? `${data.activeChannelCount} 个活跃`
+                        : "未配置活跃渠道"}
+                    </span>
                   </div>
-                ) : (
-                  <p className="mt-2.5 text-xs text-[var(--ink-soft)]">
-                    前往图片存储页查看纳管容量与自动清理策略。
+                  <p className="mt-2.5 text-xs leading-relaxed text-[var(--ink-soft)]">
+                    共登记 {data.totalChannelCount} 个上游提供商，点击可进行延迟探测或调整模型目录。
                   </p>
-                )}
-              </Link>
-            </div>
+                </Link>
+
+                <Link
+                  href="/admin/settings/storage"
+                  className="studio-card admin-card-interactive flex flex-col justify-between p-5"
+                >
+                  <div className="flex items-center justify-between gap-3">
+                    <span className="flex items-center gap-2 text-sm font-semibold text-[var(--ink)]">
+                      <HardDrive className="size-4 text-[#b54722]" aria-hidden />
+                      图片存储水位
+                    </span>
+                    <span className="font-mono text-xs font-semibold text-[var(--ink-soft)]">
+                      {data.storage
+                        ? `${Math.round(data.storage.usedRatio * 100)}%`
+                        : "待检查"}
+                    </span>
+                  </div>
+
+                  {data.storage ? (
+                    <div className="mt-3">
+                      <div className="h-2 w-full overflow-hidden rounded-full bg-[#ebe3d5]">
+                        <div
+                          className={cn(
+                            "h-full rounded-full transition-all",
+                            data.storage.usedRatio >= 0.85
+                              ? "bg-rose-500"
+                              : data.storage.usedRatio >= 0.65
+                                ? "bg-amber-500"
+                                : "bg-[#c85a32]",
+                          )}
+                          style={{
+                            width: `${Math.max(3, Math.round(data.storage.usedRatio * 100))}%`,
+                          }}
+                        />
+                      </div>
+                      <p className="mt-2 font-mono text-[11px] text-[var(--ink-soft)]">
+                        已用 {formatStorageBytes(data.storage.usedBytes)} / 上限{" "}
+                        {formatStorageBytes(data.storage.limitBytes)}
+                      </p>
+                    </div>
+                  ) : (
+                    <p className="mt-2.5 text-xs text-[var(--ink-soft)]">
+                      前往图片存储页查看纳管容量与自动清理策略。
+                    </p>
+                  )}
+                </Link>
+              </div>
+            )}
           </div>
 
           {/* Right Column: Actionable Queue + Quick Links */}
@@ -263,10 +288,10 @@ export default async function AdminPage() {
 
               <div className="mt-4 grid gap-2.5">
                 {todoItems.map((item) => (
-                  <Link
+                  <DashboardTile
                     key={item.label}
-                    href={item.href}
-                    className="group flex items-center justify-between gap-3 rounded-xl border border-[var(--line)] bg-[#faf7f1] px-4 py-3 transition hover:border-[#c85a32]/45 hover:bg-white"
+                    href={canOpenAdminPage(admin, item.href) ? item.href : undefined}
+                    className="flex items-center justify-between gap-3 rounded-xl border border-[var(--line)] bg-[#faf7f1] px-4 py-3"
                   >
                     <div className="min-w-0">
                       <div className="flex items-center gap-2">
@@ -312,43 +337,38 @@ export default async function AdminPage() {
                     >
                       {item.count}
                     </span>
-                  </Link>
+                  </DashboardTile>
                 ))}
               </div>
             </section>
 
-            <section className="studio-card p-5 md:p-6">
-              <h2 className="text-base font-semibold text-[var(--ink)]">常用运营直达</h2>
-              <div className="mt-3.5 grid grid-cols-2 gap-2.5">
-                {[
-                  { desc: "检索与积分调账", href: "/admin/users", icon: Users, title: "用户管理" },
-                  { desc: "排障与重试证据", href: "/admin/generations", icon: ClipboardList, title: "生成流水" },
-                  { desc: "拦截记录与词库", href: "/admin/moderation", icon: ShieldAlert, title: "内容风控" },
-                  { desc: "口令与积分活动", href: "/admin/redeem-codes", icon: BadgePercent, title: "兑换码发行" },
-                  { desc: "批次与公开领取", href: "/admin/invites", icon: Ticket, title: "邀请码管理" },
-                  { desc: "灵感来源同步", href: "/admin/prompts", icon: BookOpenText, title: "提示词库" },
-                ].map((entry) => {
-                  const Icon = entry.icon;
-                  return (
-                    <Link
-                      key={entry.href}
-                      href={entry.href}
-                      className="rounded-xl border border-[var(--line)] bg-[#faf7f1] p-3 transition hover:border-[#c85a32]/45 hover:bg-white"
-                    >
-                      <div className="flex items-center gap-2">
-                        <Icon className="size-4 text-[#b54722]" aria-hidden />
-                        <span className="text-xs font-semibold text-[var(--ink)] sm:text-sm">
-                          {entry.title}
+            {shortcuts.length > 0 && (
+              <section className="studio-card p-5 md:p-6">
+                <h2 className="text-base font-semibold text-[var(--ink)]">常用运营直达</h2>
+                <div className="mt-3.5 grid grid-cols-2 gap-2.5">
+                  {shortcuts.map((entry) => {
+                    const Icon = entry.icon;
+                    return (
+                      <Link
+                        key={entry.href}
+                        href={entry.href}
+                        className="rounded-xl border border-[var(--line)] bg-[#faf7f1] p-3 transition hover:border-[#c85a32]/45 hover:bg-white"
+                      >
+                        <div className="flex items-center gap-2">
+                          <Icon className="size-4 text-[#b54722]" aria-hidden />
+                          <span className="text-xs font-semibold text-[var(--ink)] sm:text-sm">
+                            {entry.title}
+                          </span>
+                        </div>
+                        <span className="mt-1 block text-[11px] text-[var(--ink-soft)]">
+                          {entry.desc}
                         </span>
-                      </div>
-                      <span className="mt-1 block text-[11px] text-[var(--ink-soft)]">
-                        {entry.desc}
-                      </span>
-                    </Link>
-                  );
-                })}
-              </div>
-            </section>
+                      </Link>
+                    );
+                  })}
+                </div>
+              </section>
+            )}
           </div>
         </div>
       </section>

@@ -12,15 +12,19 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
+import type { AdminAccess } from "@/lib/admin-permissions";
 import { cn } from "@/lib/utils";
 import { ADMIN_COMMAND_ITEMS, type AdminCommandItem } from "../constants";
+import { canOpenAdminPage } from "../page-access";
 
 type AdminCommandPaletteProps = {
+  access: AdminAccess;
   onOpenChange: (open: boolean) => void;
   open: boolean;
 };
 
 export function AdminCommandPalette({
+  access,
   onOpenChange,
   open,
 }: AdminCommandPaletteProps) {
@@ -33,7 +37,7 @@ export function AdminCommandPalette({
     function handleGlobalKeyDown(event: KeyboardEvent) {
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "k") {
         event.preventDefault();
-        onOpenChange(!open);
+        if (open || !document.querySelector('[aria-modal="true"]')) onOpenChange(!open);
       } else if (event.key === "Escape" && open) {
         event.preventDefault();
         onOpenChange(false);
@@ -59,14 +63,15 @@ export function AdminCommandPalette({
 
   const filteredItems = useMemo<AdminCommandItem[]>(() => {
     const q = query.trim().toLowerCase();
-    if (!q) return ADMIN_COMMAND_ITEMS;
     return ADMIN_COMMAND_ITEMS.filter((item) => {
+      if (!canOpenAdminPage(access, item.href)) return false;
+      if (!q) return true;
       if (item.label.toLowerCase().includes(q)) return true;
       if (item.description.toLowerCase().includes(q)) return true;
       if (item.group.toLowerCase().includes(q)) return true;
       return item.keywords.some((kw) => kw.toLowerCase().includes(q));
     });
-  }, [query]);
+  }, [access, query]);
 
   const safeIndex =
     filteredItems.length === 0
@@ -136,7 +141,7 @@ export function AdminCommandPalette({
               setQuery(event.target.value);
               setSelectedIndex(0);
             }}
-            placeholder="输入模块名称或关键词快速跳转（例如：渠道、用户、存储、敏感词）…"
+            placeholder="输入模块名称或关键词快速跳转…"
             className="min-w-0 flex-1 border-none bg-transparent text-sm text-[var(--ink)] outline-none placeholder:text-[var(--ink-soft)]/65"
           />
           {query ? (

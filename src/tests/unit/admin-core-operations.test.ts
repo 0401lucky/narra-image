@@ -1,6 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const {
+  mockApiKeys,
+  mockCheckIns,
+  mockGenerations,
+  mockInviteUsed,
+  mockRedemptions,
   mockFindUniqueUser,
   mockGeneratedVideoUpdate,
   mockGenerationImageUpdate,
@@ -10,6 +15,11 @@ const {
   mockRequireAdminRecord,
   mockRevalidateTag,
 } = vi.hoisted(() => ({
+  mockApiKeys: vi.fn(),
+  mockCheckIns: vi.fn(),
+  mockGenerations: vi.fn(),
+  mockInviteUsed: vi.fn(),
+  mockRedemptions: vi.fn(),
   mockFindUniqueUser: vi.fn(),
   mockGeneratedVideoUpdate: vi.fn(),
   mockGenerationImageUpdate: vi.fn(),
@@ -26,6 +36,11 @@ vi.mock("next/cache", () => ({
 
 vi.mock("@/lib/db", () => ({
   db: {
+    apiKey: { findMany: mockApiKeys },
+    checkInRecord: { findMany: mockCheckIns },
+    generationJob: { findMany: mockGenerations },
+    inviteCode: { findUnique: mockInviteUsed },
+    redeemRedemption: { findMany: mockRedemptions },
     generatedVideo: {
       update: mockGeneratedVideoUpdate,
     },
@@ -57,6 +72,11 @@ import { POST as batchReviewWorks } from "@/app/api/admin/works/batch-review/rou
 
 describe("Stage 2 后台核心运营接口", () => {
   beforeEach(() => {
+    mockApiKeys.mockReset();
+    mockCheckIns.mockReset();
+    mockGenerations.mockReset();
+    mockInviteUsed.mockReset();
+    mockRedemptions.mockReset();
     mockFindUniqueUser.mockReset();
     mockGeneratedVideoUpdate.mockReset();
     mockGenerationImageUpdate.mockReset();
@@ -69,7 +89,52 @@ describe("Stage 2 后台核心运营接口", () => {
 
   describe("GET /api/admin/users/[id]", () => {
     it("返回 360° 用户档案且不查询或泄漏敏感哈希字段", async () => {
-      mockRequireAdminRecord.mockResolvedValue({ id: "admin_1" });
+      mockRequireAdminRecord.mockResolvedValue({ id: "admin_1", isSuperAdmin: true, adminPermissions: [] });
+      mockApiKeys.mockResolvedValue([
+        {
+          _count: { generations: 2 },
+          createdAt: new Date("2026-11-18T00:00:00.000Z"),
+          id: "key_1",
+          keyPrefix: "nr_live_abc",
+          lastUsedAt: null,
+          name: "测试密钥",
+          revokedAt: null,
+        },
+      ]);
+      mockCheckIns.mockResolvedValue([
+        {
+          createdAt: new Date("2026-11-18T00:00:00.000Z"),
+          dateKey: "2026-11-18",
+          id: "ci_1",
+          rewardCredits: 10,
+        },
+      ]);
+      mockGenerations.mockResolvedValue([
+        {
+          createdAt: new Date("2026-11-18T01:00:00.000Z"),
+          creditsSpent: 5,
+          errorMessage: null,
+          generationType: "TEXT_TO_IMAGE",
+          id: "job_1",
+          images: [],
+          model: "gemini-2.5-flash-image",
+          prompt: "A warm studio portrait",
+          status: "SUCCEEDED",
+        },
+      ]);
+      mockInviteUsed.mockResolvedValue({
+        batch: { title: "内测首批" },
+        code: "INV-001",
+        note: "VIP",
+      });
+      mockRedemptions.mockResolvedValue([
+        {
+          code: { code: "GIFT-100" },
+          createdAt: new Date("2026-11-15T00:00:00.000Z"),
+          id: "red_1",
+          rewardCredits: 100,
+        },
+      ]);
       mockFindUniqueUser.mockResolvedValue({
         _count: {
           apiKeys: 1,
@@ -80,59 +145,14 @@ describe("Stage 2 后台核心运营接口", () => {
           likedWorks: 4,
           redeemRedemptions: 1,
         },
-        apiKeys: [
-          {
-            _count: { generations: 2 },
-            createdAt: new Date("2026-11-18T00:00:00.000Z"),
-            id: "key_1",
-            keyPrefix: "nr_live_abc",
-            lastUsedAt: null,
-            name: "测试密钥",
-            revokedAt: null,
-          },
-        ],
         avatarUrl: null,
         bannedAt: null,
-        checkInRecords: [
-          {
-            createdAt: new Date("2026-11-18T00:00:00.000Z"),
-            dateKey: "2026-11-18",
-            id: "ci_1",
-            rewardCredits: 10,
-          },
-        ],
         createdAt: new Date("2026-11-10T00:00:00.000Z"),
         credits: 120,
         email: "creator@example.com",
-        generations: [
-          {
-            createdAt: new Date("2026-11-18T01:00:00.000Z"),
-            creditsSpent: 5,
-            errorMessage: null,
-            generationType: "TEXT_TO_IMAGE",
-            id: "job_1",
-            images: [],
-            model: "gemini-2.5-flash-image",
-            prompt: "A warm studio portrait",
-            status: "SUCCEEDED",
-          },
-        ],
         id: "user_1",
-        inviteUsed: {
-          batch: { title: "内测首批" },
-          code: "INV-001",
-          note: "VIP",
-        },
         nickname: "阿明",
         oauthProvider: "github",
-        redeemRedemptions: [
-          {
-            code: { code: "GIFT-100" },
-            createdAt: new Date("2026-11-15T00:00:00.000Z"),
-            id: "red_1",
-            rewardCredits: 100,
-          },
-        ],
         role: "USER",
       });
 
@@ -156,11 +176,56 @@ describe("Stage 2 后台核心运营接口", () => {
 
       const queryArgs = mockFindUniqueUser.mock.calls[0]?.[0];
       expect(queryArgs.select.passwordHash).toBeUndefined();
-      expect(queryArgs.select.apiKeys.select.keyHash).toBeUndefined();
+      expect(mockApiKeys.mock.calls[0][0].select.keyHash).toBeUndefined();
+      expect(body.data.user.recentGenerations[0].prompt).toBe("A warm studio portrait");
+      expect(body.data.user.inviteUsed.code).toBe("INV-001");
+      expect(body.data.user.redemptions[0].code).toBe("GIFT-100");
+      expect(body.data.user.checkIns[0].rewardCredits).toBe(10);
+    });
+
+    it("查看用户仅查询基础档案，获准查看邀请时只额外返回邀请码", async () => {
+      const admin = { id: "operator", isSuperAdmin: false, adminPermissions: ["users.read"] };
+      mockRequireAdminRecord.mockResolvedValue(admin);
+      mockFindUniqueUser.mockResolvedValue({
+        _count: { canvases: 1, generations: 2, likedWorks: 3 },
+        bannedAt: null,
+        createdAt: new Date("2026-11-10T00:00:00Z"),
+        credits: 42,
+        email: "creator@example.com",
+        id: "creator",
+        role: "USER",
+      });
+      const request = new Request("https://example.com/api/admin/users/creator");
+      const context = { params: Promise.resolve({ id: "creator" }) };
+
+      const basic = await getUserDetail(request, context);
+      expect(basic.status).toBe(200);
+      expect((await basic.json()).data.user).toMatchObject({
+        apiKeys: [],
+        checkIns: [],
+        counts: { apiKeys: 0, contentReviews: 0, generations: 2, redeemRedemptions: 0 },
+        email: "creator@example.com",
+        inviteUsed: null,
+        recentGenerations: [],
+        redemptions: [],
+      });
+      expect(mockFindUniqueUser.mock.calls[0][0].select._count.select).toMatchObject({
+        apiKeys: false, checkInRecords: false, contentReviews: false, redeemRedemptions: false,
+      });
+      expect(mockInviteUsed).not.toHaveBeenCalled();
+
+      mockRequireAdminRecord.mockResolvedValue({ ...admin, adminPermissions: ["users.read", "invites.manage"] });
+      mockInviteUsed.mockResolvedValue({ code: "INV-002", batch: null, note: null });
+      const enriched = await getUserDetail(request, context);
+      expect((await enriched.json()).data.user.inviteUsed.code).toBe("INV-002");
+      expect(mockApiKeys).not.toHaveBeenCalled();
+      expect(mockCheckIns).not.toHaveBeenCalled();
+      expect(mockGenerations).not.toHaveBeenCalled();
+      expect(mockRedemptions).not.toHaveBeenCalled();
     });
 
     it("用户不存在时返回 404", async () => {
-      mockRequireAdminRecord.mockResolvedValue({ id: "admin_1" });
+      mockRequireAdminRecord.mockResolvedValue({ id: "admin_1", isSuperAdmin: true, adminPermissions: [] });
       mockFindUniqueUser.mockResolvedValue(null);
 
       const response = await getUserDetail(new Request("https://example.com"), {

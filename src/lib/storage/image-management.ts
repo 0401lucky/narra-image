@@ -2,6 +2,7 @@ import "server-only";
 
 import { ZodError } from "zod";
 
+import { AdminAccessError } from "@/lib/admin-permissions";
 import { getEnv, isManagedImageStorageConfigured } from "@/lib/env";
 import { requireAdminRecord } from "@/lib/server/current-user";
 import { jsonError, jsonOk } from "@/lib/server/http";
@@ -22,13 +23,13 @@ export async function storageAdminResponse<T>(
   action: (admin: Awaited<ReturnType<typeof requireAdminRecord>>, repository: ImageRepository) => Promise<T>,
 ) {
   try {
-    const admin = await requireAdminRecord();
+    const admin = await requireAdminRecord("owner");
     return jsonOk(await action(admin, new ImageRepository()), { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     if (error instanceof Error && error.message === "请先登录") {
       return jsonError("请先登录", 401, "STORAGE_UNAUTHENTICATED");
     }
-    if (error instanceof Error && error.message === "没有管理员权限") {
+    if (error instanceof AdminAccessError || (error instanceof Error && error.message === "没有管理员权限")) {
       return jsonError("没有管理员权限", 403, "STORAGE_FORBIDDEN");
     }
     if (error instanceof ImageStorageError) return jsonError(error.message, error.status, error.code);

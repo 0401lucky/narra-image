@@ -1,6 +1,7 @@
+import { hasAdminPermission } from "@/lib/admin-permissions";
 import { db } from "@/lib/db";
 import { requireAdminRecord } from "@/lib/server/current-user";
-import { getErrorMessage, jsonError, jsonOk } from "@/lib/server/http";
+import { jsonAdminError, jsonError, jsonOk } from "@/lib/server/http";
 import { imageAvailabilityInclude } from "@/lib/storage/image-availability";
 import { presentGenerationImage } from "@/lib/storage/image-presentation";
 
@@ -11,7 +12,9 @@ export async function GET(
   context: { params: Promise<{ id: string }> },
 ) {
   try {
-    await requireAdminRecord();
+    const admin = await requireAdminRecord("generations.manage");
+    const showBalance = hasAdminPermission(admin, "users.read");
+    const showProviderUrl = hasAdminPermission(admin, "owner");
     const { id } = await context.params;
 
     const record = await db.generationJob.findUnique({
@@ -73,7 +76,7 @@ export async function GET(
         outputCompression: true,
         outputFormat: true,
         prompt: true,
-        providerBaseUrl: true,
+        providerBaseUrl: showProviderUrl,
         providerChannelId: true,
         providerLabel: true,
         providerMode: true,
@@ -87,7 +90,7 @@ export async function GET(
         updatedAt: true,
         user: {
           select: {
-            credits: true,
+            credits: showBalance,
             email: true,
             id: true,
             nickname: true,
@@ -184,7 +187,7 @@ export async function GET(
         outputCompression: record.outputCompression,
         outputFormat: record.outputFormat,
         prompt: record.prompt,
-        providerBaseUrl: record.providerBaseUrl,
+        providerBaseUrl: showProviderUrl ? record.providerBaseUrl : null,
         providerChannelId: record.providerChannelId,
         providerLabel: record.providerLabel,
         providerMode: record.providerMode,
@@ -196,13 +199,13 @@ export async function GET(
         startedAt: record.startedAt?.toISOString() ?? null,
         status: record.status,
         updatedAt: record.updatedAt.toISOString(),
-        user: record.user,
+        user: { ...record.user, credits: showBalance ? record.user.credits : null },
         videos: record.videos,
         workerId: record.workerId,
         workerManaged: record.workerManaged,
       },
     });
   } catch (error) {
-    return jsonError(getErrorMessage(error), 400);
+    return jsonAdminError(error);
   }
 }

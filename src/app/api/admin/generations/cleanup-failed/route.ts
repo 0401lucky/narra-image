@@ -2,11 +2,11 @@ import { GenerationStatus } from "@prisma/client";
 
 import { db } from "@/lib/db";
 import { requireAdminRecord } from "@/lib/server/current-user";
-import { getErrorMessage, jsonError, jsonOk } from "@/lib/server/http";
+import { jsonAdminError, jsonOk } from "@/lib/server/http";
 
 export async function POST() {
   try {
-    await requireAdminRecord();
+    await requireAdminRecord("generations.manage");
 
     const result = await db.generationJob.deleteMany({
       where: {
@@ -18,6 +18,6 @@ export async function POST() {
 
     return jsonOk({ deleted: result.count });
   } catch (error) {
-    return jsonError(getErrorMessage(error), 403);
+    return jsonAdminError(error, 403);
   }
 }

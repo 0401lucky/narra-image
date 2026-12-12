@@ -1,8 +1,8 @@
 import type { Prisma } from "@prisma/client";
 import { ArrowUpRight, RotateCcw, Search, Ticket, X } from "lucide-react";
 import Link from "next/link";
-import { redirect } from "next/navigation";
 
+import { requireAdminPage } from "@/app/admin/require-admin-page";
 import {
   InviteBatchCopy,
   InviteBatchDelete,
@@ -18,7 +18,6 @@ import {
 } from "@/components/admin/invite-table-actions";
 import { AdminPageHeader } from "@/components/admin/ui/admin-page-header";
 import { db } from "@/lib/db";
-import { requireAdminRecord } from "@/lib/server/current-user";
 import { formatAppDateTime } from "@/lib/timezone";
 
 export const dynamic = "force-dynamic";
@@ -28,11 +27,7 @@ const PAGE_SIZE = 20;
 export default async function AdminInvitesPage(props?: {
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  try {
-    await requireAdminRecord();
-  } catch {
-    redirect("/login");
-  }
+  await requireAdminPage("/admin/invites");
 
   const params = props?.searchParams ? await props.searchParams : {};
   const page = Math.max(1, Number(params.page) || 1);

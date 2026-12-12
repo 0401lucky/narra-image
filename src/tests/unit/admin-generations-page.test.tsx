@@ -74,6 +74,8 @@ describe("后台生成使用日志页面", () => {
       id: "admin_1",
       nickname: null,
       role: Role.ADMIN,
+      adminPermissions: ["generations.manage"],
+      isSuperAdmin: false,
     });
   });
 
@@ -88,7 +90,7 @@ describe("后台生成使用日志页面", () => {
 
     expect(mockFindMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        include: expect.objectContaining({
+        select: expect.objectContaining({
           apiKey: {
             select: {
               id: true,
@@ -147,6 +149,10 @@ describe("后台生成使用日志页面", () => {
         },
       }),
     );
+
+    const jobSelect = mockFindMany.mock.calls[0]?.[0]?.select;
+    expect(jobSelect.providerApiKeyEncrypted).toBeUndefined();
+    expect(jobSelect.providerBaseUrl).toBeUndefined();
 
     // 渠道选项查询严格脱敏，绝不拉取 apiKeyEncrypted
     const channelSelect = mockChannelFindMany.mock.calls[0]?.[0]?.select;

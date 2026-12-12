@@ -49,7 +49,7 @@ vi.mock("@/lib/storage/image-management", () => ({
 }));
 
 import { resolveTimeRangeBounds } from "@/components/admin/generations/filter-url";
-import { getAdminDashboardData } from "@/lib/server/admin-overview";
+import { getAdminDashboardData, getAdminShellSummary } from "@/lib/server/admin-overview";
 import {
   formatAppDateKey,
   formatAppDateTime,
@@ -156,6 +156,36 @@ describe("统一中国时区工具 (Asia/Shanghai)", () => {
     expect(customBounds?.lte?.toISOString()).toBe("2026-12-11T15:59:59.999Z");
   });
 
+  it("后台角标只读取获准模块，不向受限管理员展示系统运行状态", async () => {
+    mockGenerationImageCount.mockResolvedValue(2);
+    mockGeneratedVideoCount.mockResolvedValue(1);
+
+    const summary = await getAdminShellSummary({
+      adminPermissions: ["works.review"], isSuperAdmin: false,
+    });
+    expect(summary).toMatchObject({
+      badges: { pendingWorks: 6, coordination: 0, failedPrompts: 0 },
+      statusHref: "/admin",
+    });
+    expect(mockProviderChannelCount).not.toHaveBeenCalled();
+    expect(mockGenerationJobCount).not.toHaveBeenCalled();
+    expect(mockPromptSourceCount).not.toHaveBeenCalled();
+  });
+
+  it("概览权限允许汇总数据但不读取系统配置或存储", async () => {
+    await expect(getAdminDashboardData({ adminPermissions: ["users.read"], isSuperAdmin: false }))
+      .rejects.toMatchObject({ status: 403 });
+    expect(mockUserCount).not.toHaveBeenCalled();
+
+    mockUserCount.mockResolvedValue(2);
+    const data = await getAdminDashboardData({
+      adminPermissions: ["overview.read"], isSuperAdmin: false,
+    });
+    expect(data).toMatchObject({ userCount: 2, storage: null, totalChannelCount: 0 });
+    expect(mockProviderChannelCount).not.toHaveBeenCalled();
+    expect(mockGetStorageManagementOverview).not.toHaveBeenCalled();
+  });
+
   it("后台运营概览的今日统计与 7 日趋势严格按北京时间零点切桶", async () => {
     // 北京时间 2026-12-11 02:30:00 = UTC 2026-12-10T18:30:00.000Z
     const now = new Date("2026-12-10T18:30:00.000Z");
@@ -180,7 +210,7 @@ describe("统一中国时区工具 (Asia/Shanghai)", () => {
       },
     ]);
 
-    const data = await getAdminDashboardData(now);
+    const data = await getAdminDashboardData({ isSuperAdmin: true, adminPermissions: [] }, now);
 
     // 今日新增用户查询边界应为北京时间 2026-12-11 00:00:00 (2026-12-10T16:00:00.000Z)
     expect(mockUserCount).toHaveBeenNthCalledWith(2, {

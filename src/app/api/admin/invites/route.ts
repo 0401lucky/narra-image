@@ -2,7 +2,7 @@ import { randomBytes } from "node:crypto";
 
 import { db } from "@/lib/db";
 import { requireAdminRecord } from "@/lib/server/current-user";
-import { getErrorMessage, jsonError, jsonOk, parseJsonBody } from "@/lib/server/http";
+import { jsonAdminError, jsonOk, parseJsonBody } from "@/lib/server/http";
 import { inviteCreateSchema } from "@/lib/validators";
 
 function createInviteCode() {
@@ -11,7 +11,7 @@ function createInviteCode() {
 
 export async function GET() {
   try {
-    await requireAdminRecord();
+    await requireAdminRecord("invites.manage");
 
     const batches = await db.inviteBatch.findMany({
       orderBy: { createdAt: "desc" },
@@ -66,13 +66,13 @@ export async function GET() {
       })),
     });
   } catch (error) {
-    return jsonError(getErrorMessage(error), 403);
+    return jsonAdminError(error, 403);
   }
 }
 
 export async function POST(request: Request) {
   try {
-    const admin = await requireAdminRecord();
+    const admin = await requireAdminRecord("invites.manage");
     const body = inviteCreateSchema.parse(await parseJsonBody(request));
 
     const count = body.count || 1;
@@ -104,6 +104,6 @@ export async function POST(request: Request) {
       { status: 201 },
     );
   } catch (error) {
-    return jsonError(getErrorMessage(error), 400);
+    return jsonAdminError(error);
   }
 }

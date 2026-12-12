@@ -4,8 +4,7 @@ import { getChannelsForAdmin } from "@/lib/providers/built-in-provider";
 import { encryptProviderSecret } from "@/lib/providers/provider-secret";
 import { requireAdminRecord } from "@/lib/server/current-user";
 import {
-  getErrorMessage,
-  jsonError,
+  jsonAdminError,
   jsonOk,
   parseJsonBody,
 } from "@/lib/server/http";
@@ -16,10 +15,10 @@ import { channelCreateSchema } from "@/lib/validators";
  */
 export async function GET() {
   try {
-    await requireAdminRecord();
+    await requireAdminRecord("owner");
     return jsonOk({ channels: await getChannelsForAdmin() });
   } catch (error) {
-    return jsonError(getErrorMessage(error), 403);
+    return jsonAdminError(error, 403);
   }
 }
 
@@ -28,7 +27,7 @@ export async function GET() {
  */
 export async function POST(request: Request) {
   try {
-    await requireAdminRecord();
+    await requireAdminRecord("owner");
     const body = channelCreateSchema.parse(await parseJsonBody(request));
     const env = getEnv();
 
@@ -49,6 +48,6 @@ export async function POST(request: Request) {
 
     return jsonOk({ channels: await getChannelsForAdmin() });
   } catch (error) {
-    return jsonError(getErrorMessage(error), 400);
+    return jsonAdminError(error);
   }
 }

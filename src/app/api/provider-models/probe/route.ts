@@ -1,3 +1,4 @@
+import { AdminAccessError } from "@/lib/admin-permissions";
 import { db } from "@/lib/db";
 import { getEnv } from "@/lib/env";
 import {
@@ -26,7 +27,7 @@ export async function POST(request: Request) {
     let baseUrl = body.baseUrl;
 
     if (body.channelId) {
-      await requireAdminRecord();
+      await requireAdminRecord("owner");
       const channel = await db.providerChannel.findUnique({
         where: { id: body.channelId },
         select: {
@@ -74,6 +75,7 @@ export async function POST(request: Request) {
       })),
     });
   } catch (error) {
+    if (error instanceof AdminAccessError) return jsonError(error.message, error.status);
     return jsonError(
       `当前渠道无法自动拉取模型：${getErrorMessage(error)}。请确认该渠道兼容 chatgpt2api 图片协议。`,
       400,

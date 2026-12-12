@@ -19,6 +19,7 @@ import { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 
 import { LogoutButton } from "@/components/auth/logout-button";
+import type { AdminAccess } from "@/lib/admin-permissions";
 import { getThumbUrl } from "@/lib/image-url";
 import { cn } from "@/lib/utils";
 import { AdminNav } from "./admin-nav";
@@ -26,6 +27,7 @@ import {
   resolveAdminBreadcrumb,
   type AdminBadgeKey,
 } from "./constants";
+import { canOpenAdminPage, firstAdminPage } from "./page-access";
 import { AdminCommandPalette } from "./ui/admin-command-palette";
 import { AdminToastProvider } from "./ui/admin-toast-provider";
 
@@ -37,6 +39,7 @@ export type AdminShellSummary = {
 };
 
 type AdminFrameProps = {
+  access: AdminAccess;
   children: React.ReactNode;
   currentUser: {
     avatarUrl?: string | null;
@@ -49,6 +52,7 @@ type AdminFrameProps = {
 const SIDEBAR_STORAGE_KEY = "narra_admin_sidebar_collapsed";
 
 export function AdminFrame({
+  access,
   children,
   currentUser,
   shellSummary,
@@ -103,6 +107,7 @@ export function AdminFrame({
   const displayName = currentUser.nickname?.trim() || "管理员";
   const shortId = currentUser.id.slice(0, 8);
   const breadcrumb = resolveAdminBreadcrumb(pathname);
+  const home = firstAdminPage(access);
   const statusTone = shellSummary?.statusTone ?? "healthy";
   const statusLabel = shellSummary?.statusLabel ?? "系统就绪";
   const badges = shellSummary?.badges;
@@ -132,7 +137,7 @@ export function AdminFrame({
           >
             {!isCollapsed ? (
               <Link
-                href="/admin"
+                href={home}
                 prefetch={false}
                 className="min-w-0 text-[#292524]"
                 aria-label="Narra Image 管理后台"
@@ -190,6 +195,7 @@ export function AdminFrame({
 
           <div className="premium-scrollbar mt-3.5 flex-1 overflow-y-auto pr-0.5">
             <AdminNav
+              access={access}
               collapsed={isCollapsed}
               badges={badges}
               layoutNamespace="desktop"
@@ -262,7 +268,7 @@ export function AdminFrame({
                 >
                   <div className="flex items-center justify-between gap-3 border-b border-[#e5dec9]/90 pb-3.5">
                     <Link
-                      href="/admin"
+                      href={home}
                       prefetch={false}
                       onClick={() => setIsMobileMenuOpen(false)}
                       className="min-w-0 text-[#292524]"
@@ -288,6 +294,7 @@ export function AdminFrame({
 
                   <div className="premium-scrollbar mt-3.5 flex-1 overflow-y-auto">
                     <AdminNav
+                      access={access}
                       badges={badges}
                       layoutNamespace="mobile"
                       onItemClick={() => setIsMobileMenuOpen(false)}
@@ -353,7 +360,7 @@ export function AdminFrame({
                           )}
                           aria-hidden
                         />
-                        {crumb.href && !isLast ? (
+                        {crumb.href && !isLast && canOpenAdminPage(access, crumb.href) ? (
                           <Link
                             href={crumb.href}
                             className="truncate transition hover:text-[#c85a32]"
@@ -406,7 +413,7 @@ export function AdminFrame({
                 <span className="hidden sm:inline">创作台</span>
               </Link>
 
-              {shellSummary?.statusHref ? (
+              {shellSummary?.statusHref && canOpenAdminPage(access, shellSummary.statusHref) ? (
                 <Link
                   href={shellSummary.statusHref}
                   data-tone={statusTone}
@@ -458,6 +465,7 @@ export function AdminFrame({
         </div>
 
         <AdminCommandPalette
+          access={access}
           open={isPaletteOpen}
           onOpenChange={setIsPaletteOpen}
         />

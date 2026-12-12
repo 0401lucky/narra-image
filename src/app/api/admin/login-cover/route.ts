@@ -1,20 +1,20 @@
 import { getLoginCoverConfig, updateLoginCoverConfig } from "@/lib/server/login-cover";
 import { requireAdminRecord } from "@/lib/server/current-user";
-import { getErrorMessage, jsonError, jsonOk, parseJsonBody } from "@/lib/server/http";
+import { jsonAdminError, jsonError, jsonOk, parseJsonBody } from "@/lib/server/http";
 
 export async function GET() {
   try {
-    await requireAdminRecord();
+    await requireAdminRecord("owner");
     const config = await getLoginCoverConfig();
     return jsonOk(config);
   } catch (error) {
-    return jsonError(getErrorMessage(error), 403);
+    return jsonAdminError(error, 403);
   }
 }
 
 export async function PATCH(request: Request) {
   try {
-    await requireAdminRecord();
+    await requireAdminRecord("owner");
     const body = (await parseJsonBody(request)) as {
       mode?: string;
       customUrl?: string | null;
@@ -31,6 +31,6 @@ export async function PATCH(request: Request) {
 
     return jsonOk(config);
   } catch (error) {
-    return jsonError(getErrorMessage(error), 400);
+    return jsonAdminError(error);
   }
 }

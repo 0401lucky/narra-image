@@ -1,11 +1,10 @@
 import { BookOpenText, Database, GitBranch } from "lucide-react";
-import { redirect } from "next/navigation";
 import type { ComponentType } from "react";
 
+import { requireAdminPage } from "@/app/admin/require-admin-page";
 import { PromptSourceManager } from "@/components/admin/prompt-source-manager";
 import { AdminPageHeader } from "@/components/admin/ui/admin-page-header";
 import { listPromptSourcesForAdmin } from "@/lib/prompts/service";
-import { requireAdminRecord } from "@/lib/server/current-user";
 
 export const dynamic = "force-dynamic";
 
@@ -14,11 +13,7 @@ export const metadata = {
 };
 
 export default async function AdminPromptsPage() {
-  try {
-    await requireAdminRecord();
-  } catch {
-    redirect("/login");
-  }
+  await requireAdminPage("/admin/prompts");
 
   const sources = await listPromptSourcesForAdmin();
   const totalItems = sources.reduce((sum, source) => sum + source.itemCount, 0);

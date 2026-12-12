@@ -45,8 +45,9 @@ import {
   type GenerationPageSize,
   type GenerationsFilterState,
 } from "./filter-url";
+import type { ADMIN_LOG_FIELDS } from "./log-query";
 
-export type GenerationAdminJob = GenerationJob & {
+export type GenerationAdminJob = Pick<GenerationJob, keyof typeof ADMIN_LOG_FIELDS> & {
   apiKey?: { id: string; keyPrefix: string; name: string } | null;
   channelName?: string | null;
   channelSlug?: string | null;

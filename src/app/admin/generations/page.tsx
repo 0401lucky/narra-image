@@ -1,7 +1,7 @@
 import { GenerationStatus } from "@prisma/client";
 import { Activity } from "lucide-react";
-import { redirect } from "next/navigation";
 
+import { requireAdminPage } from "@/app/admin/require-admin-page";
 import { AdminPagination } from "@/components/admin/admin-pagination";
 import { CleanupFailedButton } from "@/components/admin/cleanup-failed-button";
 import { GenerationSearchBar } from "@/components/admin/generation-search-bar";
@@ -14,15 +14,16 @@ import { GenerationsBoard } from "@/components/admin/generations/generations-boa
 import { GenerationsSummaryStrip } from "@/components/admin/generations/generations-summary-strip";
 import {
   ACTIVE_STATUS_WHERE,
+  ADMIN_LOG_FIELDS,
   buildGenerationsOrderBy,
   buildGenerationsWhere,
   combineGenerationWhere,
   COORDINATION_STATUS_WHERE,
 } from "@/components/admin/generations/log-query";
 import { AdminPageHeader } from "@/components/admin/ui/admin-page-header";
+import { hasAdminPermission } from "@/lib/admin-permissions";
 import { db } from "@/lib/db";
 import { failStalePendingGenerationJobs } from "@/lib/generation/job-refund";
-import { requireAdminRecord } from "@/lib/server/current-user";
 import { imageAvailabilityInclude } from "@/lib/storage/image-availability";
 import { presentGenerationImage } from "@/lib/storage/image-presentation";
 import { projectGenerationSourceUrls } from "@/lib/storage/image-source-presentation";
@@ -37,11 +38,7 @@ type ChannelMetaRow = GenerationChannelOption & {
 export default async function AdminGenerationsPage(props?: {
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  try {
-    await requireAdminRecord();
-  } catch {
-    redirect("/login");
-  }
+  const admin = await requireAdminPage("/admin/generations");
 
   const params = (await props?.searchParams) ?? {};
   const filters = parseGenerationsSearchParams(params);
@@ -79,7 +76,8 @@ export default async function AdminGenerationsPage(props?: {
     channelRows,
   ] = await Promise.all([
     db.generationJob.findMany({
-      include: {
+      select: {
+        ...ADMIN_LOG_FIELDS,
         apiKey: {
           select: {
             id: true,
@@ -246,6 +244,7 @@ export default async function AdminGenerationsPage(props?: {
 
         {jobs.length > 0 ? (
           <GenerationsBoard
+            canAdjustCredits={hasAdminPermission(admin, "users.credits")}
             failedCount={failedCount}
             filters={filters}
             jobs={jobs}

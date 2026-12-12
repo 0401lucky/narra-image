@@ -51,14 +51,34 @@ export async function POST(request: Request) {
           }),
         hashPassword: async () => passwordHash,
         createUser: async (data) => {
+          // 只有首次初始化才接受引导邮箱与专属邀请码这对凭据。
+          // 已有管理员（含封禁账号）时，不可通过注册重建最高管理员。
+          const reservedCode = Boolean(bootstrapInviteCode && bootstrapInviteCode === body.inviteCode);
+          const initializing = env.BOOTSTRAP_ADMIN_EMAIL &&
+            (data.role === "admin" || reservedCode) &&
+            !(await tx.user.findFirst({ where: { role: Role.ADMIN }, select: { id: true } }));
+          if (initializing && (data.role !== "admin" || !reservedCode)) {
+            throw new Error("邀请码已失效");
+          }
+          const isSuperAdmin = Boolean(initializing);
           const user = await tx.user.create({
             data: {
               credits: data.credits,
               email: data.email,
               passwordHash: data.passwordHash,
-              role: data.role === "admin" ? Role.ADMIN : Role.USER,
+              role: isSuperAdmin ? Role.ADMIN : Role.USER,
+              isSuperAdmin,
             },
           });
+
+          if (isSuperAdmin) {
+            await tx.adminAccessLog.create({
+              data: {
+                targetId: user.id, action: "INITIALIZE_OWNER",
+                newRole: Role.ADMIN, accessVersion: user.adminAccessVersion,
+              },
+            });
+          }
 
           return {
             credits: user.credits,

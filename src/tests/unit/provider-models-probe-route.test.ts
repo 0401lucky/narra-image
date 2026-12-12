@@ -48,6 +48,7 @@ vi.mock("@/lib/server/current-user", () => ({
   requireCurrentUserRecord: mockRequireCurrentUserRecord,
 }));
 
+import { AdminAccessError } from "@/lib/admin-permissions";
 import { POST } from "@/app/api/provider-models/probe/route";
 
 describe("模型探测接口", () => {
@@ -78,7 +79,7 @@ describe("模型探测接口", () => {
     const payload = await response.json();
 
     expect(response.status).toBe(200);
-    expect(mockRequireAdminRecord).toHaveBeenCalled();
+    expect(mockRequireAdminRecord).toHaveBeenCalledWith("owner");
     expect(mockFindUnique).toHaveBeenCalledWith({
       where: { id: "channel_1" },
       select: { apiKeyEncrypted: true, baseUrl: true },
@@ -95,6 +96,20 @@ describe("模型探测接口", () => {
       { id: "qwen-image", imageLikely: true },
       { id: "qwen-video", imageLikely: false },
     ]);
+  });
+
+  it("站点渠道探测需要最高管理员授权，普通用户的自有渠道逻辑不变", async () => {
+    mockRequireAdminRecord.mockRejectedValueOnce(new AdminAccessError());
+    const response = await POST(
+      new Request("http://localhost/api/provider-models/probe", {
+        method: "POST",
+        body: JSON.stringify({ baseUrl: "https://provider.example.com/v1", channelId: "channel_1" }),
+      }),
+    );
+
+    expect(response.status).toBe(403);
+    expect(mockFindUnique).not.toHaveBeenCalled();
+    expect(mockFetchOpenAICompatibleModelIds).not.toHaveBeenCalled();
   });
 
   it("普通用户没有自有密钥时不会回退使用站点内置密钥", async () => {

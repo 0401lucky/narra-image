@@ -62,7 +62,11 @@ const viewers = [
 beforeEach(() => {
   vi.resetAllMocks();
   mocks.currentUser.mockResolvedValue(null);
-  mocks.requireAdmin.mockResolvedValue(createPrivacyUser("admin_viewer", Role.ADMIN));
+  mocks.requireAdmin.mockResolvedValue({
+    ...createPrivacyUser("admin_viewer", Role.ADMIN),
+    adminPermissions: ["works.review"],
+    isSuperAdmin: false,
+  });
   mocks.findUnique.mockResolvedValue(createPrivacyWork());
   mocks.findMany.mockResolvedValue([]);
   mocks.findVideo.mockResolvedValue(null);

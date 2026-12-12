@@ -1,11 +1,10 @@
 import { ShieldCheck } from "lucide-react";
-import { redirect } from "next/navigation";
 
+import { requireAdminPage } from "@/app/admin/require-admin-page";
 import { SettingsSubNav } from "@/components/admin/settings-sub-nav";
 import { TurnstileConfigForm } from "@/components/admin/turnstile-config-form";
 import { AdminPageHeader } from "@/components/admin/ui/admin-page-header";
 import { getTurnstileConfig } from "@/lib/auth/turnstile";
-import { requireAdminRecord } from "@/lib/server/current-user";
 
 export const dynamic = "force-dynamic";
 
@@ -14,11 +13,7 @@ export const metadata = {
 };
 
 export default async function AdminTurnstilePage() {
-  try {
-    await requireAdminRecord();
-  } catch {
-    redirect("/login");
-  }
+  await requireAdminPage("/admin/settings/turnstile");
 
   const cfg = await getTurnstileConfig();
 

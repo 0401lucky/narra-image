@@ -1,10 +1,9 @@
 import { ImageIcon } from "lucide-react";
-import { redirect } from "next/navigation";
 
+import { requireAdminPage } from "@/app/admin/require-admin-page";
 import { LoginCoverForm } from "@/components/admin/login-cover-form";
 import { SettingsSubNav } from "@/components/admin/settings-sub-nav";
 import { AdminPageHeader } from "@/components/admin/ui/admin-page-header";
-import { requireAdminRecord } from "@/lib/server/current-user";
 import {
   getLoginCoverConfig,
   getLoginCoverDisplayConfig,
@@ -17,11 +16,7 @@ export const metadata = {
 };
 
 export default async function LoginCoverSettingsPage() {
-  try {
-    await requireAdminRecord();
-  } catch {
-    redirect("/login");
-  }
+  await requireAdminPage("/admin/settings/login-cover");
 
   const config = await getLoginCoverConfig();
   const display = await getLoginCoverDisplayConfig(config);

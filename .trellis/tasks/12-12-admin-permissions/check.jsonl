@@ -1,0 +1,2 @@
+{"file": ".trellis/spec/frontend/admin-console.md", "reason": "权限隔离、后台交互与测试"}
+{"file": ".trellis/spec/operations/release-hardening.md", "reason": "核对迁移与最高管理员的显式初始化"}

@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { ADMIN_PERMISSIONS } from "@/lib/admin-permissions";
 import { GENERATION_PROMPT_MAX_LENGTH } from "@/lib/generation/limits";
 
 import type { GenerationSizeToken } from "@/lib/types";
@@ -42,6 +43,24 @@ export const generationQualitySchema = z.enum(["auto", "low", "medium", "high"])
 export const generationOutputFormatSchema = z.enum(["png", "jpeg", "webp"]).default("png");
 export const generationModerationSchema = z.enum(["auto", "low"]).default("auto");
 export const generationOutputCompressionSchema = z.number().int().min(0).max(100).optional().nullable();
+
+const adminAccessVersion = z.number().int().nonnegative().max(2_147_483_646);
+
+export const adminRoleSchema = z.discriminatedUnion("role", [
+  z.strictObject({
+    role: z.literal("ADMIN"),
+    permissions: z.array(z.enum(ADMIN_PERMISSIONS))
+      .min(1, "请至少选择一项管理员权限")
+      .max(ADMIN_PERMISSIONS.length)
+      .refine((keys) => new Set(keys).size === keys.length, "权限不能重复"),
+    version: adminAccessVersion,
+  }),
+  z.strictObject({
+    role: z.literal("USER"),
+    permissions: z.tuple([]).optional(),
+    version: adminAccessVersion,
+  }),
+]);
 
 export const registerSchema = z.object({
   email: z.email("请输入正确的邮箱"),

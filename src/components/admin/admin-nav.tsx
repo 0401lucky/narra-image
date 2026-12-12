@@ -5,14 +5,17 @@ import { usePathname } from "next/navigation";
 import { motion } from "motion/react";
 import { MOTION_SPRING } from "@/lib/motion";
 
+import type { AdminAccess } from "@/lib/admin-permissions";
 import { cn } from "@/lib/utils";
 import {
   ADMIN_NAV_GROUPS,
   isAdminNavItemActive,
   type AdminBadgeKey,
 } from "./constants";
+import { canOpenAdminPage } from "./page-access";
 
 type AdminNavProps = {
+  access: AdminAccess;
   badges?: Partial<Record<AdminBadgeKey, number>>;
   className?: string;
   collapsed?: boolean;
@@ -34,6 +37,7 @@ const badgeDotStyles = {
 } as const;
 
 export function AdminNav({
+  access,
   badges,
   className,
   collapsed = false,
@@ -43,13 +47,17 @@ export function AdminNav({
 }: AdminNavProps) {
   const pathname = usePathname();
   const activePath = currentPath ?? pathname;
+  const groups = ADMIN_NAV_GROUPS.map((group) => ({
+    ...group,
+    items: group.items.filter(({ href }) => canOpenAdminPage(access, href)),
+  })).filter((group) => group.items.length > 0);
 
   return (
     <nav
       aria-label="后台主导航"
       className={cn("admin-nav flex flex-col gap-4", className)}
     >
-      {ADMIN_NAV_GROUPS.map((group) => (
+      {groups.map((group) => (
         <div key={group.id} className="flex flex-col gap-1">
           {!collapsed ? (
             <div className="px-2.5 pb-1 text-[10px] font-semibold tracking-[0.14em] text-[#8c827a] uppercase">

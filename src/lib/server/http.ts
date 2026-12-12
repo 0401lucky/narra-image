@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import { ZodError } from "zod";
 
+import { AdminAccessError } from "@/lib/admin-permissions";
+
 export function jsonOk<T>(data: T, init?: ResponseInit) {
   return NextResponse.json({ data }, init);
 }
@@ -10,6 +12,12 @@ export function jsonError(message: string, status = 400, code?: string) {
     code ? { code, error: message } : { error: message },
     { status },
   );
+}
+
+// Keep each endpoint's existing validation fallback while permission failures
+// consistently signal forbidden (including on previously authenticated tabs).
+export function jsonAdminError(error: unknown, fallback = 400) {
+  return jsonError(getErrorMessage(error), error instanceof AdminAccessError ? error.status : fallback);
 }
 
 export async function parseJsonBody<T>(request: Request) {
