@@ -87,6 +87,58 @@ describe("生图等待插画", () => {
     }
   });
 
+  it("隐藏时暂停入场和背景，切回后已完成的入场不重播", () => {
+    const current = installAnimations();
+    const { container, rerender } = render(view());
+    fireEvent.load(container.querySelector("image")!);
+    const initial = current();
+    const parts = initial.map(a => a.target.getAttribute("data-part"));
+    expect(parts).toEqual(expect.arrayContaining(["art", "atmosphere", "hills"]));
+    const arrival = initial[parts.indexOf("art")];
+    rerender(view({ active: false }));
+    expect(initial.every(a => a.playState === "paused")).toBe(true);
+    rerender(view());
+    expect(initial.every(a => a.playState === "running")).toBe(true);
+    arrival.finish();
+    rerender(view({ active: false }));
+    rerender(view());
+    expect(arrival.playState).toBe("finished");
+    expect(current()).toEqual(initial);
+  });
+
+  it("插画加载前显示星芒，不显示拼接层或提供隐形按钮，上一条迟到的资源不影响新场景", () => {
+    const current = installAnimations();
+    const { container, rerender } = render(view());
+    const previous = container.querySelector("image")!;
+    rerender(view({ recordId: "1" }));
+    fireEvent.load(previous);
+    expect(container.querySelector("[data-part=light]")).toBeInTheDocument();
+    expect(container.querySelector("[data-part=art]")).not.toBeVisible();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    expect(current()).toHaveLength(0);
+    fireEvent.load(container.querySelector("image")!);
+    expect(container.querySelector("[data-part=light]")).not.toBeInTheDocument();
+    expect(container.querySelector("[data-part=art]")).toBeVisible();
+    expect(screen.getByRole("button", { name: "轻点纸鹤，放飞鹤群" })).toBeVisible();
+  });
+
+  it("多图副卡只保留一个星芒循环，隐藏暂停，减少动效后释放", () => {
+    const current = installAnimations();
+    const card = { index: 2, total: 4 };
+    const { rerender } = render(view(card));
+    expect(current()).toHaveLength(1);
+    const [light] = current();
+    expect(light.target).toHaveAttribute("data-part", "light");
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    rerender(view({ ...card, active: false }));
+    expect(light.playState).toBe("paused");
+    rerender(view(card));
+    expect(current()).toEqual([light]);
+    expect(light.playState).toBe("running");
+    rerender(view({ ...card, reducedMotion: true }));
+    expect(current()).toHaveLength(0);
+  });
+
   it.each([
     ["0", "轻点星鲸，喷出星光", 11],
     ["1", "轻点纸鹤，放飞鹤群", 6],
@@ -94,9 +146,11 @@ describe("生图等待插画", () => {
   ] as const)("任务 %s 的键盘反馈不叠加，隐藏后原动画继续", async (recordId, name, count) => {
     const user = userEvent.setup();
     const current = installAnimations();
-    const { rerender, unmount } = render(view({ recordId }));
+    const { container, rerender, unmount } = render(view({ recordId }));
+    fireEvent.load(container.querySelector("image")!);
     const button = screen.getByRole("button", { name });
-    const loops = current();
+    const waiting = current();
+    const loops = waiting.filter(a => a.target.getAttribute("data-part") !== "art");
     expect(loops.length).toBeGreaterThan(0);
     expect(loops.every(loop => loop.timing.iterations === Infinity)).toBe(true);
     const particles = () => current().filter(a => a.target.getAttribute("data-part") === "particle");
@@ -110,8 +164,8 @@ describe("生图等待插画", () => {
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
     rerender(view({ recordId }));
     expect(first.every(a => a.playState === "running")).toBe(true);
-    await act(async () => first.filter(a => !loops.includes(a)).forEach(a => a.finish()));
-    expect(current()).toEqual(loops);
+    await act(async () => first.filter(a => !waiting.includes(a)).forEach(a => a.finish()));
+    expect(current()).toEqual(waiting);
     await user.click(screen.getByRole("button", { name }));
     expect(particles()).toHaveLength(count);
     rerender(view({ recordId, phase: "loading" }));
@@ -126,6 +180,7 @@ describe("生图等待插画", () => {
     const current = installAnimations();
     const user = userEvent.setup();
     const { container, rerender } = render(view({ active: false }));
+    fireEvent.load(container.querySelector("image")!);
     expect(current()).toHaveLength(0);
     rerender(view());
     await user.click(screen.getByRole("button"));

@@ -29,6 +29,7 @@ import { getGenerationSourceImageUrls } from "../utils";
 
 type WorkbenchHistoryRailProps = {
   records: GenerationItem[];
+  inert: boolean;
   cancellingIds: ReadonlySet<string>;
   selectedId: string | null;
   checkedIds: ReadonlySet<string>;
@@ -73,6 +74,7 @@ function formatRecordTimestamp(dateStr: string) {
 
 export function WorkbenchHistoryRail({
   records,
+  inert,
   cancellingIds,
   selectedId,
   checkedIds,
@@ -107,6 +109,7 @@ export function WorkbenchHistoryRail({
 
       <aside
         aria-label="生成记录"
+        inert={inert}
         className={cn(
           "fixed inset-y-0 left-0 z-40 flex h-full w-[288px] shrink-0 flex-col border-r border-[var(--line)] bg-[#f6efe5]/96 backdrop-blur-xl transition-transform duration-200 ease-out lg:relative lg:z-0 lg:w-[264px] lg:translate-x-0 lg:bg-[#f6efe5]/78 xl:w-[292px]",
           open ? "translate-x-0 shadow-2xl lg:shadow-none" : "-translate-x-full",

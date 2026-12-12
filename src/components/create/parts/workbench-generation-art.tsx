@@ -6,17 +6,15 @@ import { PAGE_SEGMENTS, SEGMENT_WIDTH, type Illustration } from "./workbench-gen
 
 type LayerProps = {
   id: string;
-  onError: () => void;
   children: ReactNode;
 };
 
 type WorkbenchGenerationArtProps = {
   illustration: Illustration;
-  onError: () => void;
 };
 
 // 为每个挂载实例分配独立的渐变、裁切路径和素材引用，避免不同卡片指向同一组 SVG 节点。
-export function WorkbenchGenerationArt({ illustration, onError }: WorkbenchGenerationArtProps) {
+export function WorkbenchGenerationArt({ illustration }: WorkbenchGenerationArtProps) {
   const id = useId();
   const Layer = layers[illustration.theme];
   return (
@@ -39,7 +37,7 @@ export function WorkbenchGenerationArt({ illustration, onError }: WorkbenchGener
           <path d="M0-17Q1-1 13 0 1 1 0 17-1 1-13 0-1-1 0-17" fill="white" />
         </g>
       </defs>
-      <Layer id={id} onError={onError}>
+      <Layer id={id}>
         <g transform={`translate(${illustration.origin})`}>
           {Array.from({ length: illustration.count }, (_, i) => (
             <g key={i} data-part="particle" opacity="0">
@@ -52,7 +50,7 @@ export function WorkbenchGenerationArt({ illustration, onError }: WorkbenchGener
   );
 }
 
-function Whale({ id, onError, children }: LayerProps) {
+function Whale({ id, children }: LayerProps) {
   return (
     <>
       <defs>
@@ -81,7 +79,7 @@ function Whale({ id, onError, children }: LayerProps) {
       <g data-part="float">
         <path d="M35 154C130 116 169 209 232 198C247 196 258 195 270 192C303 186 325 184 356 168S535 76 610 124" data-part="constellation" />
         <g transform="translate(149 28) scale(.4296875)">
-          <defs><image id={`${id}-whale-body`} onError={onError} href="/workbench/whale.webp" width="768" height="768" /></defs>
+          <defs><image id={`${id}-whale-body`} href="/workbench/whale.webp" width="768" height="768" /></defs>
           <g data-part="far-fin"><use href={`#${id}-whale-body`} clipPath={`url(#${id}-whale-rear)`} /></g>
           <g data-part="peduncle">
             <g data-part="tail"><use href={`#${id}-whale-body`} clipPath={`url(#${id}-whale-tail)`} /></g>
@@ -101,7 +99,7 @@ function Whale({ id, onError, children }: LayerProps) {
   );
 }
 
-function Crane({ id, onError, children }: LayerProps) {
+function Crane({ id, children }: LayerProps) {
   return (
     <>
       <defs>
@@ -128,7 +126,7 @@ function Crane({ id, onError, children }: LayerProps) {
       <g data-part="float">
         <path data-part="constellation" d="M48 235Q170 323 264 257C321 217 342 137 395 118Q466 69 543 90" />
         <g transform="translate(192 65) scale(.338542)">
-          <defs><image id={`${id}-crane-body`} onError={onError} href="/workbench/crane.webp" width="768" height="768" /></defs>
+          <defs><image id={`${id}-crane-body`} href="/workbench/crane.webp" width="768" height="768" /></defs>
           <g data-part="far-wing">
             <use href={`#${id}-crane-body`} clipPath={`url(#${id}-crane-far)`} />
             <g data-part="spark"><use href={`#${id}-starlight`} transform="translate(460 269) scale(2.6)" /></g>
@@ -149,7 +147,7 @@ function Crane({ id, onError, children }: LayerProps) {
   );
 }
 
-function Book({ id, onError, children }: LayerProps) {
+function Book({ id, children }: LayerProps) {
   return (
     <>
       <defs>
@@ -182,7 +180,7 @@ function Book({ id, onError, children }: LayerProps) {
           <path fill="#ad6570" d="M188 226Q216 193 273 224L334 248 281 252ZM284 252Q380 200 442 225L362 256Z" />
           <path data-part="distant-birds" d="M235 165q10-2 15 5 5-9 12-11M262 138q8 0 13 6 3-6 10-8M365 118q9 0 13 5 4-7 11-8" stroke="#695071" strokeWidth="2" strokeLinecap="round" />
         </g>
-        <image onError={onError} href="/workbench/book.webp" x="157" y="204" width="326" height="116" />
+        <image href="/workbench/book.webp" x="157" y="204" width="326" height="116" />
         <defs>
           <g id={`${id}-turning-page`}>
             <path d="M0 247C26 213 75 220 122 224L144 268C102 267 47 247 0 287Z" fill={`url(#${id}-page)`} stroke="#f6c679" />

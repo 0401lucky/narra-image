@@ -190,6 +190,29 @@ describe("工作台生成结果", () => {
     expect(vi.getTimerCount()).toBe(0);
   });
 
+  it("等效结果更新不会延期清理已经开始的显影", () => {
+    vi.useFakeTimers();
+    const { show } = renderStage(pending);
+    show(completed);
+    const image = screen.getByAltText("生成结果 1");
+    fireEvent.load(image);
+    act(() => vi.advanceTimersByTime(800));
+    show({ ...completed, images: completed.images.map((item) => ({ ...item })) });
+    expect(image.style.animationDelay).toBe("140ms");
+    act(() => vi.advanceTimersByTime(200));
+    expect(image.style.animationDelay).toBe("");
+  });
+
+  it("隐藏状态先于可见性事件变化时，完图不补播显影", () => {
+    const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
+    const { show } = renderStage(pending);
+    hidden.mockReturnValue(true);
+    show(completed);
+    const image = screen.getByAltText("生成结果 1");
+    fireEvent.load(image);
+    expect(image.style.animationDelay).toBe("");
+  });
+
   it("切出页面时取消未就绪图片的显影，返回后保留真实图像", () => {
     const hidden = vi.spyOn(document, "hidden", "get").mockReturnValue(false);
     const { show } = renderStage(pending);
@@ -235,10 +258,10 @@ describe("工作台生成结果", () => {
     fireEvent.load(first);
     expect(first.style.animationDelay).toBe("140ms");
     preference.matches = true;
-    fireEvent(preference, new Event("change"));
+    act(() => { preference.dispatchEvent(new Event("change")); });
     expect(first.style.animationDelay).toBe("");
     preference.matches = false;
-    fireEvent(preference, new Event("change"));
+    act(() => { preference.dispatchEvent(new Event("change")); });
     fireEvent.load(screen.getByAltText("生成结果 2"));
     expect(screen.getByAltText("生成结果 2").style.animationDelay).toBe("");
   });

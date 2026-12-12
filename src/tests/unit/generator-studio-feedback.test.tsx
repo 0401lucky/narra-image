@@ -60,6 +60,7 @@ describe("生图工作台：草稿保护、复用参数、提示词库与我的�
         checkInSummary={{ checkInReward: 50, checkedInToday: false }}
         currentUser={{ credits: 100, role: "user" }}
         initialPrompt="新的画面"
+        channels={[{ id: "ch_1", name: "主力", defaultModel: "gpt-image-2", models: ["gpt-image-2"], creditCost: 5 }]}
         initialGenerations={[recordA]}
       />,
     );
@@ -67,13 +68,17 @@ describe("生图工作台：草稿保护、复用参数、提示词库与我的�
     const submit = screen.getByRole("button", { name: /开始生成/ });
     const stage = within(screen.getByRole("region", { name: "生成结果" }));
     const image = stage.getByAltText("生成结果 1");
+    await user.click(screen.getByRole("button", { name: "2 张" }));
+    expect(submit).toHaveTextContent("10 积分");
     await user.click(input);
     fireEvent.keyDown(input, { key: "Enter", ctrlKey: true, keyCode: 229 });
     fireEvent.keyDown(input, { key: "Enter", ctrlKey: true, repeat: true });
     expect(send).not.toHaveBeenCalled();
     await user.keyboard("{Control>}{Enter}{Enter}{/Control}");
     expect(submit).toBeDisabled();
+    expect(submit).toHaveAttribute("aria-busy", "true");
     expect(submit).toHaveTextContent("正在提交任务");
+    expect(submit).toHaveTextContent("10 积分");
     expect(stage.getByAltText("生成结果 1")).toBe(image);
     await user.click(submit);
     await user.type(input, "细节");
@@ -84,6 +89,8 @@ describe("生图工作台：草稿保护、复用参数、提示词库与我的�
     expect(screen.getByRole("alert")).toHaveTextContent("余额不足");
     expect(input).toHaveValue("新的画面细节");
     expect(submit).toBeEnabled();
+    expect(submit).toHaveAttribute("aria-busy", "false");
+    expect(submit).toHaveTextContent("10 积分");
     expect(stage.getByAltText("生成结果 1")).toBe(image);
     expect(screen.getAllByRole("listitem")).toHaveLength(1);
   });

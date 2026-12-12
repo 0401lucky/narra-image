@@ -17,6 +17,8 @@ type WorkbenchGenerationSceneProps = {
   delayMs: number;
 };
 
+type IllustrationImage = SVGImageElement & { decode?: () => Promise<void> };
+
 // 不依赖本地状态、任务顺序或随机数，相同记录在刷新、切回和服务端渲染时使用同一张插画。
 function illustrationFor(recordId: string) {
   let hash = 0;
@@ -77,13 +79,35 @@ const serverSnapshot = () => false;
 
 function Scene({ recordId, index, total, active, reducedMotion, phase, delayMs }: WorkbenchGenerationSceneProps) {
   const illustration = illustrationFor(recordId);
-  const [unavailable, setUnavailable] = useState(false);
+  const [asset, setAsset] = useState<"loading" | "ready" | "failed">("loading");
   const scene = useRef<HTMLDivElement>(null);
   const motion = useRef<ReturnType<typeof createGenerationMotion> | null>(null);
   const hasAnimations = useSyncExternalStore(noSubscription, supportsAnimation, serverSnapshot);
-  const primary = index === 0 && !unavailable;
-  const enabled = primary && hasAnimations && !reducedMotion;
+  const primary = index === 0 && asset !== "failed";
+  const enabled = (index > 0 || asset === "ready") && hasAnimations && !reducedMotion;
   const waiting = phase === "waiting";
+  const showPending = waiting || phase === "cancelling";
+
+  // 先显示星芒，避免慢网下只露出拼接用的鲸腹、鹤翼等色块。水合时 load 可能已触发。
+  useLayoutEffect(() => {
+    if (!primary || !showPending) return;
+    const image = scene.current?.querySelector<IllustrationImage>("image");
+    if (!image) return;
+    let disposed = false;
+    const ready = () => { if (!disposed) setAsset("ready"); };
+    const failed = () => { if (!disposed) setAsset("failed"); };
+    if (typeof image.decode === "function") {
+      void image.decode().then(ready, failed);
+    } else {
+      image.addEventListener("load", ready);
+      image.addEventListener("error", failed);
+    }
+    return () => {
+      disposed = true;
+      image.removeEventListener("load", ready);
+      image.removeEventListener("error", failed);
+    };
+  }, [primary, showPending]);
 
   useLayoutEffect(() => {
     if (!enabled) return;
@@ -91,13 +115,13 @@ function Scene({ recordId, index, total, active, reducedMotion, phase, delayMs }
       motion.current?.dispose();
       motion.current = null;
     };
-  }, [enabled]);
+  }, [enabled, index, total]);
 
   useLayoutEffect(() => {
     if (!enabled || !scene.current) return;
-    if (active && waiting) motion.current ??= createGenerationMotion(scene.current, illustration.theme);
+    if (active && waiting) motion.current ??= createGenerationMotion(scene.current, illustration.theme, index, total);
     motion.current?.sync(active, waiting);
-  }, [active, enabled, illustration.theme, waiting]);
+  }, [active, enabled, illustration.theme, index, total, waiting]);
 
   return (
     <div
@@ -108,32 +132,31 @@ function Scene({ recordId, index, total, active, reducedMotion, phase, delayMs }
       data-phase={phase}
       data-active={active}
       data-reduced={reducedMotion}
-      style={{ "--phase": `${-index * 2.8}s`, "--delay": `${delayMs}ms` } as CSSProperties}
+      style={{ "--delay": `${delayMs}ms` } as CSSProperties}
     >
-      <div className={styles.paper} aria-hidden>
-        <div className={styles.atmosphere} />
+      <div className={styles.paper} ref={scene} aria-hidden>
+        <div className={styles.atmosphere} data-part="atmosphere" />
         <Sky />
-        {primary ? (
-          <div className={styles.art} ref={scene}>
+        {primary && (
+          <div className={styles.art} hidden={asset === "loading"}>
             <div data-part="glow" />
             <div className={styles.departure}>
               <div data-part="response">
-                <WorkbenchGenerationArt illustration={illustration} onError={() => setUnavailable(true)} />
+                <WorkbenchGenerationArt illustration={illustration} />
               </div>
             </div>
           </div>
-        ) : (
-          <Star />
         )}
+        {(!primary || asset === "loading") && <Star />}
         {total > 1 && <span className={styles.serial}>0{index + 1} / 0{total}</span>}
-        {total === 1 && (waiting || phase === "cancelling") && (
+        {total === 1 && showPending && (
           <div className={styles.label}>
             {phase === "cancelling" ? "等待确认" : "正在生成图片"}
             <small>等待时可以继续编辑提示词</small>
           </div>
         )}
       </div>
-      {active && enabled && waiting && (
+      {primary && active && enabled && waiting && (
         <button
           ref={keepStageFocus}
           data-generation-interaction=""

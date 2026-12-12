@@ -13,7 +13,8 @@ import { isImageAvailable } from "@/lib/storage/image-availability";
 import { cn } from "@/lib/utils";
 
 import { HISTORY_IMAGE_DRAG_MIME } from "../constants";
-import type { GenerationImage, GenerationItem } from "../types";
+import type { ResultImageIdentity } from "../hooks/use-workbench-result-motion";
+import type { GenerationItem } from "../types";
 import { parseSizePixels } from "../utils";
 import { WorkbenchGenerationScene } from "./workbench-generation-scene";
 import styles from "./workbench-result-media.module.css";
@@ -26,7 +27,7 @@ type WorkbenchResultMediaProps = {
   reducedMotion: boolean;
   cancelling: boolean;
   reveal: boolean;
-  onFinish: (image: GenerationImage) => void;
+  onFinish: (image: ResultImageIdentity) => void;
   onZoom: () => void;
 };
 
@@ -63,16 +64,19 @@ export function WorkbenchResultMedia({
   const failed = resource.status === "error";
   const revealing = reveal && resource.status === "ready";
 
+  const imageId = image?.id;
+  const imageUrl = image?.url;
   useEffect(() => {
-    if (!image || !reveal || loading) return;
+    if (!imageId || !imageUrl || !reveal || loading) return;
+    const identity = { id: imageId, url: imageUrl };
     if (failed) {
-      onFinish(image);
+      onFinish(identity);
       return;
     }
     // 用户样式可能关闭 CSS 动画，缺少 animationend 时也要移除纸面与监听器。
-    const fallback = window.setTimeout(() => onFinish(image), startMs + MOTION_DURATION.reveal * 1000 + 100);
+    const fallback = window.setTimeout(() => onFinish(identity), startMs + MOTION_DURATION.reveal * 1000 + 100);
     return () => window.clearTimeout(fallback);
-  }, [failed, image, loading, onFinish, reveal, startMs]);
+  }, [failed, imageId, imageUrl, loading, onFinish, reveal, startMs]);
 
   const actual = image?.actualWidth && image.actualHeight
     ? { width: image.actualWidth, height: image.actualHeight }

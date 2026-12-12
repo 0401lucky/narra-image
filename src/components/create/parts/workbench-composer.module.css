@@ -34,7 +34,7 @@
 
   .submit:hover::after {
     transform: translateX(110%);
-    transition: transform var(--motion-duration-reveal) var(--motion-ease-out);
+    transition: transform var(--motion-duration-base) var(--motion-ease-out);
   }
 }
 
