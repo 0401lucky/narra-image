@@ -32,7 +32,10 @@ import styles from "./workbench-result-stage.module.css";
 
 type WorkbenchResultStageProps = {
   record: GenerationItem | null;
+  panelVisible?: boolean;
   cancelling?: boolean;
+  retrying?: boolean;
+  submissionPending?: boolean;
   cancelError?: string | null;
   onZoom: (url: string, meta?: { dimensionLabel?: string; ratioLabel?: string; recordId?: string; imageId?: string }) => void;
   onDownload: (url: string) => void;
@@ -92,7 +95,10 @@ function getGalleryGridClass(itemCount: number) {
 
 export function WorkbenchResultStage({
   record,
+  panelVisible = true,
   cancelling = false,
+  retrying = false,
+  submissionPending = false,
   cancelError,
   onZoom,
   onDownload,
@@ -102,7 +108,7 @@ export function WorkbenchResultStage({
   onCancel,
   className,
 }: WorkbenchResultStageProps) {
-  const { ref, active, reducedMotion, revealing, finish } = useWorkbenchResultMotion(record);
+  const { ref, active, reducedMotion, revealing, finish } = useWorkbenchResultMotion(record, panelVisible);
   const status = record && getGenerationDisplayStatus(record, cancelling);
   const pending = record?.status === "pending";
   const cancelled = status === "cancelled";
@@ -180,11 +186,13 @@ export function WorkbenchResultStage({
             {(status === "failed" || cancelled) && (
               <button
                 type="button"
+                disabled={submissionPending || retrying}
+                aria-busy={retrying}
                 onClick={() => onRetry(record)}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#24170f] px-3 py-1.5 text-xs font-semibold text-white transition hover:bg-[var(--accent)]"
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#24170f] px-3 py-1.5 text-xs font-semibold text-white transition enabled:hover:bg-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-60"
               >
                 <RotateCcw aria-hidden className="size-3.5" />
-                重新生成
+                {retrying ? "正在重新生成…" : "重新生成"}
               </button>
             )}
           </div>
@@ -221,11 +229,13 @@ export function WorkbenchResultStage({
             <div className="mt-4 flex flex-wrap items-center gap-2">
               <button
                 type="button"
+                disabled={submissionPending || retrying}
+                aria-busy={retrying}
                 onClick={() => onRetry(record)}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#24170f] px-3.5 py-2 text-xs font-semibold text-white transition hover:bg-[var(--accent)]"
+                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#24170f] px-3.5 py-2 text-xs font-semibold text-white transition enabled:hover:bg-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-60"
               >
                 <RotateCcw aria-hidden className="size-3.5" />
-                重新生成
+                {retrying ? "正在重新生成…" : "重新生成"}
               </button>
               <button
                 type="button"

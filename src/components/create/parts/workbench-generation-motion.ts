@@ -1,3 +1,5 @@
+import { MOTION_EASE } from "@/lib/motion";
+
 import type { WORKBENCH_ILLUSTRATIONS } from "../constants";
 
 export type Illustration = (typeof WORKBENCH_ILLUSTRATIONS)[number];
@@ -48,8 +50,28 @@ function turnPage(scene: HTMLElement, animations: Animation[]) {
   if (leaf) animations.push(leaf.animate(opacity, timing));
 }
 
-function startLoops(scene: HTMLElement, theme: Theme) {
+function startLoops(scene: HTMLElement, theme: Theme, index: number, total: number) {
   const animations: Animation[] = [];
+  // 手机标签页使用 display:none，会销毁 CSS 动画。背景和主体共用可暂停的时间线。
+  function alternate(part: string, keyframes: Keyframe[], duration: number, delay = 0) {
+    const element = scene.querySelector(`[data-part="${part}"]`);
+    if (element) animations.push(element.animate(keyframes, {
+      duration, delay, easing: "ease-in-out", iterations: Infinity, direction: "alternate",
+    }));
+  }
+  if (index > 0) {
+    alternate("light", [
+      { transform: "scale(.92)", opacity: .5 }, { transform: "scale(1.08)", opacity: 1 },
+    ], 4500, -index * 2800);
+    return animations;
+  }
+  if (total === 1) {
+    alternate("atmosphere", [
+      { transform: "scale(1.25) translate(-7%, -4%)" }, { transform: "scale(1.3) translate(8%, 6%)" },
+    ], 10000);
+  }
+  alternate("hills", [{ transform: "translateX(-28px)" }, { transform: "translateX(22px)" }], 12000);
+
   function loop(part: string | Element, seconds: number, sample: Sample) {
     const element = typeof part === "string" ? scene.querySelector(`[data-part="${part}"]`) : part;
     if (element) animations.push(element.animate(frames(48, sample), { duration: seconds * 1000, iterations: Infinity }));
@@ -197,8 +219,11 @@ function startBurst(scene: HTMLElement, theme: Theme) {
 }
 
 // 只管理本实例创建的动画。隐藏时保留进度，卸载和关闭动效时取消，避免干扰显影的 CSS 动画。
-export function createGenerationMotion(scene: HTMLElement, theme: Theme) {
-  const loops = startLoops(scene, theme);
+export function createGenerationMotion(scene: HTMLElement, theme: Theme, index: number, total: number) {
+  const loops = startLoops(scene, theme, index, total);
+  const arrival = scene.querySelector('[data-part="art"]')?.animate([
+    { opacity: 0, transform: "translateY(6px)" }, { opacity: 1, transform: "none" },
+  ], { duration: 420, easing: `cubic-bezier(${MOTION_EASE.out.join(",")})` });
   let burst: Animation[] | null = null;
 
   function stopBurst() {
@@ -216,8 +241,12 @@ export function createGenerationMotion(scene: HTMLElement, theme: Theme) {
       });
     },
     sync(active: boolean, waiting: boolean) {
-      if (!waiting) stopBurst();
-      for (const animation of [...loops, ...(burst ?? [])]) {
+      if (!waiting) {
+        stopBurst();
+        arrival?.cancel();
+      }
+      for (const animation of [...loops, ...(burst ?? []), arrival]) {
+        if (!animation) continue;
         if (!active || !waiting) {
           if (animation.playState === "running") animation.pause();
         } else if (animation.playState === "paused") animation.play();
@@ -225,6 +254,7 @@ export function createGenerationMotion(scene: HTMLElement, theme: Theme) {
     },
     dispose() {
       stopBurst();
+      arrival?.cancel();
       loops.forEach(animation => animation.cancel());
     },
   };

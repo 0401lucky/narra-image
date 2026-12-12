@@ -3,7 +3,7 @@
 // 创作台容器组件：三栏生图工作台（左生成记录 · 中参数工作台 · 右生成结果）+ 画布模式共存。
 // 仅负责状态编排、请求生命周期与子组件接线；UI 区块与状态逻辑拆分在同目录 hooks / parts / utils / size-controls 下。
 import { History, Image as ImageIcon, SlidersHorizontal } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState, type ClipboardEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ClipboardEvent } from "react";
 import { useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
 
@@ -100,6 +100,18 @@ type GeneratorStudioProps = {
 const EMPTY_GENERATIONS: GenerationItem[] = [];
 const EMPTY_CHANNELS: ChannelInfo[] = [];
 
+// 与 lg:flex 的断点对齐。只切换反馈位置和焦点范围，不重挂草稿或任务。
+const TABBED_LAYOUT = "(width < 64rem)";
+function subscribeLayout(notify: () => void) {
+  const query = window.matchMedia?.(TABBED_LAYOUT);
+  query?.addEventListener("change", notify);
+  return () => query?.removeEventListener("change", notify);
+}
+
+function usesTabs() {
+  return window.matchMedia?.(TABBED_LAYOUT)?.matches ?? false;
+}
+
 type StudioRequest = {
   controller: AbortController;
   isCurrent: () => boolean;
@@ -170,7 +182,8 @@ function StudioWorkspace({
   const router = useRouter();
   const { mode, canvasReadOnly, touchPresentation, changeMode } = useStudioMode(ownerId, canvasEnabled);
 
-  const [isPending, setIsPending] = useState(false);
+  const [submission, setSubmission] = useState<{ retryId?: string } | null>(null);
+  const isPending = submission !== null;
   const [error, setError] = useState<string | null>(null);
   const [cancellingIds, setCancellingIds] = useState<ReadonlySet<string>>(() => new Set());
   const [cancelErrors, setCancelErrors] = useState<ReadonlyMap<string, string>>(() => new Map());
@@ -180,6 +193,8 @@ function StudioWorkspace({
   const [worksPickerOpen, setWorksPickerOpen] = useState(false);
   const [historyDrawerOpen, setHistoryDrawerOpen] = useState(false);
   const [mobileTab, setMobileTab] = useState<"workbench" | "result">("workbench");
+  const tabbed = useSyncExternalStore(subscribeLayout, usesTabs, () => false);
+  const composerHidden = tabbed && mobileTab === "result";
   const [zoomState, setZoomState] = useState<ZoomState | null>(null);
 
   const promptTextareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -589,13 +604,13 @@ function StudioWorkspace({
     }
   }
 
-  async function submitSnapshot(snapshot: GenerateSnapshot) {
+  async function submitSnapshot(snapshot: GenerateSnapshot, retryId?: string) {
     if (submitPendingRef.current) return;
     const request = beginRequest();
     if (!request) return;
 
     submitPendingRef.current = true;
-    setIsPending(true);
+    setSubmission({ retryId });
     setError(null);
 
     let submitted = false;
@@ -703,7 +718,7 @@ function StudioWorkspace({
         turnstileWidgetRef.current?.reset();
       }
       submitPendingRef.current = false;
-      if (request.isCurrent()) setIsPending(false);
+      if (request.isCurrent()) setSubmission(null);
       request.finish();
     }
   }
@@ -819,7 +834,7 @@ function StudioWorkspace({
       size: config.size,
     };
 
-    void submitSnapshot(snapshot);
+    void submitSnapshot(snapshot, target.id);
   }
 
   async function handleCancelGeneration(target: GenerationItem) {
@@ -1021,6 +1036,7 @@ function StudioWorkspace({
               <button
                 type="button"
                 aria-label="打开生成记录"
+                aria-expanded={historyDrawerOpen}
                 onClick={() => setHistoryDrawerOpen(true)}
                 className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[var(--line)] bg-white px-2.5 py-1.5 text-xs font-semibold text-[var(--ink)] shadow-2xs"
               >
@@ -1061,9 +1077,17 @@ function StudioWorkspace({
               </div>
             </div>
 
+            {/* 重试或切到结果页后，提交错误仍须可见；一次只挂载一个提示。 */}
+            {composerHidden && error && (
+              <Alert onDismiss={() => setError(null)} className="mx-4 mt-3 shrink-0 px-3 py-2 text-xs [overflow-wrap:anywhere]">
+                {error}
+              </Alert>
+            )}
+
             {/* 左栏：生成记录 */}
             <WorkbenchHistoryRail
               records={records}
+              inert={tabbed && !historyDrawerOpen}
               cancellingIds={cancellingIds}
               selectedId={selectedId}
               checkedIds={checkedIds}
@@ -1143,7 +1167,7 @@ function StudioWorkspace({
               onChangeNegativePrompt={setNegativePrompt}
               isPending={isPending}
               canSubmit={Boolean(prompt.trim() && (!needsTurnstile || turnstileToken))}
-              error={error}
+              error={composerHidden ? null : error}
               onDismissError={() => setError(null)}
               onSubmit={handleSubmit}
               turnstileSlot={
@@ -1161,8 +1185,11 @@ function StudioWorkspace({
 
             {/* 右栏：生成结果 */}
             <WorkbenchResultStage
+              panelVisible={!tabbed || mobileTab === "result"}
               className={cn(mobileTab === "result" ? "flex" : "hidden lg:flex")}
               record={selectedRecord}
+              retrying={selectedRecord !== null && submission?.retryId === selectedRecord.id}
+              submissionPending={isPending}
               cancelling={selectedRecord !== null && cancellingIds.has(selectedRecord.id)}
               cancelError={selectedRecord?.status === "pending" ? cancelErrors.get(selectedRecord.id) : null}
               onZoom={handleZoomImage}

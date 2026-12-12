@@ -14,19 +14,22 @@ type ResultTransition = {
   remaining: GenerationImage[];
 };
 
+export type ResultImageIdentity = Pick<GenerationImage, "id" | "url">;
+
 type UseWorkbenchResultMotionResult = {
   ref: RefObject<HTMLElement | null>;
   active: boolean;
   reducedMotion: boolean;
   revealing: GenerationImage[];
-  finish: (image: GenerationImage) => void;
+  finish: (image: ResultImageIdentity) => void;
 };
 
-export function useWorkbenchResultMotion(record: GenerationItem | null): UseWorkbenchResultMotionResult {
+export function useWorkbenchResultMotion(record: GenerationItem | null, panelVisible = true): UseWorkbenchResultMotionResult {
   const ref = useRef<HTMLElement>(null);
   const recordId = record?.id;
   const pending = record?.status === "pending";
-  const [active, setActive] = useState(false);
+  const [inViewport, setInViewport] = useState(false);
+  const active = inViewport && panelVisible;
   const [reducedMotion, setReducedMotion] = useState(true);
   const [transition, setTransition] = useState<ResultTransition>({ recordId, pending, remaining: [] });
   const { remaining } = transition;
@@ -37,7 +40,7 @@ export function useWorkbenchResultMotion(record: GenerationItem | null): UseWork
     setTransition({
       recordId,
       pending,
-      remaining: justCompleted && active && !reducedMotion
+      remaining: justCompleted && active && !reducedMotion && !document.hidden
         ? record.images.filter((image) => isImageAvailable(image.availability))
         : [],
     });
@@ -49,7 +52,7 @@ export function useWorkbenchResultMotion(record: GenerationItem | null): UseWork
     if (current.length !== remaining.length) setTransition({ recordId, pending, remaining: current });
   }
 
-  const finish = useCallback((image: GenerationImage) => {
+  const finish = useCallback((image: ResultImageIdentity) => {
     setTransition((prev) => {
       if (prev.recordId !== recordId) return prev;
       const remaining = prev.remaining.filter((item) => item.id !== image.id || item.url !== image.url);
@@ -65,7 +68,8 @@ export function useWorkbenchResultMotion(record: GenerationItem | null): UseWork
     const preference = window.matchMedia?.("(prefers-reduced-motion: reduce)");
     const update = () => {
       if (disposed) return;
-      setActive(!document.hidden && inView && getComputedStyle(element).display !== "none");
+      setInViewport(!document.hidden && inView &&
+        (element.checkVisibility?.({ visibilityProperty: true }) ?? getComputedStyle(element).display !== "none"));
       setReducedMotion(preference?.matches ?? false);
     };
 

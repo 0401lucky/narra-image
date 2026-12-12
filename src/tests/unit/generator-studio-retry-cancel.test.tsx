@@ -41,6 +41,57 @@ afterEach(() => {
 });
 
 describe("生图工作台：失败重新生成与取消生成", () => {
+  it("手机重试时仅原记录显示正在提交，禁用重复请求且失败提示不藏在工作台", async () => {
+    vi.stubGlobal("matchMedia", (query: string) => ({
+      matches: query === "(width < 64rem)", addEventListener: vi.fn(), removeEventListener: vi.fn(),
+    }));
+    const response = Promise.withResolvers<Response>();
+    const send = vi.fn(() => response.promise);
+    vi.stubGlobal("fetch", send);
+    const failed = makeJob({ status: "failed", errorMessage: "渠道无响应" });
+    render(
+      <GeneratorStudio
+        ownerId="owner_test"
+        checkInSummary={baseCheckIn}
+        currentUser={baseUser}
+        initialPrompt="未发送的新草稿"
+        initialGenerations={[failed, { ...failed, id: "job_second", prompt: "另一张画" }]}
+      />,
+    );
+    const resultTab = screen.getByRole("tab", { name: "结果" });
+    fireEvent.click(resultTab);
+    const stage = within(screen.getByRole("region", { name: "生成结果" }));
+    const [first, second] = stage.getAllByRole("button", { name: "重新生成" });
+    fireEvent.click(first);
+    expect(first).toBeDisabled();
+    expect(second).toBeDisabled();
+    expect(first).toHaveAttribute("aria-busy", "true");
+    fireEvent.click(second);
+    expect(send).toHaveBeenCalledTimes(1);
+    const history = screen.getByRole("complementary", { name: "生成记录" });
+    expect(history).toHaveAttribute("inert");
+    fireEvent.click(screen.getByRole("button", { name: "打开生成记录" }));
+    expect(history).not.toHaveAttribute("inert");
+    fireEvent.click(within(history).getByText("另一张画"));
+    const otherRetry = stage.getAllByRole("button", { name: "重新生成" })[0];
+    expect(otherRetry).toBeDisabled();
+    expect(otherRetry).not.toHaveAttribute("aria-busy", "true");
+    fireEvent.click(screen.getByRole("button", { name: "打开生成记录" }));
+    fireEvent.click(within(history).getByText(failed.prompt));
+    await act(async () => {
+      response.resolve(Response.json({ error: "余额不足" }, { status: 400 }));
+    });
+    const composer = screen.getByRole("region", { name: "生图工作台" });
+    expect(within(composer).queryByRole("alert")).not.toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent("余额不足");
+    expect(resultTab).toHaveAttribute("aria-selected", "true");
+    expect(stage.getAllByRole("button", { name: "重新生成" })[0]).toBeEnabled();
+    fireEvent.click(screen.getByRole("tab", { name: "工作台" }));
+    expect(within(composer).getByRole("alert")).toHaveTextContent("余额不足");
+    expect(screen.getByLabelText("提示词")).toHaveValue("未发送的新草稿");
+    expect(screen.getAllByRole("listitem")).toHaveLength(2);
+  });
+
   it("失败记录显示重新生成按钮，点击后发起新独立任务并置顶选中", async () => {
     const user = userEvent.setup();
     const retryCreated = makeJob({
@@ -190,5 +241,41 @@ describe("生图工作台：失败重新生成与取消生成", () => {
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.getByAltText("生成结果 1")).toBeInTheDocument();
     expect(screen.queryByText("正在取消")).not.toBeInTheDocument();
+  });
+
+  it("不接受其他任务的取消响应；换账户后同 ID 的新任务不受旧请求影响", async () => {
+    vi.useFakeTimers();
+    const first = makeJob({ id: "first", prompt: "星鲸" });
+    const second = makeJob({ id: "second", prompt: "纸鹤" });
+    const delayed = Promise.withResolvers<Response>();
+    const cancel = vi.fn<typeof fetch>()
+      .mockResolvedValueOnce(Response.json({
+        data: { generation: { ...second, status: "failed", errorCode: "GENERATION_CANCELLED" } },
+      }))
+      .mockReturnValueOnce(delayed.promise);
+    vi.stubGlobal("fetch", cancel);
+    const props = { checkInSummary: baseCheckIn, currentUser: baseUser, initialGenerations: [first, second] };
+    const { rerender } = render(<GeneratorStudio ownerId="owner_a" {...props} />);
+    const stage = within(screen.getByRole("region", { name: "生成结果" }));
+    const button = stage.getByRole("button", { name: "取消生成" });
+    await act(async () => { fireEvent.click(button); });
+    expect(stage.getByRole("alert")).toHaveTextContent("服务端返回的任务状态不正确");
+    expect(button).toBeEnabled();
+    const rail = within(screen.getByRole("complementary", { name: "生成记录" }));
+    expect(rail.getAllByText("生成中")).toHaveLength(2);
+    fireEvent.click(button);
+    expect(stage.queryByRole("alert")).not.toBeInTheDocument();
+    expect(button).toBeDisabled();
+    rerender(<GeneratorStudio ownerId="owner_b" {...props} />);
+    expect(cancel.mock.calls[1][1]?.signal?.aborted).toBe(true);
+    await act(async () => {
+      delayed.resolve(Response.json({
+        data: { generation: { ...first, status: "failed", errorCode: "GENERATION_CANCELLED" } },
+      }));
+    });
+    expect(screen.getByRole("button", { name: "取消生成" })).toBeEnabled();
+    expect(screen.getByRole("status", { name: "图片生成中" })).toBeInTheDocument();
+    expect(screen.queryByText("已取消")).not.toBeInTheDocument();
+    expect(router.refresh).not.toHaveBeenCalled();
   });
 });
