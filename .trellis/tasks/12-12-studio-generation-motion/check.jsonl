@@ -1,0 +1,6 @@
+{"file":".trellis/spec/frontend/quality-guidelines.md","reason":"检查定向回归、动效时间线、减少动效和实际交互"}
+{"file":".trellis/spec/frontend/component-guidelines.md","reason":"复查中文标签、状态播报和装饰层命中"}
+{"file":".trellis/spec/frontend/hook-guidelines.md","reason":"验证可见性、卸载与定时器清理"}
+{"file":".trellis/spec/frontend/state-management.md","reason":"回归历史、媒体可用性、草稿隔离和任务合并"}
+{"file":".trellis/spec/frontend/type-safety.md","reason":"验证可选取消字段不会破坏历史记录"}
+{"file":".trellis/spec/frontend/generation-worker-contracts.md","reason":"核对取消反馈与终态语义，避免改变服务端契约"}

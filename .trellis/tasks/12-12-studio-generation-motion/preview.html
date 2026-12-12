@@ -1,0 +1,902 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Narra Image · 生图动效预览</title>
+  <style>
+    :root {
+      --ink: #281b14;
+      --muted: #746054;
+      --line: #48271620;
+      --accent: #d9643a;
+      --out: cubic-bezier(.22, 1, .36, 1);
+      --in-out: cubic-bezier(.65, 0, .35, 1);
+      font: 14px "Avenir Next", "Segoe UI", "PingFang SC", "Microsoft YaHei", sans-serif;
+      color: var(--ink);
+    }
+    * { box-sizing: border-box }
+    body {
+      margin: 0;
+      min-height: 100svh;
+      background: radial-gradient(ellipse at top left, #fae4d3, transparent 54%),
+                  radial-gradient(ellipse at bottom right, #ece5f1, transparent 55%), #f7f3eb;
+    }
+    main { width: min(700px, 100% - 32px, max(490px, 124svh - 398px)); margin: auto; padding: clamp(12px, 3vh, 42px) 0 }
+    header, .row, .tools, .meta, .options, label, .actions, button {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    header, .row, .tools { justify-content: space-between }
+    header { margin: 0 2px 16px }
+    header .row { min-height: 0; padding: 0 }
+    .brand { font: 600 23px Georgia, serif; letter-spacing: -.045em }
+    .brand i { font-weight: 400; color: #ac4926 }
+    .caption, label, .note { color: var(--muted); font-size: 12px }
+    .caption { border-left: 1px solid #bba79b; padding-left: 12px }
+    button, label { cursor: pointer; -webkit-tap-highlight-color: transparent }
+    button {
+      position: relative;
+      overflow: hidden;
+      justify-content: center;
+      gap: 6px;
+      min-height: 36px;
+      padding: 0 14px;
+      background: #fffcf8;
+      color: #5d4639;
+      font-weight: 500;
+      font-size: 13px;
+      font-family: inherit;
+      border-radius: 12px;
+      border: 1px solid var(--line);
+      transition: transform .16s var(--out);
+    }
+    button:hover:enabled { transform: translateY(-1px); color: #a53c18 }
+    button:active:enabled { transform: scale(.98) }
+    button:disabled { cursor: default; opacity: .65 }
+    :focus-visible { outline: 2px solid #b4471f; outline-offset: 3px }
+    .options { gap: 2px; background: #60452c0a; border: 1px solid var(--line); border-radius: 12px; padding: 3px }
+    .options button { background: transparent; border: none; border-radius: 9px; min-height: 30px; padding: 0 12px }
+    .options button[aria-pressed=true] { background: #fffdf9; color: var(--ink); box-shadow: 0 1px 4px #4931211c }
+    .primary, .primary:hover:enabled { border: none; color: #fff; background: var(--ink); min-height: 42px; padding: 0 20px }
+    .primary::after {
+      content: ""; position: absolute; inset: 0; pointer-events: none;
+      background: linear-gradient(105deg, transparent 28%, #ffcba654 52%, transparent 73%);
+      transform: translateX(-110%);
+    }
+    .primary:hover:enabled::after { transform: translateX(110%); transition: transform .75s var(--out) }
+    .panel { background: #fffcf7; border: 1px solid var(--line); padding: 0 18px 18px; border-radius: 24px; box-shadow: 0 22px 70px #5e3a2114 }
+    .row { min-height: 67px; padding: 10px 2px }
+    .meta { flex-wrap: wrap; gap: 8px }
+    h1 { font-size: 16px; margin: 0 4px 0 0 }
+    .status { display: flex; align-items: center; gap: 6px; background: #f9e9d9; color: #914021; padding: 4px 9px; border-radius: 99px; font-size: 12px }
+    .status::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: currentColor }
+    [data-phase=success] .status { color: #30604b; background: #e5f1e4 }
+    [data-phase=cancelled] .status, [data-phase=cancelling] .status { color: #645952; background: #eee9e3 }
+    [data-phase=failed] .status { color: #9b352b; background: #fbe6e2 }
+    #clock { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums }
+    #cancel { white-space: nowrap; font-size: 12px; min-height: 32px; padding: 0 11px; border-radius: 10px }
+    #gallery {
+      display: grid; gap: 12px; aspect-ratio: 4/3;
+      grid-template-columns: repeat(var(--columns, 1), minmax(0, 1fr));
+      grid-template-rows: repeat(var(--columns, 1), minmax(0, 1fr));
+    }
+    #gallery.multi { --columns: 2 }
+    .sheet {
+      position: relative; isolation: isolate; overflow: hidden; container-type: size;
+      border-radius: 15px; background: #f9f2e6; box-shadow: 0 0 0 1px #6737081a;
+    }
+    .paper, .atmosphere, .sky, .print { position: absolute; inset: 0; height: 100%; width: 100%; pointer-events: none }
+    .paper { overflow: hidden; background: radial-gradient(ellipse at 48% 45%, #fffffb 10%, #ffefdc 88%) }
+    .atmosphere {
+      background: radial-gradient(ellipse at 16% 48%, #ffae7b73 0, transparent 55%),
+                  radial-gradient(ellipse at 85% 55%, #b59ad59c 0, transparent 56%),
+                  radial-gradient(ellipse at 51% 110%, #ff94a561 0, transparent 65%);
+      animation: drift 10s ease-in-out var(--phase) infinite alternate;
+    }
+    .themes { gap: 4px; display: flex; margin: 0 2px 14px; align-items: center }
+    .themes button { gap: 8px; padding: 0 14px; border: 1px solid transparent; border-radius: 100px; background: transparent }
+    .themes button::before { content: ""; width: 8px; height: 8px; background: var(--swatch); border-radius: 50% }
+    .themes button[aria-pressed=true] { color: var(--ink); background: #fffaf3; border-color: var(--line); box-shadow: 0 2px 6px #4929120d }
+    .themes button[data-art=whale] { --swatch: #6868a0 }
+    .themes button[data-art=crane] { --swatch: #cd5528 }
+    .themes button[data-art=book] { --swatch: #dd9b33 }
+    .themes span { color: var(--muted); font-size: 12px; margin-left: auto }
+    .sky { color: #fff9f3 }
+    .hills { animation: tide 12s ease-in-out var(--phase) infinite alternate }
+    .sun { display: none; position: absolute; width: 68cqh; height: 68cqh; top: 50%; left: 50%; translate: -50% -50% }
+    .multi .label { display: none }
+    .multi .atmosphere { animation: none }
+    .multi .sheet:nth-child(n+2) .hills { animation: none }
+    .sheet:nth-child(n+2) .sun { display: block; color: #c5634b }
+    .sheet:nth-child(2) .sun { left: 58%; top: 49%; color: #ae7896 }
+    .sheet:nth-child(2) .sky { scale: -1 1 }
+    .sheet:nth-child(2) .atmosphere { rotate: 180deg }
+    .sheet:nth-child(3) .sun { left: 44%; top: 58%; color: #d47532 }
+    .sheet:nth-child(3) .atmosphere { background: radial-gradient(ellipse at 50% 84%, #ff955c94, transparent 68%) }
+    .sheet:nth-child(4) .sun { left: 56%; top: 43%; color: #9471af }
+    .sheet:nth-child(4) .atmosphere { background: radial-gradient(ellipse at 75% 35%, #c19cd8a8, transparent 70%), #f7e8ec }
+    .sheet:nth-child(n+2) .sky { z-index: 1; translate: 0 -12%; height: 120%; width: 120%; left: -10% }
+    .sun .light { transform-origin: center; animation: breathe 4.5s ease-in-out var(--phase) infinite alternate }
+    .scene { position: absolute; inset: 0; width: 100%; height: 100% }
+    .scene svg { display: block; width: 100%; height: 100%; overflow: visible }
+    .multi .scene { transform: translateY(7%) scale(1.09) }
+    .scene .float { transform-origin: 320px 199px }
+    .scene .storybook { transform-origin: 320px 270px }
+    .scene .peduncle { transform-origin: 174px 399px }
+    .scene .tail { transform-origin: 94px 310px }
+    .scene .flipper { transform-origin: 459px 417px }
+    .scene .far-fin { transform-origin: 540px 470px }
+    .scene .near-wing { transform-origin: 262px 430px }
+    .scene .far-wing { transform-origin: 400px 341px }
+    .scene .spark { transform-box: fill-box; transform-origin: center; opacity: .55 }
+    .scene .trail { opacity: 0 }
+    .scene .landscape { transform-origin: 320px 252px }
+    .scene .page-sun { transform-origin: 327px 158px }
+    .scene .book-stars { transform-origin: 320px 245px }
+    .scene .leaf { opacity: 0 }
+    .scene .distant-birds { transform-origin: 305px 152px }
+    .scene .wake { opacity: .75 }
+    .constellation { stroke: #fff5d8; stroke-width: 1.1; stroke-linecap: round; stroke-dasharray: 1 6; fill: none }
+    .touch {
+      z-index: 2; position: absolute; inset: 9% 19% 31%; border: none; border-radius: 50%;
+      background: transparent; cursor: pointer; padding: 0; min-height: 0; touch-action: manipulation;
+    }
+    .touch:is(:hover,:active):enabled { transform: none }
+    .multi .touch { inset: 12% }
+    .scene .response { height: 100%; transform-origin: 50% 42% }
+    .scene::before {
+      content: ""; position: absolute; inset: 0; opacity: .65; background: radial-gradient(ellipse at 50% 42%, #fff8da 8%, #ffefd740 43%, transparent 67%);
+    }
+    .scene.pulse::before { animation: flare .9s var(--out) }
+    .scene .departure { height: 100%; transform-origin: 50% 42% }
+    .shown .departure { animation: depart .62s var(--out) var(--delay) both }
+    .shown .scene::after {
+      content: ""; position: absolute; inset: -15%; background: radial-gradient(circle at 50% 45%, #fffefa, #fff5d8ab 31%, transparent 59%);
+      animation: flash .63s ease-out var(--delay) both; transform-origin: 50% 45%; opacity: 0;
+    }
+    .scene .response, .scene .departure { position: relative }
+    .scene .art-enter { animation: arrive .42s var(--out) }
+    @keyframes arrive { from { opacity: 0; transform: translateY(6px) } to { opacity: 1; transform: none } }
+    .touch:focus-visible { outline-style: dashed; outline-offset: -5px }
+    .still .touch, main:not([data-phase=waiting]) .touch, .shown .touch { display: none }
+    @media (prefers-reduced-motion: reduce) { .touch { display: none } }
+    [data-theme=whale] .sheet:first-child .atmosphere {
+      background: radial-gradient(ellipse at 3% 28%, #ffbf8478, transparent 55%), radial-gradient(ellipse at 91% 23%, #8a88c58c, transparent 61%), radial-gradient(ellipse at 54% 104%, #ffc0b9c4, transparent 65%);
+    }
+    [data-theme=book] .sheet:first-child .atmosphere {
+      background: radial-gradient(ellipse at 50% 50%, #ffe9ad 7%, transparent 53%), radial-gradient(ellipse at 10% 18%, #edb29d9c, transparent 48%), radial-gradient(ellipse at 94% 30%, #af9bcb75, transparent 56%);
+    }
+    .label { position: absolute; top: 73%; left: 0; right: 0; text-align: center; color: #533125; letter-spacing: .16em; font-size: clamp(14px, 3.8cqh, 17px); font-weight: 550 }
+    .label small { display: block; margin-top: 7px; letter-spacing: .06em; color: #735144; font-weight: normal; font-size: 12px }
+    .serial { position: absolute; top: 12px; left: 14px; color: #714930; font: 11px Consolas, monospace; letter-spacing: .09em; z-index: 2 }
+    #gallery:not(.multi) .serial { display: none }
+    .print { display: block; object-fit: cover; opacity: 0; background: #f9f2e6 }
+    .shown .print { opacity: 1; animation: develop .75s var(--out) calc(.14s + var(--delay)) backwards }
+    .shown .paper { opacity: 0; animation: close .46s var(--out) calc(.14s + var(--delay)) backwards }
+    [data-phase=cancelling] .paper *, .sleeping .paper * { animation-play-state: paused }
+    [data-phase=cancelling] .scene { opacity: .65; transition: opacity .3s }
+    .message {
+      height: 100%; display: grid; align-content: center; justify-items: center; gap: 14px; padding: 16px;
+      text-align: center; background: linear-gradient(145deg, #f9ecdf, #faf6f0 50%, #ece5ec); border-radius: 15px;
+    }
+    .message strong { font-size: 18px; font-weight: 600 }
+    .message p { color: var(--muted); margin: 0; line-height: 1.7; font-size: 13px }
+    .tools { margin: 20px 2px 0; flex-wrap: wrap }
+    .tools button { min-height: 42px }
+    input { appearance: none; background: #d6c9bd; border-radius: 20px; width: 32px; padding: 3px; margin: 0; cursor: pointer }
+    input::before { content: ""; display: block; width: 13px; height: 13px; background: white; border-radius: 50%; transition: transform .16s var(--out) }
+    input:checked { background: #ae4b29 }
+    input:checked::before { transform: translateX(13px) }
+    .note { text-align: center; line-height: 1.7; margin: 18px 0 0 }
+    [hidden] { display: none !important }
+    @keyframes drift { from { transform: scale(1.25) translate(-7%, -4%) } to { transform: scale(1.3) translate(8%, 6%) } }
+    @keyframes tide { from { transform: translateX(-28px) } to { transform: translateX(22px) } }
+    @keyframes breathe { from { transform: scale(.92); opacity: .5 } to { transform: scale(1.08); opacity: 1 } }
+    @keyframes flare { 0%,100% { opacity: .65 } 44% { opacity: 1; transform: scale(1.5) } }
+    @keyframes flash { from { opacity: 0; transform: scale(.55) } 43% { opacity: .58 } to { transform: scale(1.36); opacity: 0 } }
+    @keyframes depart { from { transform: none; opacity: 1 } to { transform: translateY(-3%) scale(1.04); opacity: 0 } }
+    @keyframes close { from { opacity: 1; transform: scale(1) } to { opacity: 0; transform: scale(.97) } }
+    @keyframes develop { from { opacity: 0; transform: scale(1.024) } to { opacity: 1; transform: none } }
+    @container (height < 240px) { .label small { display: none } }
+    @container (height < 165px) { .label { display: none } .serial { top: 8px; left: 9px; font-size: 10px } }
+    @media (max-width: 540px) {
+      main { width: calc(100% - 24px); padding-top: clamp(20px, 50svh - 315px, 104px) }
+      .brand { font-size: 19px }
+      .caption { padding-left: 8px }
+      .panel { padding: 0 10px 10px; border-radius: 18px }
+      .meta { gap: 5px }
+      h1 { font-size: 14px; margin: 0 }
+      .row { gap: 4px; min-height: 58px }
+      .status { padding: 4px 6px; font-size: 11px }
+      #clock { font-size: 11px }
+      #cancel { padding: 0 7px }
+      #gallery { gap: 8px }
+      .sheet { border-radius: 11px }
+      .actions { gap: 6px }
+      .actions button { padding: 0 11px }
+      .tools { gap: 8px; margin-top: 16px }
+      .options button { padding: 0 9px }
+      .themes { justify-content: space-evenly; gap: 0; margin-bottom: 12px; position: relative }
+      .themes button { padding: 0 8px; gap: 5px; font-size: 12px }
+      .themes span { display: none }
+      .note #mobile-hint { display: block; margin-bottom: 6px }
+    }
+    @media (max-width: 380px) { .caption { display: none } .tools { justify-content: center } }
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after { animation: none !important; transition: none !important }
+      button:hover:enabled, button:active:enabled { transform: none }
+      .primary::after { display: none }
+    }
+    .still *, .still *::before, .still *::after { animation: none !important; transition: none !important }
+    .still button:hover:enabled, .still button:active:enabled { transform: none }
+    .still .primary::after { display: none }
+    #mobile-hint, .still .note #mobile-hint, main:not([data-phase=waiting]) .note #mobile-hint { display: none }
+  </style>
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <defs>
+      <radialGradient id="halo">
+        <stop stop-color="#fff"/><stop offset=".2" stop-color="#ffedaf" stop-opacity=".97"/>
+        <stop offset=".54" stop-color="#ffd180" stop-opacity=".55"/><stop offset="1" stop-color="#fff1cf" stop-opacity="0"/>
+      </radialGradient>
+      <linearGradient id="silk" x1="0" x2="1" y1="0" y2="0">
+        <stop stop-color="#ffcf96" stop-opacity="0"/><stop offset=".22" stop-color="#fffcde"/>
+        <stop offset=".67" stop-color="#fff"/><stop offset="1" stop-color="#ffcf96" stop-opacity="0"/>
+      </linearGradient>
+      <linearGradient id="dawn" x1="0" x2="0" y1="0" y2="1">
+        <stop stop-color="#fff5c1"/><stop offset="1" stop-color="#ffa068"/>
+      </linearGradient>
+      <linearGradient id="underbelly" x1=".3" x2=".65" y1="0" y2="1">
+        <stop stop-color="#9488aa"/><stop offset=".55" stop-color="#e5bdac"/><stop offset="1" stop-color="#f6ba83"/>
+      </linearGradient>
+      <linearGradient id="fold" x1=".25" x2=".7" y1="0" y2="1">
+        <stop stop-color="#c94c1d"/><stop offset=".64" stop-color="#f0944d"/><stop offset="1" stop-color="#812e31"/>
+      </linearGradient>
+      <linearGradient id="page" x1="0" x2="1" y1=".2" y2=".5">
+        <stop stop-color="#cb875e"/><stop offset=".16" stop-color="#f7d9a8"/><stop offset=".63" stop-color="#fff6db"/><stop offset="1" stop-color="#ffe1ac"/>
+      </linearGradient>
+      <clipPath id="whale-trunk"><path d="M148 307Q198 428 128 506V523H282L381 499L418 523L465 519L507 497L566 467L633 444H768V0H251V317Z"/></clipPath>
+      <clipPath id="whale-stock"><path d="M0 294H164V329L172 330Q231 425 155 504H0Z"/></clipPath>
+      <clipPath id="whale-tail"><path d="M0 0H262V313L112 319Q94 310 66 323H0Z"/></clipPath>
+      <clipPath id="whale-fin"><path d="M196 648V583L257 536L275 517Q310 461 334 453L407 419Q466 370 488 398Q506 434 460 459Q445 478 429 481L414 518 380 588 280 650Z"/></clipPath>
+      <clipPath id="whale-rear"><path d="M432 595L486 512Q537 488 572 459L603 515 515 590Z"/></clipPath>
+      <clipPath id="crane-far"><path d="M290 428L264 0H700L562 379L537 424L400 344Z"/></clipPath>
+      <clipPath id="crane-core"><path d="M0 266H192L299 429L400 341L528 415L560 378L593 380L617 197H768V734H466L429 627L310 587L285 585L162 494L84 467L0 418Z"/></clipPath>
+      <clipPath id="crane-near"><path d="M198 437Q241 415 299 437L517 496Q467 510 384 551L249 619L53 754H0V572L165 481Z"/></clipPath>
+      <g id="starlight">
+        <circle r="23" fill="url(#halo)"/>
+        <path d="M0-17Q1-1 13 0 1 1 0 17-1 1-13 0-1-1 0-17" fill="white"/>
+      </g>
+      <g id="little-crane">
+        <path fill="#cf5432" d="M-20-5L-4-1 7-16 6-1 11-7 19-5 13-5 6 6-2 4Z"/>
+        <path fill="#ffbd57" d="M-16 13L-4-1 6 3Z"/>
+        <path fill="#fff2c2" d="M-4-1L7-16 2-1 6 3Z"/>
+      </g>
+      <g id="gold-leaf">
+        <path d="M-10-14Q0-19 10-13L11 13Q0 10-10 15Z" stroke="#dc9044" stroke-width="1" fill="#fff2be"/>
+        <path d="M0-10Q1-1 8 0 1 1 0 9-1 1-8 0-1-1 0-10" fill="#e89230"/>
+      </g>
+    </defs>
+  </svg>
+  <main data-phase="waiting" data-theme="whale">
+    <header>
+      <div class="row"><span class="brand">NARRA <i>Image</i></span><span class="caption">生图动效预览</span></div>
+      <div class="options" role="group" aria-label="演示张数">
+        <button type="button" data-count="1" aria-pressed="true">单张</button>
+        <button type="button" data-count="4" aria-pressed="false">四张</button>
+      </div>
+    </header>
+    <div class="themes" role="group" aria-label="选择等待动画">
+      <button type="button" data-art="whale" aria-pressed="true">星鲸巡游</button>
+      <button type="button" data-art="crane" aria-pressed="false">纸鹤追光</button>
+      <button type="button" data-art="book" aria-pressed="false">书中日出</button>
+      <span id="hint">轻点星鲸，喷出星光</span>
+    </div>
+    <section class="panel" aria-label="生成结果">
+      <div class="row">
+        <div class="meta">
+          <h1>生成结果</h1>
+          <span id="status" class="status" role="status"></span>
+          <span id="clock" role="timer"></span>
+        </div>
+        <button type="button" id="cancel">取消生成</button>
+      </div>
+      <div id="gallery"></div>
+    </section>
+    <div class="tools">
+      <label><input type="checkbox" id="reduce">减少动效</label>
+      <div class="actions">
+        <button type="button" id="fail">模拟失败</button>
+        <button type="button" class="primary" id="play">预览出图</button>
+      </div>
+    </div>
+    <p class="note"><span id="mobile-hint">轻点星鲸，喷出星光</span>本地演示 · 使用项目样图，不会提交任务或消耗积分。</p>
+  </main>
+  <template id="whale">
+    <svg viewBox="0 0 640 480" fill="none" aria-hidden="true">
+      <g class="wake">
+        <path stroke="url(#silk)" stroke-width="1.3" d="M3 237Q142 53 335 185T635 209"/>
+        <path stroke="url(#silk)" stroke-width="1.3" d="M0 260Q110 106 284 196T630 234"/>
+        <path stroke="url(#silk)" d="M12 192Q146 380 426 204T634 169"/>
+        <g fill="#fffefa">
+          <circle cx="98" cy="151" r="2.8"/><circle cx="168" cy="276" r="2"/>
+          <circle cx="475" cy="266" r="3"/><circle cx="529" cy="153" r="2.5"/>
+        </g>
+      </g>
+      <g class="float">
+        <path d="M35 154C130 116 169 209 232 198C247 196 258 195 270 192C303 186 325 184 356 168S535 76 610 124" class="constellation"/>
+        <g transform="translate(149 28) scale(.4296875)">
+          <defs><image id="whale-body" href="artwork/whale.webp" width="768" height="768"/></defs>
+          <g class="far-fin"><use href="#whale-body" clip-path="url(#whale-rear)"/></g>
+          <g class="peduncle">
+            <g class="tail"><use href="#whale-body" clip-path="url(#whale-tail)"/></g>
+            <use href="#whale-body" clip-path="url(#whale-stock)"/>
+          </g>
+          <use href="#whale-body" clip-path="url(#whale-trunk)"/>
+          <path fill="url(#underbelly)" d="M272 508Q322 442 413 435L411 523Q366 537 272 508"/>
+          <g class="flipper"><use href="#whale-body" clip-path="url(#whale-fin)"/></g>
+        </g>
+        <g class="spark"><use href="#starlight" x="232" y="198"/></g>
+        <g class="spark"><use href="#starlight" x="270" y="192"/></g>
+        <g class="spark"><use href="#starlight" x="356" y="168"/></g>
+        <g class="trail"><use href="#starlight" transform="scale(.68)"/></g>
+      </g>
+    </svg>
+  </template>
+  <template id="crane">
+    <svg viewBox="0 0 640 480" fill="none" aria-hidden="true">
+      <g class="wake">
+        <path stroke="url(#silk)" stroke-width="1.7" d="M5 248Q74 217 186 261T374 158T648 114"/>
+        <path stroke="url(#silk)" stroke-width="1" d="M2 225Q85 209 176 245T355 164T642 100"/>
+        <path stroke="url(#silk)" stroke-width="1.3" d="M0 258Q155 350 386 217Q501 150 640 210"/>
+        <path fill="#fffdf5" opacity=".74" d="M87 215l27 7-21 1zM479 146l33-11-24 14zM139 286l23 5-18 1z"/>
+      </g>
+      <g class="float paper-bird">
+        <path class="constellation" d="M48 235Q170 323 264 257C321 217 342 137 395 118Q466 69 543 90"/>
+        <g transform="translate(192 65) scale(.338542)">
+          <defs><image id="crane-body" href="artwork/crane.webp" width="768" height="768"/></defs>
+          <g class="far-wing">
+            <use href="#crane-body" clip-path="url(#crane-far)"/>
+            <g class="spark"><use href="#starlight" transform="translate(460 269) scale(2.6)"/></g>
+            <g class="spark"><use href="#starlight" transform="translate(574 155) scale(2.6)"/></g>
+          </g>
+          <path fill="url(#fold)" d="M192 456L397 347L561 425 495 570 261 562Z"/>
+          <use href="#crane-body" clip-path="url(#crane-core)"/>
+          <g class="spark"><use href="#starlight" transform="translate(386 384) scale(2.6)"/></g>
+          <g class="near-wing">
+            <use href="#crane-body" clip-path="url(#crane-near)"/>
+            <g class="spark"><use href="#starlight" transform="translate(217 568) scale(2.6)"/></g>
+          </g>
+        </g>
+        <g class="trail"><use href="#starlight" transform="scale(.63)"/></g>
+      </g>
+    </svg>
+  </template>
+  <template id="book">
+    <svg viewBox="0 0 640 480" fill="none" aria-hidden="true">
+      <g class="float storybook">
+        <g class="landscape">
+          <g class="page-sun">
+            <circle cx="327" cy="157" r="106" fill="url(#halo)"/>
+            <circle cx="327" cy="157" r="48" fill="url(#dawn)" stroke="#fff9df" stroke-width="2"/>
+            <circle cx="327" cy="157" r="57" stroke="#fff9e8" stroke-dasharray="1 5" stroke-width="3"/>
+          </g>
+          <path fill="#9186b1" d="M191 233L233 207 255 210 286 168 299 183 316 167 327 155 344 175 368 192 387 160 411 200 455 232 361 259 296 256Z"/>
+          <path fill="#fff2d6" d="M270 190L286 168 299 183 285 177 279 186 280 180ZM301 181L327 155 344 175 332 170 328 180 324 168 314 178 315 171ZM366 195L387 160 403 187 387 174 384 181 382 176Z"/>
+          <path fill="#676594" d="M177 232L225 183 244 199 256 187 292 220 345 198 377 212 399 201 455 233 358 257 296 259Z"/>
+          <path fill="#ffc089" d="M186 231Q231 206 277 217T376 218T449 230L350 260 248 249Z"/>
+          <path fill="#ad6570" d="M188 226Q216 193 273 224L334 248 281 252ZM284 252Q380 200 442 225L362 256Z"/>
+          <path class="distant-birds" d="M235 165q10-2 15 5 5-9 12-11M262 138q8 0 13 6 3-6 10-8M365 118q9 0 13 5 4-7 11-8" stroke="#695071" stroke-width="2" stroke-linecap="round"/>
+        </g>
+        <image class="art" href="artwork/book.webp" x="157" y="204" width="326" height="116"/>
+        <defs>
+          <g id="turning-page">
+            <path d="M0 247C26 213 75 220 122 224L144 268C102 267 47 247 0 287Z" fill="url(#page)" stroke="#f6c679"/>
+            <path d="M9 247Q37 219 113 232M11 269Q45 246 131 259" fill="none" stroke="#dfa652" stroke-width=".8"/>
+            <path d="M69 231Q70 242 81 243 70 244 69 255 68 244 57 243 68 242 69 231Z" fill="#d4903e"/>
+          </g>
+        </defs>
+        <g class="leaf" transform="translate(320 0)"></g>
+        <g class="book-stars">
+          <use href="#starlight" x="231" y="138"/><use href="#starlight" x="443" y="166"/>
+          <use href="#starlight" x="315" y="70"/>
+          <path stroke="#fff" stroke-width="1.4" d="M307 235Q225 203 231 138M335 235Q430 227 443 166" stroke-dasharray="1 6" stroke-linecap="round"/>
+        </g>
+        <g class="spark"><use href="#starlight" x="255" y="262"/></g>
+        <g class="spark"><use href="#starlight" x="381" y="262"/></g>
+      </g>
+    </svg>
+  </template>
+  <template id="sheet">
+    <div class="sheet">
+      <div class="paper" aria-hidden="true">
+        <div class="atmosphere"></div>
+        <svg class="sky" viewBox="0 0 640 480" fill="none">
+          <g class="hills">
+            <path fill="#9574be" opacity=".17" d="M-48 436Q80 340 228 425T480 402T680 349V500H-48Z"/>
+            <path fill="#e77949" opacity=".21" d="M-48 357Q75 315 238 411T490 436T680 382V500H-48Z"/>
+            <path fill="#ffad76" opacity=".44" d="M-48 380Q65 354 222 431T490 454T680 418V500H-48Z"/>
+            <path stroke="white" opacity=".84" stroke-width="1.5" d="M-48 370Q65 344 222 421T490 444T680 408"/>
+            <path stroke="white" opacity=".65" d="M-48 431Q80 335 228 420T480 397T680 344"/>
+          </g>
+          <g fill="#fffdf9">
+            <path d="M115 179q0 12 11 12-11 0-11 12 0-12-11-12 11 0 11-12M497 250q0 11 10 11-10 0-10 11 0-11-10-11 10 0 10-11M444 77q0 8 8 8-8 0-8 8 0-8-8-8 8 0 8-8"/>
+            <circle cx="88" cy="279" r="3"/><circle cx="542" cy="159" r="2.8"/><circle cx="212" cy="91" r="3"/>
+          </g>
+        </svg>
+        <svg class="sun" viewBox="0 0 200 200" fill="none">
+          <g class="light">
+            <circle cx="100" cy="100" r="66" stroke="#fff" stroke-width=".85"/>
+            <circle cx="100" cy="100" r="77" stroke="currentColor" stroke-width="2" stroke-opacity=".64" stroke-dasharray="1 5.04"/>
+          </g>
+          <circle cx="100" cy="100" r="46" fill="#fff9ed"/>
+          <circle cx="100" cy="100" r="46" fill="currentColor" opacity=".16"/>
+          <path d="M100 68Q101 99 128 100 101 101 100 132 99 101 72 100 99 99 100 68" fill="currentColor"/>
+          <path d="M160 40Q160 50 169 50 160 50 160 60 160 50 151 50 160 50 160 40" fill="white"/>
+        </svg>
+        <span class="serial"></span>
+        <div class="label">正在生成图片<small>等待时可以继续编辑提示词</small></div>
+      </div>
+      <img class="print" alt="">
+    </div>
+  </template>
+  <script>
+    const select = selector => document.querySelector(selector);
+    const main = select("main");
+    const gallery = select("#gallery");
+    const play = select("#play");
+    const fail = select("#fail");
+    const cancel = select("#cancel");
+    const reduce = select("#reduce");
+    const preference = matchMedia("(prefers-reduced-motion: reduce)");
+    const options = document.querySelectorAll("[data-count]");
+    const root = location.pathname.includes("/tasks/archive/") ? "../../../../../" : "../../../";
+    const samples = [
+      ["public/marketing/home/lantern-fox-v1.png", "小狐狸提灯走过森林"],
+      ["public/marketing/home/jiangnan-rain-v2.png", "江南雨巷"],
+      ["public/marketing/home/bookshop-light-v1.png", "黄昏的书店"],
+      ["narra-image-promo/assets/generated-greenhouse-library.png", "温室图书馆"]
+    ];
+    const themes = document.querySelectorAll("[data-art]");
+    const hint = select("#hint");
+    const effects = {
+      whale: { hint: "轻点星鲸，喷出星光", shape: "starlight", origin: "385 137", count: 11 },
+      crane: { hint: "轻点纸鹤，放飞鹤群", shape: "little-crane", origin: "375 156", count: 6 },
+      book: { hint: "轻点绘本，翻飞书页", shape: "gold-leaf", origin: "320 259", count: 8 }
+    };
+    const fullTurn = Math.PI * 2;
+    const wave = phase => Math.sin(fullTurn * phase);
+    const arch = phase => Math.sin(Math.PI * phase);
+    const pose = (across, down, degrees = 0) => `translate(${across}px, ${down}px) rotate(${degrees}deg)`;
+    function frames(count, sample) {
+      return Array.from({length: count + 1}, (_, index) => sample(index / count));
+    }
+    function loop(element, seconds, sample) {
+      element.animate(frames(48, sample), { duration: seconds * 1000, iterations: Infinity });
+    }
+    function flyAlongPath(scene, seconds, beats) {
+      const path = scene.querySelector(".constellation");
+      const length = path.getTotalLength();
+      loop(scene.querySelector(".trail"), seconds, phase => {
+        const point = path.getPointAtLength(length * phase);
+        const nearest = Math.min(...beats.map(beat => Math.abs(phase - beat)));
+        const shimmer = .12 + .84 * Math.min(1, nearest / .06) ** 2;
+        return { transform: pose(point.x, point.y), opacity: shimmer * arch(phase) ** .65 };
+      });
+      scene.querySelectorAll(".spark").forEach((spark, index) => {
+        loop(spark, seconds, phase => {
+          const glow = (.5 + .5 * Math.cos(fullTurn * (phase - beats[index]))) ** 26;
+          return { transform: `scale(${.22 + .8 * glow})`, opacity: .12 + .84 * glow };
+        });
+      });
+    }
+    function animateWhale(scene) {
+      loop(scene.querySelector(".float"), 10.8, phase => ({
+        transform: pose(17 * wave(phase - .17), -12 * wave(phase) - 3 * wave(2 * phase - .08),
+          -2.9 * wave(phase + .19) - 1.2 * wave(2 * phase + .13))
+      }));
+      loop(scene.querySelector(".peduncle"), 5.4, phase => ({
+        transform: `rotate(${6.5 * wave(phase - .17) - 1.1 * wave(2 * phase + .1)}deg)`
+      }));
+      loop(scene.querySelector(".tail"), 5.4, phase => ({
+        transform: `rotate(${12.5 * wave(phase - .32) + 1.6 * wave(2 * phase + .19)}deg)`
+      }));
+      loop(scene.querySelector(".flipper"), 5.4, phase => ({
+        transform: `rotate(${2.5 + 5.5 * wave(phase + .04)}deg)`
+      }));
+      loop(scene.querySelector(".far-fin"), 5.4, phase => ({
+        transform: `rotate(${7 * wave(phase - .05)}deg)`
+      }));
+      flyAlongPath(scene, 7.9, [.347, .411, .559]);
+    }
+    function animateCrane(scene) {
+      loop(scene.querySelector(".float"), 11.4, phase => ({
+        transform: pose(19 * wave(phase - .12), 10 * wave(phase + .2) + 3.2 * wave(3 * phase - .2),
+          -2.7 * wave(phase) + 1.3 * wave(3 * phase))
+      }));
+      loop(scene.querySelector(".near-wing"), 3.8, phase => {
+        const angle = 20 + 15 * wave(phase) + 3 * wave(2 * phase);
+        return { transform: `rotate(15deg) rotateX(${angle}deg) rotate(-15deg)` };
+      });
+      loop(scene.querySelector(".far-wing"), 3.8, phase => {
+        const angle = 19 + 13 * wave(phase - .07) + 3 * wave(2 * phase - .14);
+        return { transform: `rotate(28deg) rotateX(${angle}deg) rotate(-28deg)` };
+      });
+      flyAlongPath(scene, 6.7, [.623, .7, .548, .403]);
+    }
+    function turnPage(leaf) {
+      // 从书脊到纸边逐段抬起。后一段的起点始终跟着前一段的末端。
+      const count = 7;
+      const width = 144 / count;
+      const strips = Array.from({length: count}, () => []);
+      const opacity = frames(114, phase => {
+        const progress = Math.max(0, Math.min(1, (phase - .23) / .43));
+        const turn = .5 - .5 * Math.cos(Math.PI * progress);
+        let x = 0, y = 0;
+        strips.forEach((strip, index) => {
+          const lag = .34 * ((index + .5) / count - .5) * arch(turn);
+          const angle = Math.PI * (turn - lag);
+          const across = Math.cos(angle);
+          const up = -.79 * Math.sin(angle);
+          strip.push({
+            transform: `translate(${x}px, ${y}px) scaleX(${across}) skewY(${Math.atan(up)}rad) translateX(${-index * width}px)`
+          });
+          x += width * across;
+          y += width * up;
+        });
+        return {opacity: Math.min(1, arch(progress) ** 2 * 5)};
+      });
+      const timing = {duration: 7600, iterations: Infinity};
+      leaf.replaceChildren();
+      strips.forEach((keyframes, index) => {
+        const clip = document.createElementNS(leaf.namespaceURI, "clipPath");
+        clip.id = "page-strip-" + index;
+        const rect = document.createElementNS(leaf.namespaceURI, "rect");
+        rect.setAttribute("x", index * width - 1);
+        rect.setAttribute("width", width + 2);
+        rect.setAttribute("height", 300);
+        clip.append(rect);
+        const strip = document.createElementNS(leaf.namespaceURI, "use");
+        strip.setAttribute("href", "#turning-page");
+        strip.setAttribute("clip-path", `url(#${clip.id})`);
+        leaf.append(clip, strip);
+        strip.animate(keyframes, timing);
+      });
+      leaf.animate(opacity, timing);
+    }
+    function animateBook(scene) {
+      loop(scene.querySelector(".float"), 7.8, phase => ({ transform: pose(0, 4 * wave(phase)) }));
+      loop(scene.querySelector(".landscape"), 12.4, phase => ({
+        transform: `translateY(${3 * wave(phase)}px) scale(${.989 + .021 * wave(phase + .2)})`
+      }));
+      loop(scene.querySelector(".page-sun"), 12.4, phase => ({
+        transform: pose(10 * wave(phase), 9 + 24 * wave(phase + .25))
+      }));
+      loop(scene.querySelector(".distant-birds"), 9.7, phase => ({
+        transform: pose(17 * wave(phase), 4 * wave(2 * phase + .13), 1.8 * wave(phase + .25))
+      }));
+      loop(scene.querySelector(".book-stars"), 8.4, phase => ({
+        transform: `scale(${.65 + .49 * phase})`, opacity: arch(phase) ** 2
+      }));
+      turnPage(scene.querySelector(".leaf"));
+      scene.querySelectorAll(".spark").forEach((spark, index) => {
+        loop(spark, 7.6, phase => {
+          const glint = (.5 + .5 * wave(phase - .3 + .24 * index)) ** 7;
+          return { opacity: .1 + .9 * glint, transform: `scale(${.35 + .53 * glint})` };
+        });
+      });
+    }
+    const choreographies = { whale: animateWhale, crane: animateCrane, book: animateBook };
+    function startMotion(scene) {
+      if (!scene.isConnected || reduce.checked || scene.dataset.playing || main.dataset.phase !== "waiting") return;
+      scene.dataset.playing = "true";
+      const wake = scene.querySelector(".wake");
+      if (wake) loop(wake, 8.8, phase => ({
+        transform: pose(12 * wave(phase), 4 * wave(phase + .25)), opacity: .68 + .24 * wave(phase - .15)
+      }));
+      choreographies[main.dataset.theme](scene);
+    }
+    function stopMotion(scene) {
+      if (!scene) return;
+      for (const animation of scene.getAnimations({subtree:true})) {
+        if (!(animation instanceof CSSAnimation)) animation.cancel();
+      }
+      delete scene.dataset.playing;
+      scene.classList.remove("pulse");
+      scene.querySelector(".burst")?.remove();
+    }
+    function syncMotion() {
+      const scene = gallery.querySelector(".scene");
+      if (!scene) return;
+      if (reduce.checked) {
+        stopMotion(scene);
+        return;
+      }
+      startMotion(scene);
+      for (const animation of scene.getAnimations({subtree:true})) {
+        if (animation instanceof CSSAnimation) continue;
+        if (document.hidden || main.dataset.phase === "cancelling") animation.pause();
+        else if (animation.playState === "paused") animation.play();
+      }
+    }
+    function releaseParticle(particle, theme, fraction, index) {
+      const direction = fraction * 2 - 1;
+      const turn = direction * (theme === "book" ? 102 : 22);
+      const size = theme === "whale" ? [.6, .27, .43, .31, .7][index % 5] : index % 2 ? .53 : .83;
+      const path = frames(24, phase => {
+        const distance = 1 - (1 - phase) ** 1.5;
+        let across, down, spin;
+        if (theme === "whale") {
+          const height = 72 - 25 * direction ** 2 - [0, 21, 9, 32][index % 4];
+          across = (direction * 123 - 32) * distance + 5 * wave(phase);
+          down = -4 * height * phase * (1 - phase) + (14 - 24 * direction) * phase ** 2;
+          spin = 38 * phase;
+        } else if (theme === "crane") {
+          across = (75 + fraction * 134) * distance;
+          down = -(90 - 93 * fraction) * distance - 12 * arch(phase) + 15 * wave(phase * 1.5 + fraction) * arch(phase);
+          spin = -20 + 32 * phase + turn * arch(phase);
+        } else {
+          across = 183 * direction * distance + 17 * wave(phase + fraction) * arch(phase);
+          down = -(198 - 76 * direction ** 2 - 34 * (index % 3)) * distance + 14 * phase ** 2;
+          spin = turn * phase;
+        }
+        return {
+          opacity: Math.min(1, 7 * phase, 3.8 * (1 - phase)),
+          transform: `${pose(across, down, spin)} scale(${.12 + size * arch(phase) ** .56})`
+        };
+      });
+      return particle.animate(path, {duration: 1360 + index % 3 * 115, delay: (index * 73) % 310, fill: "both"});
+    }
+    function illuminate(scene) {
+      const theme = main.dataset.theme;
+      const effect = effects[theme];
+      const namespace = "http://www.w3.org/2000/svg";
+      const burst = document.createElementNS(namespace, "g");
+      burst.setAttribute("class", "burst");
+      burst.setAttribute("transform", `translate(${effect.origin})`);
+      scene.querySelector(".float").append(burst);
+      const animations = [];
+      for (let index = 0; index < effect.count; index++) {
+        const fraction = index / (effect.count - 1);
+        const particle = document.createElementNS(namespace, "g");
+        const shape = document.createElementNS(namespace, "use");
+        shape.setAttribute("href", `#${effect.shape}`);
+        particle.append(shape);
+        burst.append(particle);
+        animations.push(releaseParticle(particle, theme, fraction, index));
+      }
+      scene.classList.add("pulse");
+      if (theme === "whale") {
+        // 只叠加一次发力。基础游动的相位不变，收尾时附加的角度和角速度一起归零。
+        for (const [part, degrees, delay] of [[".flipper", -3.5, 0], [".peduncle", 2, 90], [".tail", 5.5, 200]]) {
+          animations.push(scene.querySelector(part).animate(frames(32, phase => ({
+            transform: `rotate(${degrees * wave(phase) * arch(phase) ** 2}deg)`
+          })), {duration: 1420, delay, composite: "add"}));
+        }
+      }
+      const response = scene.querySelector(".response");
+      const strength = theme === "whale" ? 7 : 11;
+      animations.push(response.animate(frames(42, phase => ({
+        transform: pose(4 * arch(phase) ** 2, strength * wave(phase + .19) * arch(phase) ** 2,
+          (theme === "book" ? .5 : 2.4) * wave(phase + .23) * arch(phase) ** 2)
+      })), {duration: 1620}));
+      Promise.allSettled(animations.map(animation => animation.finished)).then(() => {
+        if (!burst.isConnected) return;
+        animations.forEach(animation => animation.cancel());
+        scene.classList.remove("pulse");
+        burst.remove();
+      });
+    }
+    function showScene(sheet) {
+      const scene = document.createElement("div");
+      scene.className = "scene";
+      const departure = document.createElement("div");
+      departure.className = "departure";
+      const response = document.createElement("div");
+      response.className = "response";
+      const art = select(`#${main.dataset.theme}`).content.firstElementChild.cloneNode(true);
+      art.querySelector("image").addEventListener("error", () => {
+        if (!scene.isConnected) return;
+        stopMotion(scene);
+        scene.remove();
+        sheet.querySelector(".touch")?.remove();
+        hint.hidden = true;
+        select("#mobile-hint").hidden = true;
+      }, {once: true});
+      art.classList.add("art-enter");
+      response.append(art);
+      departure.append(response);
+      scene.append(departure);
+      const oldScene = sheet.querySelector(".scene");
+      stopMotion(oldScene);
+      if (oldScene) oldScene.replaceWith(scene);
+      else sheet.querySelector(".paper").append(scene);
+      startMotion(scene);
+      const invitation = effects[main.dataset.theme].hint;
+      hint.textContent = invitation;
+      updateHint();
+      select("#mobile-hint").hidden = false;
+      select("#mobile-hint").textContent = invitation;
+      const currentTouch = sheet.querySelector(".touch");
+      if (currentTouch) {
+        currentTouch.setAttribute("aria-label", invitation);
+        return;
+      }
+      const touch = document.createElement("button");
+      touch.type = "button";
+      touch.className = "touch";
+      touch.setAttribute("aria-label", invitation);
+      touch.onclick = () => {
+        const current = sheet.querySelector(".scene");
+        if (!current || current.classList.contains("pulse") || reduce.checked || main.dataset.phase !== "waiting") return;
+        illuminate(current);
+      };
+      sheet.append(touch);
+    }
+    function updateHint() {
+      hint.hidden = reduce.checked || main.dataset.phase !== "waiting" || !gallery.querySelector(".scene");
+    }
+    function chooseTheme(theme) {
+      main.dataset.theme = theme;
+      themes.forEach(item => item.setAttribute("aria-pressed", String(item.dataset.art === theme)));
+    }
+    function nextTheme() {
+      const candidates = [...themes].filter(item => item.dataset.art !== main.dataset.theme);
+      return candidates[Math.floor(Math.random() * candidates.length)].dataset.art;
+    }
+    themes.forEach(button => {
+      button.onclick = () => {
+        if (button.dataset.art === main.dataset.theme && main.dataset.phase === "waiting") return;
+        chooseTheme(button.dataset.art);
+        if (main.dataset.phase === "waiting") showScene(gallery.firstElementChild);
+        else begin(false);
+      };
+    });
+    let amount = 1;
+    let startTime = 0;
+    let timer;
+    let transition;
+    function setPhase(phase, title) {
+      main.dataset.phase = phase;
+      updateHint();
+      [...themes, ...options].forEach(button => { button.disabled = phase === "cancelling" || phase === "submitting"; });
+      select("#status").textContent = title;
+      const running = phase === "waiting" || phase === "cancelling";
+      cancel.hidden = !running;
+      cancel.disabled = phase === "cancelling";
+      fail.hidden = !running;
+      fail.disabled = cancel.disabled;
+      play.disabled = cancel.disabled || phase === "submitting";
+      play.textContent = running ? "预览出图" : phase === "failed" ? "重新生成" : phase === "submitting" ? "正在提交…" : "重新演示";
+    }
+    function refreshTime(finished = false) {
+      const seconds = Math.floor((performance.now() - startTime) / 1000);
+      const digits = value => String(value).padStart(2, "0");
+      select("#clock").textContent = `${finished ? "用时" : "已等待"} ${digits(Math.floor(seconds / 60))}:${digits(seconds % 60)}`;
+    }
+    function updateClock() {
+      clearInterval(timer);
+      main.classList.toggle("sleeping", document.hidden);
+      syncMotion();
+      if (document.hidden || !["waiting", "cancelling"].includes(main.dataset.phase)) return;
+      refreshTime();
+      timer = setInterval(refreshTime, 1000);
+    }
+    function showImage(sheet) {
+      if (sheet.classList.contains("shown")) return;
+      sheet.classList.add("shown");
+      sheet.querySelector(".touch")?.remove();
+      const paper = sheet.querySelector(".paper");
+      const print = sheet.querySelector(".print");
+      Promise.allSettled(print.getAnimations().map(animation => animation.finished)).then(() => {
+        stopMotion(paper.querySelector(".scene"));
+        paper.remove();
+      });
+    }
+    document.addEventListener("visibilitychange", updateClock);
+    function begin(submit) {
+      clearInterval(timer);
+      clearTimeout(transition);
+      if (submit) {
+        setPhase("submitting", "提交中");
+        select("#clock").textContent = "";
+        transition = setTimeout(() => {
+          chooseTheme(nextTheme());
+          begin(false);
+        }, 550);
+        return;
+      }
+      startTime = performance.now();
+      setPhase("waiting", "生成中");
+      stopMotion(gallery.querySelector(".scene"));
+      gallery.classList.toggle("multi", amount > 1);
+      gallery.replaceChildren();
+      samples.slice(0, amount).forEach(([file, description], index) => {
+        const sheet = select("#sheet").content.firstElementChild.cloneNode(true);
+        sheet.style.setProperty("--phase", `${-index * 2.8}s`);
+        sheet.style.setProperty("--delay", `${index * 45}ms`);
+        sheet.querySelector(".serial").textContent = `0${index + 1} / 0${amount}`;
+        const image = sheet.querySelector(".print");
+        image.addEventListener("load", () => {
+          if (sheet.dataset.ready === "true") showImage(sheet);
+        });
+        image.addEventListener("error", () => {
+          if (sheet.dataset.ready === "true") message(sheet, "样图不可用", "请在项目目录中打开预览。");
+        });
+        image.dataset.description = description;
+        image.src = root + file;
+        gallery.append(sheet);
+        if (index === 0) showScene(sheet);
+      });
+      updateClock();
+    }
+    function message(container, title, detail) {
+      const block = document.createElement("div");
+      block.className = "message";
+      const heading = document.createElement("strong");
+      heading.textContent = title;
+      const copy = document.createElement("p");
+      copy.textContent = detail;
+      block.append(heading, copy);
+      container.replaceChildren(block);
+    }
+    function finish(phase) {
+      clearInterval(timer);
+      refreshTime(true);
+      if (phase === "success") {
+        setPhase(phase, `已完成 · ${amount} 张`);
+        for (const sheet of gallery.children) {
+          const image = sheet.querySelector(".print");
+          sheet.dataset.ready = "true";
+          image.alt = image.dataset.description;
+          if (!image.complete) {
+            sheet.querySelector(".label").textContent = "正在加载图片";
+            continue;
+          }
+          if (image.naturalWidth) showImage(sheet);
+          else message(sheet, "样图不可用", "请在项目目录中打开预览。");
+        }
+      } else {
+        const cancelled = phase === "cancelled";
+        stopMotion(gallery.querySelector(".scene"));
+        setPhase(phase, cancelled ? "已取消" : "生成失败");
+        gallery.classList.remove("multi");
+        message(gallery, cancelled ? "已取消生成" : "本次生成未能完成", cancelled ? "提示词和参数已保留。" : "示例渠道暂时繁忙，可以用相同参数重试。");
+      }
+    }
+    cancel.onclick = () => {
+      setPhase("cancelling", "正在取消");
+      syncMotion();
+      gallery.querySelectorAll(".label").forEach(label => { label.textContent = "等待确认"; });
+      transition = setTimeout(() => finish("cancelled"), 1500);
+    };
+    fail.onclick = () => finish("failed");
+    play.onclick = () => main.dataset.phase === "waiting" ? finish("success") : begin(true);
+    options.forEach(option => {
+      option.onclick = () => {
+        options.forEach(item => item.setAttribute("aria-pressed", String(item === option)));
+        amount = Number(option.dataset.count);
+        begin(false);
+      };
+    });
+    function motionPreference() {
+      reduce.checked = preference.matches;
+      reduce.disabled = preference.matches;
+      document.body.classList.toggle("still", reduce.checked);
+      updateHint();
+      syncMotion();
+    }
+    reduce.onchange = () => {
+      document.body.classList.toggle("still", reduce.checked);
+      updateHint();
+      syncMotion();
+    };
+    preference.addEventListener("change", motionPreference);
+    motionPreference();
+    begin(false);
+  </script>
+</body>
+</html>

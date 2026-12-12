@@ -1,0 +1,8 @@
+{"file":".trellis/spec/frontend/index.md","reason":"工作台前端规范入口与适用范围"}
+{"file":".trellis/spec/frontend/directory-structure.md","reason":"将展示组件与计时逻辑放在 create 功能目录"}
+{"file":".trellis/spec/frontend/component-guidelines.md","reason":"组件职责、样式组合、动效与无障碍语义"}
+{"file":".trellis/spec/frontend/hook-guidelines.md","reason":"可见性监听、计时器生命周期与清理"}
+{"file":".trellis/spec/frontend/state-management.md","reason":"保留选中记录、草稿隔离和任务合并契约"}
+{"file":".trellis/spec/frontend/type-safety.md","reason":"兼容旧记录的可选字段与运行期校验"}
+{"file":".trellis/spec/frontend/canvas-studio.md","reason":"保持工作台与画布共用任务轮询的边界"}
+{"file":".trellis/spec/frontend/quality-guidelines.md","reason":"前端交互测试、时序与浏览器验证"}
