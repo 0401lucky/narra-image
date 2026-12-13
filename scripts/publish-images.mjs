@@ -30,7 +30,9 @@ export async function main(mode, environment = process.env, docker = runDocker) 
   if (mode !== "finish" && !environment.GITHUB_OUTPUT) throw new ImageReleaseError("MISSING_OUTPUT", "Missing job output file");
   if (mode === "candidates") {
     const candidates = await loadCandidates(environment.GITHUB_SHA, environment.CANDIDATE_DIR, docker);
-    const outputs = Object.entries(candidates).flatMap(([name, item]) => [`${name}_image=${item.reference}`, `${name}_sha256=${item.sha256}`]);
+    const outputs = Object.entries(candidates).flatMap(([name, item]) => [
+      `${name}_image=${item.reference}`, `${name}_sha256=${item.sha256}`, `${name}_id=${item.id}`,
+    ]);
     await appendFile(environment.GITHUB_OUTPUT, outputs.join("\n") + "\n");
     return;
   }

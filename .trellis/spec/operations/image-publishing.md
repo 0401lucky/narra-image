@@ -46,6 +46,9 @@ currentMainSha(jobToken, fetcher);
 - 默认仅 contents:read；只有 publish-images job 授予 packages:write。
   PR/fork/其他ref/失败或跳过的检查不得到达登录或发布，不使用 pull_request_target、
   workflow_run 执行不可信产物、always() 或 continue-on-error 绕过。
+- E2E 加载两份归档并校验身份后，把 Docker image ID 传入并行 runner；每组在启动
+  场景前须核对本机标签指向这两个 ID，只核对各组使用相同标签或 ID 不够。
+  发布端仍按同一运行的 artifact ID 取归档并复核文件 SHA-256，再加载和校验镜像。
 - 发布 checkout 明确 github.sha，persist-credentials:false。Docker actions 固定
   官方 commit；只有 linux/amd64，两种镜像独立 cache scope；不改变 Node/Go 基础版本。
 - job concurrency 是仓库级且 cancel-in-progress:false。排队顺序不作保证；alias
