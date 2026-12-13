@@ -141,6 +141,7 @@ services:
     environment:
       <<: *runtime-environment
       NODE_ENV: production
+      HOSTNAME: "0.0.0.0"
       PORT: "3000"
       ENABLE_EMBEDDED_WORKER: "false"
       WORKER_RUNTIME_MODE: dedicated
@@ -149,7 +150,7 @@ services:
       WORKER_READINESS_TIMEOUT_MS: "1000"
       E2E_FIXTURE_APP_HTTP: "1"
       E2E_OWNER_TOKEN: "${E2E_OWNER_TOKEN:?}"
-    command: ["node", "node_modules/next/dist/bin/next", "start"]
+    command: ["node", "server.js"]
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/api/readyz >/dev/null"]
       interval: 1s

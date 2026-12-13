@@ -82,39 +82,104 @@ jobs:
     name: verify:e2e
     runs-on: ubuntu-latest
     timeout-minutes: 55
+    env:
+      DOCKER_BUILD_RECORD_UPLOAD: "false"
+    outputs:
+      artifact_id: ${{ steps.upload.outputs.artifact-id }}
+      app_sha256: ${{ steps.candidates.outputs.app_sha256 }}
+      worker_sha256: ${{ steps.candidates.outputs.worker_sha256 }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
 
       - name: Setup pnpm
-        uses: pnpm/action-setup@v4
+        uses: pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1 # v4
         with:
           version: 10.32.1
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
-          node-version: 24
+          node-version: 24.22.1
           cache: pnpm
-
-      - name: Setup Go
-        uses: actions/setup-go@v5
-        with:
-          go-version: "1.24"
 
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Prepare disposable E2E base images
-        run: |
-          docker pull postgres:17-alpine
-          docker pull node:24.22.1-alpine
-          docker pull golang:1.25-alpine
-          docker pull alpine:3.22
+      - name: Prepare disposable PostgreSQL image
+        run: docker pull postgres:17-alpine
+
+      - name: Setup Docker Buildx
+        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+
+      - name: Build App candidate
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          file: Dockerfile
+          platforms: linux/amd64
+          push: false
+          provenance: false
+          sbom: false
+          tags: ghcr.io/0401lucky/narra-image-app:sha-${{ github.sha }}
+          outputs: type=docker,dest=${{ runner.temp }}/app.tar
+          labels: |
+            org.opencontainers.image.source=https://github.com/0401lucky/narra-image
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.licenses=AGPL-3.0-only
+          cache-from: type=gha,scope=narra-image-app-amd64
+          cache-to: type=gha,mode=max,scope=narra-image-app-amd64
+
+      - name: Build Worker candidate
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          file: worker/Dockerfile
+          platforms: linux/amd64
+          push: false
+          provenance: false
+          sbom: false
+          tags: ghcr.io/0401lucky/narra-image-worker:sha-${{ github.sha }}
+          outputs: type=docker,dest=${{ runner.temp }}/worker.tar
+          labels: |
+            org.opencontainers.image.source=https://github.com/0401lucky/narra-image
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.licenses=AGPL-3.0-only
+          cache-from: type=gha,scope=narra-image-worker-amd64
+          cache-to: type=gha,mode=max,scope=narra-image-worker-amd64
+
+      - name: Hash, load and verify both candidates
+        id: candidates
+        run: node scripts/publish-images.mjs candidates
+        env:
+          CANDIDATE_DIR: ${{ runner.temp }}
 
       - name: Run verify:e2e
-        run: pnpm verify:e2e
+        run: node scripts/verify-e2e-parallel.mjs
+        env:
+          E2E_SKIP_BUILD: "1"
+          E2E_APP_IMAGE: ${{ steps.candidates.outputs.app_image }}
+          E2E_WORKER_IMAGE: ${{ steps.candidates.outputs.worker_image }}
         timeout-minutes: 50
+
+      - name: Transfer tested candidates
+        id: upload
+        if: >-
+          github.event_name == 'push' &&
+          github.ref == 'refs/heads/main' &&
+          github.repository == '0401lucky/narra-image'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: tested-images-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/app.tar
+            ${{ runner.temp }}/worker.tar
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
 
   publish-images:
     name: Publish verified images
@@ -131,6 +196,8 @@ jobs:
     concurrency:
       group: ghcr-${{ github.repository }}
       cancel-in-progress: false
+    env:
+      RELEASE_GATE_RESULTS: ${{ toJSON(needs) }}
     steps:
       - name: Checkout verified source
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -148,60 +215,48 @@ jobs:
         run: node scripts/publish-images.mjs prepare
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RELEASE_GATE_RESULTS: ${{ toJSON(needs) }}
 
-      - name: Setup Docker Buildx
-        uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - name: Require a single tested artifact ID
+        if: steps.release.outputs.app_build == 'true' || steps.release.outputs.worker_build == 'true'
+        env:
+          ARTIFACT_ID: ${{ needs.verify-e2e.outputs.artifact_id }}
+        run: |
+          [[ "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]
+
+      - name: Download tested archives from this run
+        if: steps.release.outputs.app_build == 'true' || steps.release.outputs.worker_build == 'true'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.verify-e2e.outputs.artifact_id }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/tested-images
+
+      - name: Verify archive hashes and both loaded images before login
+        id: verified
+        if: steps.release.outputs.app_build == 'true' || steps.release.outputs.worker_build == 'true'
+        run: node scripts/publish-images.mjs verify
+        env:
+          CANDIDATE_DIR: ${{ runner.temp }}/tested-images
 
       - name: Login to repository container registry
+        if: steps.release.outputs.app_build == 'true' || steps.release.outputs.worker_build == 'true'
         uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build and publish App source image
-        id: app
-        if: steps.release.outputs.app_build == 'true'
-        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
-        with:
-          context: .
-          file: Dockerfile
-          platforms: linux/amd64
-          push: true
-          provenance: false
-          sbom: false
-          tags: ${{ steps.release.outputs.app_image }}:${{ steps.release.outputs.source_tag }}
-          labels: |
-            org.opencontainers.image.source=https://github.com/0401lucky/narra-image
-            org.opencontainers.image.revision=${{ github.sha }}
-            org.opencontainers.image.licenses=AGPL-3.0-only
-          cache-from: type=gha,scope=narra-image-app-amd64
-          cache-to: type=gha,mode=max,scope=narra-image-app-amd64
-
-      - name: Build and publish Worker source image
-        id: worker
-        if: steps.release.outputs.worker_build == 'true'
-        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
-        with:
-          context: .
-          file: worker/Dockerfile
-          platforms: linux/amd64
-          push: true
-          provenance: false
-          sbom: false
-          tags: ${{ steps.release.outputs.worker_image }}:${{ steps.release.outputs.source_tag }}
-          labels: |
-            org.opencontainers.image.source=https://github.com/0401lucky/narra-image
-            org.opencontainers.image.revision=${{ github.sha }}
-            org.opencontainers.image.licenses=AGPL-3.0-only
-          cache-from: type=gha,scope=narra-image-worker-amd64
-          cache-to: type=gha,mode=max,scope=narra-image-worker-amd64
+      - name: Push only missing fixed tags
+        id: push
+        if: steps.release.outputs.app_build == 'true' || steps.release.outputs.worker_build == 'true'
+        run: node scripts/publish-images.mjs push
+        env:
+          RELEASE_PREPARED: ${{ toJSON(steps.release.outputs) }}
+          RELEASE_VERIFIED: ${{ toJSON(steps.verified.outputs) }}
 
       - name: Verify public image pair and promote latest
         run: node scripts/publish-images.mjs finish
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RELEASE_GATE_RESULTS: ${{ toJSON(needs) }}
-          APP_EXPECTED_DIGEST: ${{ steps.app.outputs.digest || steps.release.outputs.app_digest }}
-          WORKER_EXPECTED_DIGEST: ${{ steps.worker.outputs.digest || steps.release.outputs.worker_digest }}
+          APP_EXPECTED_DIGEST: ${{ steps.push.outputs.app_digest || steps.release.outputs.app_digest }}
+          WORKER_EXPECTED_DIGEST: ${{ steps.push.outputs.worker_digest || steps.release.outputs.worker_digest }}

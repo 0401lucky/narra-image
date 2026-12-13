@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 
 const SYSTEM_KEYS = [
+  // Docker Desktop discovers its bundled Compose plugin under ProgramFiles.
+  "ProgramFiles",
   "PATH", "SystemRoot", "WINDIR", "ComSpec", "PATHEXT", "TEMP", "TMP",
   "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA", "HOMEDRIVE", "HOMEPATH",
 ];

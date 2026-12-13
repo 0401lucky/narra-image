@@ -223,7 +223,9 @@ pnpm build
 
 ### 使用预构建镜像更新（推荐）
 
-`main` 的 CI、migration 与 E2E 三项验证全部通过后，发布以下 Linux amd64 镜像：
+Actions 先构建一对 Linux amd64 候选镜像，再用同一对镜像并行运行全部 11 项 E2E。
+只有原仓库 `main` 推送且 CI、migration 与 E2E 三项验证全部通过，发布任务才会将
+已测试的镜像推送到 GHCR：
 
 - `ghcr.io/0401lucky/narra-image-app`：Next.js 与内置 Worker，兼容 Embedded/Zeabur。
 - `ghcr.io/0401lucky/narra-image-worker`：独立 Go Worker，供 Dedicated Compose 使用。
@@ -239,6 +241,10 @@ Actions 的 `Publish verified images` 摘要提供同一提交的两份 digest �
 更新任何生产服务器。
 
 ### 从源码构建
+
+Docker 构建采用 Next.js standalone。内嵌部署继续由 `node scripts/start-prod.mjs`
+执行迁移、启动 Worker 并等待就绪。独立部署请使用与镜像配套的 Compose 文件。
+本地 `pnpm build` 和 `pnpm start` 仍沿用常规 Next.js 入口。
 
 ```bash
 docker compose up --build -d

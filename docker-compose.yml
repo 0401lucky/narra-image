@@ -120,6 +120,7 @@ services:
     environment:
       <<: *runtime-environment
       NODE_ENV: production
+      HOSTNAME: "0.0.0.0"
       PORT: 3000
       ENABLE_EMBEDDED_WORKER: "false"
       WORKER_INTERNAL_URL: http://worker:8081
@@ -130,7 +131,7 @@ services:
       BOOTSTRAP_ADMIN_EMAIL: "${BOOTSTRAP_ADMIN_EMAIL:-}"
       BOOTSTRAP_INVITE_CODE: "${BOOTSTRAP_INVITE_CODE:-}"
       BOOTSTRAP_ADMIN_PASSWORD_HASH: "${BOOTSTRAP_ADMIN_PASSWORD_HASH:-}"
-    command: ["node", "node_modules/next/dist/bin/next", "start"]
+    command: ["node", "server.js"]
     ports:
       - "${APP_PORT:-3000}:3000"
     healthcheck:

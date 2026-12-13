@@ -424,8 +424,8 @@ async function scenarioImageHistory(harness, project, mode, options, imageHistor
   await shutdownTopology(harness, project, mode, options);
 }
 
-/** @param {{source?: Record<string, string | undefined>, run?: typeof import("./lib/command-runner.mjs").runStage, scenarioLabels?: readonly string[], imageHistoryVerifier?: (input: {harness: E2EHarness, project: object, mode: string, options: {deadlineAt: number}, sql: (command: string) => Promise<string>}) => Promise<void>}} [options] */
-export async function main({ source = process.env, run, scenarioLabels = E2E_SCENARIOS, imageHistoryVerifier } = {}) {
+/** @param {{source?: Record<string, string | undefined>, run?: typeof import("./lib/command-runner.mjs").runStage, scenarioLabels?: readonly string[], verifyPreflight?: (endpoint: string, images: ReadonlyMap<string, string>) => void, imageHistoryVerifier?: (input: {harness: E2EHarness, project: object, mode: string, options: {deadlineAt: number}, sql: (command: string) => Promise<string>}) => Promise<void>}} [options] */
+export async function main({ source = process.env, run, scenarioLabels = E2E_SCENARIOS, verifyPreflight, imageHistoryVerifier } = {}) {
   const runnerDeadlineAt = Date.now() + E2E_LIMITS.totalMs;
   const workDeadlineAt = runnerDeadlineAt - E2E_LIMITS.cleanupMs;
   let harness;
@@ -441,6 +441,7 @@ export async function main({ source = process.env, run, scenarioLabels = E2E_SCE
     ], "verify:e2e");
     harness = new E2EHarness({ projectRoot: PROJECT_ROOT, configuration: createE2EConfiguration(source), ...(run ? { run } : {}), deadlineAt: workDeadlineAt });
     await harness.preflight();
+    await verifyPreflight?.(harness.endpoint, harness.localImages);
     await harness.buildImages();
     const scenarios = [
       ["embedded", scenarioEmbedded], ["dedicated", scenarioDedicated],
@@ -452,6 +453,8 @@ export async function main({ source = process.env, run, scenarioLabels = E2E_SCE
       ["image-embedded", (h, p, o) => scenarioImageHistory(h, p, "embedded", o, imageHistoryVerifier)],
       ["image-dedicated", (h, p, o) => scenarioImageHistory(h, p, "dedicated", o, imageHistoryVerifier)],
     ];
+    assert(scenarios.length === E2E_SCENARIOS.length && scenarios.every(([label], i) => label === E2E_SCENARIOS[i]),
+      "E2E scenario implementations do not match the required scenario list", 2);
     for (const [label, scenario] of scenarios) {
       if (!scenarioLabels.includes(label)) continue;
       const startedAt = Date.now();
@@ -478,7 +481,7 @@ export async function main({ source = process.env, run, scenarioLabels = E2E_SCE
     }
     console.log(`[verify:e2e] All ${scenarioLabels.length} selected legacy, Canvas and image-history scenarios passed; owner=${harness.configuration.owner}`);
   } catch (error) {
-    exitCode = Number.isInteger(error.exitCode) ? error.exitCode : 2;
+    exitCode = Number.isInteger(error.exitCode) && error.exitCode > 0 && error.exitCode <= 255 ? error.exitCode : 2;
     console.error(`[verify:e2e] ${error.message}`);
     if (!harness?.preflightPassed) console.error("[verify:e2e] Infrastructure gate unmet; runtime scenarios did not run.");
   } finally {

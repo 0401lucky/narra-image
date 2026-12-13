@@ -1,4 +1,7 @@
 import { createHash } from "node:crypto";
+import { createReadStream } from "node:fs";
+import { lstat } from "node:fs/promises";
+import path from "node:path";
 
 export const RELEASE_REPOSITORY = "0401lucky/narra-image";
 export const RELEASE_SOURCE = `https://github.com/${RELEASE_REPOSITORY}`;
@@ -17,7 +20,7 @@ export class ImageReleaseError extends Error {
 }
 function fail(code, message, status) { throw new ImageReleaseError(code, message, status); }
 export function assertDigest(value) {
-  if (!DIGEST.test(value ?? "")) fail("INVALID_DIGEST", "Expected a sha256 content digest");
+  if (typeof value !== "string" || !DIGEST.test(value)) fail("INVALID_DIGEST", "Expected a sha256 content digest");
   return value;
 }
 function imagePath(image) {
@@ -32,6 +35,86 @@ export function assertReleaseContext({ repository, eventName, ref, sha, gates })
     fail("UNVERIFIED_RELEASE", "All three verification jobs must succeed before publication");
   }
   return { sha, tag: `sha-${sha}` };
+}
+
+function assertImageIdentity(sha, os, architecture, labels) {
+  if (os !== "linux" || architecture !== "amd64") fail("INVALID_PLATFORM", "Image configuration is not linux/amd64");
+  if (labels?.["org.opencontainers.image.source"] !== RELEASE_SOURCE || labels?.["org.opencontainers.image.revision"] !== sha || labels?.["org.opencontainers.image.licenses"] !== RELEASE_LICENSE) {
+    fail("IMAGE_IDENTITY_MISMATCH", "Image source, revision or license labels do not match this release");
+  }
+}
+
+function inspectCandidate(docker, reference, sha) {
+  const output = docker(["image", "inspect", reference]);
+  let metadata;
+  try { metadata = JSON.parse(output); }
+  catch { fail("INVALID_CANDIDATE", "Invalid Docker image inspection"); }
+  const image = metadata?.[0];
+  if (!Array.isArray(metadata) || metadata.length !== 1 || !Array.isArray(image?.RepoTags) || !image.RepoTags.includes(reference)) {
+    fail("IMAGE_IDENTITY_MISMATCH", "Loaded image does not have the expected fixed tag");
+  }
+  assertImageIdentity(sha, image.Os, image.Architecture, image.Config?.Labels);
+  return assertDigest(image.Id);
+}
+
+// Hash the exact inputs to E2E. On the publishing runner, check both hashes
+// against the verification job's outputs before loading either archive.
+export async function loadCandidates(sha, directory, docker, expected) {
+  if (!SHA.test(sha ?? "")) fail("INVALID_SOURCE", "Expected a full source commit SHA");
+  if (!directory) fail("INVALID_CANDIDATE", "Missing candidate archive directory");
+  const candidates = {};
+  for (const [name, image] of Object.entries(RELEASE_IMAGES)) {
+    const file = path.join(directory, `${name}.tar`);
+    const checksum = createHash("sha256");
+    try {
+      const stat = await lstat(file);
+      if (!stat.isFile() || !stat.size) throw new Error();
+      for await (const chunk of createReadStream(file)) checksum.update(chunk);
+    } catch { fail("INVALID_CANDIDATE", `Missing or invalid ${name} archive`); }
+    const sha256 = checksum.digest("hex");
+    if (expected !== undefined && sha256 !== expected[`${name}_sha256`]) {
+      fail("ARCHIVE_DIGEST_MISMATCH", `The ${name} archive does not match the tested archive`);
+    }
+    candidates[name] = { file, reference: `${image}:sha-${sha}`, sha256 };
+  }
+  for (const { file, reference } of Object.values(candidates)) {
+    const loaded = docker(["load", "--input", file]).split(/\r?\n/).filter((line) => line.startsWith("Loaded image"));
+    if (loaded.length !== 1 || loaded[0] !== `Loaded image: ${reference}`) {
+      fail("IMAGE_IDENTITY_MISMATCH", "Expected one fixed image tag per archive");
+    }
+  }
+  for (const candidate of Object.values(candidates)) candidate.id = inspectCandidate(docker, candidate.reference, sha);
+  if (candidates.app.id === candidates.worker.id) fail("IMAGE_IDENTITY_MISMATCH", "App and Worker must be distinct images");
+  return candidates;
+}
+
+export function pushCandidates(context, prepared, verified, docker) {
+  const { sha, tag } = assertReleaseContext(context);
+  const digests = {}, pending = [];
+  for (const [name, image] of Object.entries(RELEASE_IMAGES)) {
+    const missing = prepared?.[`${name}_build`], digest = prepared?.[`${name}_digest`];
+    if (prepared?.source_tag !== tag || prepared[`${name}_image`] !== image || !["true", "false"].includes(missing) || (missing === "true" && digest !== "")) {
+      fail("INVALID_PREPARATION", "Expected the prepared immutable image pair");
+    }
+    if (missing === "false") {
+      digests[name] = assertDigest(digest);
+      continue;
+    }
+    const reference = `${image}:${tag}`;
+    if (inspectCandidate(docker, reference, sha) !== verified?.[`${name}_id`]) {
+      fail("IMAGE_IDENTITY_MISMATCH", "The verified image changed before push");
+    }
+    pending.push({ name, reference });
+  }
+  for (const { name, reference } of pending) {
+    // Docker reports the registry manifest digest after pushing the tag.
+    // Neither the archive checksum nor the local image ID is that digest.
+    const lines = docker(["push", reference]).split(/\r?\n/).filter((line) => line.includes("digest:"));
+    const match = lines.length === 1 && /^(sha-[a-f0-9]{40}): digest: (sha256:[a-f0-9]{64}) size: [0-9]+$/.exec(lines[0]);
+    if (!match || match[1] !== tag) fail("INVALID_PUSH_DIGEST", `Missing or ambiguous registry digest for ${name}`);
+    digests[name] = match[2];
+  }
+  return digests;
 }
 
 async function readBody(response) {
@@ -131,11 +214,7 @@ export class GhcrRegistry {
     }
     if (top.document.schemaVersion !== 2 || manifest.document.schemaVersion !== 2 || !MANIFEST_TYPES.includes(manifest.document.mediaType)) fail("INVALID_MANIFEST", "Unsupported image manifest");
     const config = await this.get(image, "blobs", assertDigest(manifest.document.config?.digest));
-    const labels = config.document.config?.Labels;
-    if (config.document.os !== "linux" || config.document.architecture !== "amd64") fail("INVALID_PLATFORM", "Image configuration is not linux/amd64");
-    if (labels?.["org.opencontainers.image.source"] !== RELEASE_SOURCE || labels?.["org.opencontainers.image.revision"] !== sha || labels?.["org.opencontainers.image.licenses"] !== RELEASE_LICENSE) {
-      fail("IMAGE_IDENTITY_MISMATCH", "Image source, revision or license labels do not match this release");
-    }
+    assertImageIdentity(sha, config.document.os, config.document.architecture, config.document.config?.Labels);
     return { image, digest: top.digest, sha, tag: `sha-${sha}`, platform: "linux/amd64", manifest: top.bytes, mediaType: top.document.mediaType };
   }
   async promote(image) {
@@ -184,7 +263,7 @@ export async function finishRelease(context, { registry, anonymous, expected, ma
   try {
     for (const [name, image] of Object.entries(RELEASE_IMAGES)) {
       const value = await registry.resolve(image, sha);
-      if (!value || value.digest !== assertDigest(expected[name])) fail("IMAGE_IDENTITY_MISMATCH", "Source tag changed or is missing after preparation/build");
+      if (!value || value.digest !== assertDigest(expected[name])) fail("IMAGE_IDENTITY_MISMATCH", "Source tag changed or is missing after preparation/push");
       resolved.push(value);
     }
     state.images = resolved.map(publicImage);

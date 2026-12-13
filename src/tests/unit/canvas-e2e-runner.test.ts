@@ -124,14 +124,16 @@ afterEach(() => {
 describe("safe E2E runner environment and prerequisites", () => {
   it("whitelists OS essentials and ignores caller DB, storage, owner, proxy and Docker/Compose configuration", () => {
     const source = {
-      PATH: "safe-path", SystemRoot: "safe-system", HOME: "safe-home",
+      PATH: "safe-path", SystemRoot: "safe-system", HOME: "safe-home", PROGRAMFILES: "local-programs",
       DATABASE_URL: "postgresql://prod/real", TEST_DATABASE_URL: "postgresql://prod/real",
       AUTH_SECRET: "ambient-secret", S3_SECRET_ACCESS_KEY: "ambient-secret", S3_ENDPOINT: "https://real.invalid",
       DOCKER_HOST: "tcp://prod:2375", DOCKER_CONTEXT: "prod", DOCKER_CONFIG: "real-config",
       COMPOSE_FILE: "prod.yml", COMPOSE_ENV_FILES: ".env", HTTP_PROXY: "https://real.invalid",
       NODE_OPTIONS: "--require=untrusted", E2E_OWNER_TOKEN: "foreign-owner", E2E_DATABASE_URL: "postgresql://prod/real",
     };
-    expect(e2eSystemEnvironment(source)).toEqual({ PATH: "safe-path", SystemRoot: "safe-system", HOME: "safe-home" });
+    expect(e2eSystemEnvironment(source)).toEqual({
+      PATH: "safe-path", SystemRoot: "safe-system", HOME: "safe-home", ProgramFiles: "local-programs",
+    });
     const configuration = createE2EConfiguration(source);
     const project = createE2EProject(configuration, "canvas-test", { canvas: true });
     const env = e2eComposeEnvironment(configuration, project);
@@ -432,17 +434,18 @@ describe("exact E2E resource cleanup and readiness contracts", () => {
     expect(source).not.toContain('"--remove-orphans"');
     const dockerfile = readFileSync(path.join(root, "Dockerfile"), "utf8");
     expect(dockerfile.indexOf("ENV NEXT_TELEMETRY_DISABLED=1")).toBeGreaterThan(-1);
-    expect(dockerfile.indexOf("ENV NEXT_TELEMETRY_DISABLED=1")).toBeLessThan(dockerfile.indexOf("RUN pnpm build"));
+    expect(dockerfile.indexOf("ENV NEXT_TELEMETRY_DISABLED=1")).toBeLessThan(dockerfile.indexOf("pnpm exec next build"));
   });
 
-  it("provisions every default base image explicitly in CI before invoking the no-pull E2E wrapper", () => {
-    const workflow = readFileSync(path.join(root, ".github/workflows/verify.yml"), "utf8").split("  verify-e2e:")[1];
-    const images = createE2EConfiguration({}).images;
-    for (const image of [images.postgres, images.node, images.go, images.alpine]) {
-      expect(workflow).toContain(`docker pull ${image}`);
-      expect(workflow.indexOf(`docker pull ${image}`)).toBeLessThan(workflow.indexOf("run: pnpm verify:e2e"));
-    }
-    expect(workflow).not.toContain("E2E_SKIP_BUILD");
+  it("prepares Postgres and both local candidates before running all groups without pulls", () => {
+    const workflow = readFileSync(path.join(root, ".github/workflows/verify.yml"), "utf8")
+      .split("  verify-e2e:")[1].split("  publish-images:")[0];
+    const [prepare, run] = workflow.split("run: node scripts/verify-e2e-parallel.mjs");
+    expect(prepare).toContain(`docker pull ${createE2EConfiguration({}).images.postgres}`);
+    expect(prepare).toContain("node scripts/publish-images.mjs candidates");
+    expect(run).toContain('E2E_SKIP_BUILD: "1"');
+    expect(run).toContain("E2E_APP_IMAGE:");
+    expect(run).toContain("E2E_WORKER_IMAGE:");
     expect(workflow).not.toContain("docker compose up");
   });
 });

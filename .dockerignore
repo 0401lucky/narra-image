@@ -5,6 +5,16 @@
 .pi
 .serena
 .trellis
+.worktrees
+.superpowers
+.github
+docs
+design-references
+images
+pet-browser-verify.json
+*.md
+!LICENSE
+!THIRD_PARTY_NOTICES.md
 .npmrc
 .pnpmrc
 **/.npmrc

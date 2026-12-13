@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 
@@ -9,6 +10,7 @@ const PROJECT_ROOT = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   "..",
 );
+const STANDALONE_SERVER = path.join(PROJECT_ROOT, "server.js");
 const NEXT_BIN = path.join(
   PROJECT_ROOT,
   "node_modules",
@@ -17,6 +19,16 @@ const NEXT_BIN = path.join(
   "bin",
   "next",
 );
+
+function nextCommand(env, exists = existsSync) {
+  // Docker supplies a container ID as HOSTNAME. Bind both loopback probes and
+  // traffic from the container network without changing the Worker environment.
+  if (exists(STANDALONE_SERVER)) {
+    return { args: [STANDALONE_SERVER], env: { ...env, HOSTNAME: "0.0.0.0" } };
+  }
+  return { args: [NEXT_BIN, "start"], env };
+}
+
 function parseBoolean(value, fallback) {
   if (value === undefined || value === "") return fallback;
   const normalized = value.trim().toLowerCase();
@@ -203,6 +215,10 @@ function createSupervisor(hardTimeoutMs) {
     return child;
   };
 
+  const stop = () => shutdown();
+  process.once("SIGINT", stop);
+  process.once("SIGTERM", stop);
+
   return {
     start,
     shutdown,
@@ -221,12 +237,9 @@ export async function main(options = {}) {
     env,
   });
 
-  const supervisor = createSupervisor(
+  const supervisor = (options.createSupervisor ?? createSupervisor)(
     config.workerShutdownHardTimeoutSeconds * 1_000,
   );
-  const stop = () => supervisor.shutdown();
-  process.once("SIGINT", stop);
-  process.once("SIGTERM", stop);
 
   if (config.embeddedWorkerEnabled) {
     const workerEnv = {
@@ -257,7 +270,8 @@ export async function main(options = {}) {
   }
 
   if (!supervisor.shuttingDown) {
-    supervisor.start("Next.js", process.execPath, [NEXT_BIN, "start"], env);
+    const next = nextCommand(env, options.existsSync);
+    supervisor.start("Next.js", process.execPath, next.args, next.env);
   }
   await supervisor.finished;
   return process.exitCode ?? 0;

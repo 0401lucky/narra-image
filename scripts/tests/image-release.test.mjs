@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { createHash, randomUUID } from "node:crypto";
-import { readFile, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import test from "node:test";
@@ -60,6 +60,47 @@ function registryFixture(options = {}) {
   return { registry, anonymous, expected, values, requests, writes, tokens, fetcher };
 }
 
+const readOutput = async (file) => Object.fromEntries((await readFile(file, "utf8")).trim().split("\n").map((line) => line.split("=")));
+async function candidateFixture(t) {
+  const directory = await mkdtemp(path.join(tmpdir(), "narra-candidates-"));
+  t.after(() => rm(directory, { recursive: true, force: true }));
+  const calls = [], metadata = {}, responses = {}, prepared = { source_tag: `sha-${sha}` };
+  const hashes = { artifact_id: "1234" }, verified = {};
+  for (const [name, image] of Object.entries(RELEASE_IMAGES)) {
+    const reference = `${image}:sha-${sha}`, archive = bytes({ name, image, sha });
+    await writeFile(path.join(directory, `${name}.tar`), archive);
+    hashes[`${name}_sha256`] = digest(archive).slice(7);
+    const id = digest(`local-${name}`);
+    verified[`${name}_id`] = id;
+    prepared[`${name}_image`] = image;
+    prepared[`${name}_build`] = "true";
+    prepared[`${name}_digest`] = "";
+    metadata[reference] = {
+      Id: id, RepoTags: [reference], Os: "linux", Architecture: "amd64",
+      Config: JSON.parse(fixtureImage().config).config,
+    };
+    responses[reference] = `layer: Pushed\nsha-${sha}: digest: ${digest(`manifest-${name}`)} size: 4527\n`;
+  }
+  const docker = (args) => {
+    calls.push(args);
+    if (args[0] === "load" && args[1] === "--input") {
+      const name = path.basename(args[2], ".tar");
+      assert.equal(args[2], path.join(directory, `${name}.tar`));
+      return `Loaded image: ${RELEASE_IMAGES[name]}:sha-${sha}\n`;
+    }
+    if (args[0] === "image" && args[1] === "inspect") return JSON.stringify([metadata[args[2]]]);
+    if (args[0] === "push") return responses[args[1]];
+    assert.fail("Unexpected Docker command");
+  };
+  const gates = (outputs) => JSON.stringify({ ...context.gates, "verify-e2e": { result: "success", outputs } });
+  const env = {
+    CANDIDATE_DIR: directory, GITHUB_SHA: sha, GITHUB_REPOSITORY: context.repository, GITHUB_REF: context.ref,
+    GITHUB_EVENT_NAME: context.eventName, GITHUB_OUTPUT: path.join(directory, "outputs"),
+    RELEASE_GATE_RESULTS: gates(hashes), RELEASE_PREPARED: JSON.stringify(prepared), RELEASE_VERIFIED: JSON.stringify(verified),
+  };
+  return { docker, calls, env, metadata, responses, hashes, verified, prepared, gates };
+}
+
 test("publication rejects PRs, forks, arbitrary refs/SHAs and every non-success gate", () => {
   assert.deepEqual(assertReleaseContext(context), { sha, tag: `sha-${sha}` });
   for (const patch of [{ eventName: "pull_request" }, { eventName: "pull_request_target" }, { repository: "attacker/narra-image" }, { ref: "refs/tags/v1" }, { sha: "main; command" }, { sha: "a".repeat(7) }]) {
@@ -70,7 +111,7 @@ test("publication rejects PRs, forks, arbitrary refs/SHAs and every non-success 
   }
 });
 
-test("prepare reuses immutable source digests and builds only genuinely missing manifests", async () => {
+test("prepare reuses immutable source digests and marks only genuinely missing manifests", async () => {
   const fixture = registryFixture();
   const both = await prepareRelease(context, fixture.registry);
   assert.equal(both.images.app.build, false); assert.equal(both.images.worker.build, false);
@@ -82,7 +123,7 @@ test("prepare reuses immutable source digests and builds only genuinely missing 
   assert.equal(fixture.writes.length, 0);
 });
 
-test("CLI bootstraps two absent package names and carries build or reused digests into the public summary", async (t) => {
+test("CLI bootstraps two absent package names and carries push or reused digests into the public summary", async (t) => {
   const fixture = registryFixture({ missingCode: "NAME_UNKNOWN" });
   fixture.values.clear();
   const prefix = path.join(tmpdir(), `narra-release-cli-${randomUUID()}`);
@@ -97,7 +138,6 @@ test("CLI bootstraps two absent package names and carries build or reused digest
     GITHUB_SHA: sha, GITHUB_ACTOR: "maintainer", GITHUB_TOKEN: "test-job-token",
     RELEASE_GATE_RESULTS: JSON.stringify(context.gates), GITHUB_OUTPUT: output,
   };
-  const readOutput = async (file) => Object.fromEntries((await readFile(file, "utf8")).trim().split("\n").map((line) => line.split("=")));
   await publishImages("prepare", environment);
   assert.deepEqual(await readOutput(output), {
     source_tag: `sha-${sha}`, app_image: RELEASE_IMAGES.app, app_build: "true", app_digest: "",
@@ -107,9 +147,16 @@ test("CLI bootstraps two absent package names and carries build or reused digest
   assert(fixture.tokens.every((token) => token.authenticated && token.scope.endsWith(":pull,push")));
   assert.equal(fixture.writes.length, 0);
 
-  // Buildx supplies these new identities; a later rerun must reuse the same pair.
-  for (const image of Object.values(RELEASE_IMAGES)) fixture.values.set(image, fixtureImage());
-  const expected = fixture.expected();
+  const { env, docker } = await candidateFixture(t);
+  await publishImages("push", { ...env, RELEASE_PREPARED: JSON.stringify(await readOutput(output)) }, (args) => {
+    if (args[0] !== "push") return docker(args);
+    const image = args[1].split(":")[0], item = fixtureImage();
+    fixture.values.set(image, item);
+    return `sha-${sha}: digest: ${item.digest} size: ${item.manifest.length}\n`;
+  });
+  const pushed = await readOutput(env.GITHUB_OUTPUT);
+  const expected = { app: pushed.app_digest, worker: pushed.worker_digest };
+  assert.deepEqual(expected, fixture.expected());
   await publishImages("finish", {
     ...environment, APP_EXPECTED_DIGEST: expected.app, WORKER_EXPECTED_DIGEST: expected.worker,
     GITHUB_STEP_SUMMARY: summary,
@@ -128,6 +175,96 @@ test("CLI bootstraps two absent package names and carries build or reused digest
   assert.equal(reused.app_build, "false"); assert.equal(reused.worker_build, "false");
   assert.equal(reused.app_digest, expected.app); assert.equal(reused.worker_digest, expected.worker);
   assert.equal(fixture.writes.length, 2);
+  await publishImages("finish", { ...environment, APP_EXPECTED_DIGEST: reused.app_digest, WORKER_EXPECTED_DIGEST: reused.worker_digest });
+  assert.equal(JSON.parse(logs.at(-1)).status, "published");
+});
+
+test("unprivileged E2E exports fixed tags and archive checksums, publication verifies both without credentials", async (t) => {
+  const { env, docker, hashes, verified, gates } = await candidateFixture(t);
+  const output = path.join(env.CANDIDATE_DIR, "candidates");
+  await publishImages("candidates", { GITHUB_SHA: sha, CANDIDATE_DIR: env.CANDIDATE_DIR, GITHUB_OUTPUT: output }, docker);
+  const tested = await readOutput(output);
+  assert.deepEqual(tested, {
+    app_image: `${RELEASE_IMAGES.app}:sha-${sha}`, worker_image: `${RELEASE_IMAGES.worker}:sha-${sha}`,
+    app_sha256: hashes.app_sha256, worker_sha256: hashes.worker_sha256,
+  });
+  await publishImages("verify", { ...env, RELEASE_GATE_RESULTS: gates({ ...tested, artifact_id: hashes.artifact_id }) }, docker);
+  assert.deepEqual(await readOutput(env.GITHUB_OUTPUT), verified);
+});
+
+test("invalid artifact identity or a damaged second archive aborts before either Docker load", async (t) => {
+  const { env, docker, calls, gates, hashes } = await candidateFixture(t);
+  for (const artifact_id of [undefined, "", "0", "1234,1235"]) {
+    await assert.rejects(publishImages("verify", { ...env, RELEASE_GATE_RESULTS: gates({ ...hashes, artifact_id }) }, docker), { code: "INVALID_ARTIFACT" });
+  }
+  for (const patch of [{ app_sha256: undefined }, { worker_sha256: hashes.app_sha256 }]) {
+    await assert.rejects(publishImages("verify", { ...env, RELEASE_GATE_RESULTS: gates({ ...hashes, ...patch }) }, docker), { code: "ARCHIVE_DIGEST_MISMATCH" });
+  }
+  await writeFile(path.join(env.CANDIDATE_DIR, "worker.tar"), "changed after E2E");
+  await assert.rejects(publishImages("verify", env, docker), { code: "ARCHIVE_DIGEST_MISMATCH" });
+  await rm(path.join(env.CANDIDATE_DIR, "worker.tar"));
+  await assert.rejects(publishImages("verify", env, docker), { code: "INVALID_CANDIDATE" });
+  assert.deepEqual(calls, []);
+});
+
+test("E2E and publication both reject incorrect archive tags, role, platform or OCI labels", async (t) => {
+  const { env, docker, metadata, verified } = await candidateFixture(t);
+  const ref = `${RELEASE_IMAGES.worker}:sha-${sha}`, worker = metadata[ref];
+  for (const mode of ["candidates", "verify"]) {
+    await assert.rejects(publishImages(mode, env, () => "Loaded image: untrusted/worker:latest\n"), { code: "IMAGE_IDENTITY_MISMATCH" });
+    for (const patch of [
+      { RepoTags: [`${RELEASE_IMAGES.app}:sha-${sha}`] }, { Id: verified.app_id },
+      { Os: "windows" }, { Architecture: "arm64" },
+      ...[{ sha: laterSha }, { source: "foreign" }, { license: "MIT" }].map((options) => ({ Config: JSON.parse(fixtureImage(options).config).config })),
+    ]) {
+      metadata[ref] = { ...worker, ...patch };
+      await assert.rejects(publishImages(mode, env, docker), { code: patch.Os || patch.Architecture ? "INVALID_PLATFORM" : "IMAGE_IDENTITY_MISMATCH" });
+    }
+  }
+});
+
+test("push uses server digests for missing fixed tags and preserves the prepared digest on a partial retry", async (t) => {
+  const { env, docker, calls, prepared } = await candidateFixture(t);
+  const app = `${RELEASE_IMAGES.app}:sha-${sha}`, worker = `${RELEASE_IMAGES.worker}:sha-${sha}`;
+  const pushes = () => calls.filter(([op]) => op === "push");
+  await publishImages("push", env, docker);
+  assert.deepEqual(pushes(), [["push", app], ["push", worker]]);
+  assert.deepEqual(await readOutput(env.GITHUB_OUTPUT), { app_digest: digest("manifest-app"), worker_digest: digest("manifest-worker") });
+  calls.length = 0;
+  const retry = { ...prepared, app_build: "false", app_digest: digest("original-app") };
+  const output = path.join(env.CANDIDATE_DIR, "retry");
+  await publishImages("push", { ...env, RELEASE_PREPARED: JSON.stringify(retry), GITHUB_OUTPUT: output }, docker);
+  assert.deepEqual(pushes(), [["push", worker]]);
+  assert.deepEqual(await readOutput(output), { app_digest: retry.app_digest, worker_digest: digest("manifest-worker") });
+});
+
+test("untrusted runs, invalid preparation or a retagged Worker prevent even the first push", async (t) => {
+  const { env, docker, calls, prepared, metadata } = await candidateFixture(t);
+  for (const mode of ["verify", "push"]) {
+    await assert.rejects(publishImages(mode, { ...env, GITHUB_EVENT_NAME: "pull_request" }, docker), { code: "UNTRUSTED_RELEASE" });
+    await assert.rejects(publishImages(mode, { ...env, RELEASE_GATE_RESULTS: "{}" }, docker), { code: "UNVERIFIED_RELEASE" });
+  }
+  assert.deepEqual(calls, []);
+  for (const patch of [{ source_tag: "latest" }, { worker_image: RELEASE_IMAGES.app }, { worker_build: undefined }, { worker_digest: digest("existing") }]) {
+    await assert.rejects(publishImages("push", { ...env, RELEASE_PREPARED: JSON.stringify({ ...prepared, ...patch }) }, docker), { code: "INVALID_PREPARATION" });
+  }
+  metadata[`${RELEASE_IMAGES.worker}:sha-${sha}`].Id = digest("changed");
+  await assert.rejects(publishImages("push", env, docker), { code: "IMAGE_IDENTITY_MISMATCH" });
+  assert(!calls.some(([op]) => op === "push"));
+});
+
+test("a failed push or ambiguous, absent or wrong-tag digest cannot produce publication outputs", async (t) => {
+  const { env, docker, responses } = await candidateFixture(t);
+  const app = `${RELEASE_IMAGES.app}:sha-${sha}`, line = responses[app];
+  for (const output of ["", digest("local"), line + line, line.replace(sha, laterSha), line.replace("sha256:", "invalid:")]) {
+    responses[app] = output;
+    await assert.rejects(publishImages("push", env, docker), { code: "INVALID_PUSH_DIGEST" });
+  }
+  await assert.rejects(publishImages("push", env, (args) => {
+    if (args[0] === "push") throw new Error("push failed");
+    return docker(args);
+  }), /push failed/);
+  await assert.rejects(readFile(env.GITHUB_OUTPUT), { code: "ENOENT" });
 });
 
 test("denied, network, malformed and integrity failures never become build-missing", async () => {
@@ -248,18 +385,63 @@ test("GitHub main lookup is fixed to the repository, validates SHA and never fol
   await assert.rejects(currentMainSha("test-only", async () => json({ object: { sha: "main" } })), { code: "INVALID_SOURCE" });
 });
 
+test("only the read-only E2E job builds the two fixed candidates, then hands off tested archives on trusted pushes", async () => {
+  const workflow = await readFile(new URL("../../.github/workflows/verify.yml", import.meta.url), "utf8");
+  const e2e = workflow.split("  verify-e2e:")[1].split("  publish-images:")[0];
+  assert.doesNotMatch(e2e, /packages:|secrets\.|docker login|docker push|target:|push: true/);
+  assert.doesNotMatch(e2e, /uses: (?!\S+@[a-f0-9]{40}\s)/);
+  assert.deepEqual(e2e.match(/docker pull .+/g), ["docker pull postgres:17-alpine"]);
+  assert(e2e.includes('DOCKER_BUILD_RECORD_UPLOAD: "false"'));
+  assert(e2e.includes("docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f"));
+  const builds = e2e.split("uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8").slice(1);
+  assert.equal(builds.length, 2);
+  for (const [index, name] of ["app", "worker"].entries()) {
+    const step = builds[index].split("      - name:")[0];
+    for (const field of [
+      `file: ${name === "app" ? "Dockerfile" : "worker/Dockerfile"}`, "platforms: linux/amd64", "provenance: false", "sbom: false", "push: false",
+      "tags: " + RELEASE_IMAGES[name] + ":sha-${{ github.sha }}", "outputs: type=docker,dest=${{ runner.temp }}/" + name + ".tar",
+      `org.opencontainers.image.source=${RELEASE_SOURCE}`, "org.opencontainers.image.revision=${{ github.sha }}", `org.opencontainers.image.licenses=${RELEASE_LICENSE}`,
+      `cache-from: type=gha,scope=narra-image-${name}-amd64`, `cache-to: type=gha,mode=max,scope=narra-image-${name}-amd64`,
+    ]) assert(step.includes(field), field);
+    assert(e2e.includes(name + "_sha256: ${{ steps.candidates.outputs." + name + "_sha256 }}"));
+    assert(e2e.includes("E2E_" + name.toUpperCase() + "_IMAGE: ${{ steps.candidates.outputs." + name + "_image }}"));
+  }
+  assert.match(e2e, /publish-images\.mjs candidates[\s\S]+run: node scripts\/verify-e2e-parallel\.mjs[\s\S]+E2E_SKIP_BUILD: "1"[\s\S]+id: upload/);
+  assert(e2e.includes("artifact_id: ${{ steps.upload.outputs.artifact-id }}"));
+  const upload = e2e.split("id: upload")[1];
+  for (const field of [
+    "github.event_name == 'push'", "github.ref == 'refs/heads/main'", "github.repository == '0401lucky/narra-image'",
+    "actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9", "tested-images-${{ github.run_id }}-${{ github.run_attempt }}",
+    "${{ runner.temp }}/app.tar", "${{ runner.temp }}/worker.tar", "if-no-files-found: error", "retention-days: 1", "compression-level: 0",
+  ]) assert(upload.includes(field), field);
+});
+
 test("workflow publication uses all verification jobs, trusted refs, minimal permissions and immutable tags", async () => {
   const workflow = await readFile(new URL("../../.github/workflows/verify.yml", import.meta.url), "utf8");
   assert.match(workflow, /permissions:\s*\n  contents: read\s*\n\s*jobs:/);
   const publish = workflow.split("  publish-images:")[1]; assert(publish);
   for (const expected of ["needs: [verify-ci, verify-migrations, verify-e2e]", "github.event_name == 'push'", "github.ref == 'refs/heads/main'", "github.repository == '0401lucky/narra-image'", "packages: write", "cancel-in-progress: false", "ref: ${{ github.sha }}", "persist-credentials: false"]) assert(publish.includes(expected), expected);
-  assert(!workflow.includes("pull_request_target")); assert(!publish.includes("always()")); assert(!publish.includes("continue-on-error"));
+  assert.doesNotMatch(workflow, /pull_request_target|workflow_run|always\(\)|continue-on-error/);
   assert.equal(workflow.match(/packages: write/g).length, 1);
-  assert.equal(publish.match(/platforms: linux\/amd64/g).length, 2);
-  assert.equal(publish.match(/tags: .*source_tag/g).length, 2);
-  assert(!publish.includes(":latest"));
-  assert.equal(publish.match(/uses: [^\n]+@[a-f0-9]{40}/g).length, 6);
-  assert(publish.indexOf("publish-images.mjs finish") > publish.indexOf("Build and publish Worker"));
+  assert.doesNotMatch(publish, /:latest|buildx|build-push-action|docker build|run-id:|github-token:|pattern:/);
+  assert.equal(publish.match(/uses: [^\n]+@[a-f0-9]{40}/g).length, 4);
+  assert(publish.includes("RELEASE_GATE_RESULTS: ${{ toJSON(needs) }}"));
+  const steps = publish.split("      - name:").slice(1);
+  const commands = ["publish-images.mjs prepare", "ARTIFACT_ID:", "actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333", "publish-images.mjs verify", "docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9", "publish-images.mjs push", "publish-images.mjs finish"];
+  let previous = -1;
+  for (const command of commands) {
+    const index = steps.findIndex((step) => step.includes(command));
+    assert(index > previous, command);
+    previous = index;
+    const conditional = steps[index].includes("if: steps.release.outputs.app_build == 'true' || steps.release.outputs.worker_build == 'true'");
+    assert.equal(conditional, !command.endsWith("prepare") && !command.endsWith("finish"), command);
+  }
+  for (const field of [
+    '[[ "$ARTIFACT_ID" =~ ^[1-9][0-9]*$ ]]', "artifact-ids: ${{ needs.verify-e2e.outputs.artifact_id }}", "merge-multiple: true",
+    "RELEASE_PREPARED: ${{ toJSON(steps.release.outputs) }}", "RELEASE_VERIFIED: ${{ toJSON(steps.verified.outputs) }}",
+    "APP_EXPECTED_DIGEST: ${{ steps.push.outputs.app_digest || steps.release.outputs.app_digest }}",
+    "WORKER_EXPECTED_DIGEST: ${{ steps.push.outputs.worker_digest || steps.release.outputs.worker_digest }}",
+  ]) assert(publish.includes(field), field);
 });
 
 test("image-only overlay removes inherited builds, requires explicit images and retains base topology", async () => {
@@ -273,6 +455,6 @@ test("image-only overlay removes inherited builds, requires explicit images and 
 test("both public runtime images retain the application and third-party license notices", async () => {
   const app = await readFile(new URL("../../Dockerfile", import.meta.url), "utf8");
   const worker = await readFile(new URL("../../worker/Dockerfile", import.meta.url), "utf8");
-  assert.match(app.split("FROM base AS runner")[1], /COPY --from=builder \/app\/LICENSE \/app\/THIRD_PARTY_NOTICES\.md \.\//);
+  assert.match(app.split("FROM base AS runner")[1], /COPY LICENSE THIRD_PARTY_NOTICES\.md prisma\.config\.ts \.\//);
   assert.match(worker.split("WORKDIR /app")[1], /COPY LICENSE THIRD_PARTY_NOTICES\.md \.\//);
 });

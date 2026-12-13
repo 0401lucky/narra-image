@@ -39,8 +39,35 @@ Node.js 公告更换运行时。
 
 镜像发布附加在现有 `verify` 工作流中，仅 `0401lucky/narra-image` 的 main push 且
 三个验证 job 全部成功时运行。PR、fork、失败或跳过验证都不能发布。构建目标是
-`linux/amd64`，沿用当前 Dockerfile/runtime；GitHub job token 仅在发布 job 具有
+`linux/amd64`。GitHub job token 仅在发布 job 具有
 packages write 权限，不需要维护 Docker Hub/PAT secret。
+
+`verify-e2e` 使用 Buildx 为本次提交构建 App 和 Worker，分别输出 Docker 归档。
+先计算 SHA-256，加载并核对镜像身份，再在同一台 runner 上分三组验证所有场景。
+每组有独立的临时数据库、网络和资源标记。任一组失败或清理失败都会阻断发布。
+本地仍可运行 `pnpm verify:e2e` 串行验证。已有当前版本的两份本地镜像时，可以在
+准备好本地 `postgres:17-alpine` 后使用相同的并行入口：
+
+```bash
+E2E_SKIP_BUILD=1 E2E_APP_IMAGE="$APP_IMAGE" E2E_WORKER_IMAGE="$WORKER_IMAGE" \
+  node scripts/verify-e2e-parallel.mjs
+```
+
+仅原仓库 main push 上传通过测试的两份归档，保存一天。发布任务从本次运行按
+artifact ID 下载，复核两个文件的 SHA-256、镜像标签、平台、来源、提交和许可证，
+再登录并推送缺少的固定标签。归档校验值、本机 Docker image ID 与 GHCR manifest
+digest 含义不同，部署请使用发布摘要中的 GHCR 地址。如果两个固定标签均已存在且
+身份正确，重跑可直接校验公开可读性并提升 latest。缺少固定标签且临时归档已过期时，
+在同一提交重新运行整个工作流。
+
+#### 运行镜像与入口
+
+App 镜像仅在构建时启用 `NARRA_STANDALONE=1`，保留 Next standalone、静态资源、
+Prisma 迁移和管理员初始化命令所需依赖，以及四个 Go 程序。内嵌模式的启动命令
+保持不变。独立模式在迁移和 Worker 就绪后运行 `node server.js`，监听
+`HOSTNAME=0.0.0.0`。新版 App 仍兼容旧 Compose 的
+`node node_modules/next/dist/bin/next start` 命令。若经预检允许回退到没有
+`server.js` 的旧镜像，需同时恢复对应的旧版 Compose 文件。
 
 | 镜像 | 用途 |
 | --- | --- |

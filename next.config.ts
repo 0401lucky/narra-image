@@ -1,6 +1,8 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
+  // Only the image builder packages the standalone server. Source installs use next start.
+  ...(process.env.NARRA_STANDALONE === "1" ? { output: "standalone" } : {}),
   experimental: {
     optimizePackageImports: ["lucide-react", "motion", "date-fns"],
   },
