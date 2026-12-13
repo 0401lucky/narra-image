@@ -163,6 +163,8 @@ jobs:
           E2E_SKIP_BUILD: "1"
           E2E_APP_IMAGE: ${{ steps.candidates.outputs.app_image }}
           E2E_WORKER_IMAGE: ${{ steps.candidates.outputs.worker_image }}
+          E2E_EXPECTED_APP_ID: ${{ steps.candidates.outputs.app_id }}
+          E2E_EXPECTED_WORKER_ID: ${{ steps.candidates.outputs.worker_id }}
         timeout-minutes: 50
 
       - name: Transfer tested candidates

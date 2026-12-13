@@ -44,6 +44,40 @@ test("no group can build or run without both explicit local images", async (t) =
   assert.deepEqual(started, []);
 });
 
+test("CI requires both archive-verified image IDs before starting any group", async (t) => {
+  t.mock.method(console, "error", quiet);
+  for (const ids of [
+    {}, { E2E_EXPECTED_APP_ID: app },
+    { E2E_EXPECTED_APP_ID: app, E2E_EXPECTED_WORKER_ID: "" },
+    { E2E_EXPECTED_APP_ID: "local/app:checked", E2E_EXPECTED_WORKER_ID: worker },
+    { E2E_EXPECTED_APP_ID: app, E2E_EXPECTED_WORKER_ID: app },
+  ]) {
+    let started = false;
+    assert.equal(await main({
+      source: { ...source, ...ids, GITHUB_ACTIONS: "true" },
+      runGroup: () => { started = true; },
+    }), 2);
+    assert.equal(started, false);
+  }
+});
+
+test("even identical retags across all groups cannot substitute for the verified archives", async () => {
+  for (const [observed, expectedCode] of [[images, 0], [new Map(images).set("app", `sha256:${"c".repeat(64)}`), 1]]) {
+    let passedPreflight = 0;
+    const code = await main({
+      source: { ...source, GITHUB_ACTIONS: "true", E2E_EXPECTED_APP_ID: app, E2E_EXPECTED_WORKER_ID: worker },
+      log: quiet,
+      runGroup: ({ verifyPreflight }) => {
+        verifyPreflight(endpoint, observed);
+        passedPreflight++;
+        return 0;
+      },
+    });
+    assert.equal(code, expectedCode);
+    assert.equal(passedPreflight, expectedCode === 0 ? 3 : 0);
+  }
+});
+
 test("missing prebuilt images stop all three real preflights without a pull, build or resource creation", async (t) => {
   t.mock.method(console, "error", quiet);
   const inspected = new Map();

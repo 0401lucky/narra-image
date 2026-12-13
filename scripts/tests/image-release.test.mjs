@@ -187,6 +187,7 @@ test("unprivileged E2E exports fixed tags and archive checksums, publication ver
   assert.deepEqual(tested, {
     app_image: `${RELEASE_IMAGES.app}:sha-${sha}`, worker_image: `${RELEASE_IMAGES.worker}:sha-${sha}`,
     app_sha256: hashes.app_sha256, worker_sha256: hashes.worker_sha256,
+    app_id: verified.app_id, worker_id: verified.worker_id,
   });
   await publishImages("verify", { ...env, RELEASE_GATE_RESULTS: gates({ ...tested, artifact_id: hashes.artifact_id }) }, docker);
   assert.deepEqual(await readOutput(env.GITHUB_OUTPUT), verified);
@@ -405,6 +406,7 @@ test("only the read-only E2E job builds the two fixed candidates, then hands off
     ]) assert(step.includes(field), field);
     assert(e2e.includes(name + "_sha256: ${{ steps.candidates.outputs." + name + "_sha256 }}"));
     assert(e2e.includes("E2E_" + name.toUpperCase() + "_IMAGE: ${{ steps.candidates.outputs." + name + "_image }}"));
+    assert(e2e.includes("E2E_EXPECTED_" + name.toUpperCase() + "_ID: ${{ steps.candidates.outputs." + name + "_id }}"));
   }
   assert.match(e2e, /publish-images\.mjs candidates[\s\S]+run: node scripts\/verify-e2e-parallel\.mjs[\s\S]+E2E_SKIP_BUILD: "1"[\s\S]+id: upload/);
   assert(e2e.includes("artifact_id: ${{ steps.upload.outputs.artifact-id }}"));

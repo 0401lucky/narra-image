@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 
 import { runStage } from "./lib/command-runner.mjs";
 import { e2eFailure, e2eSystemEnvironment } from "./lib/e2e-safety.mjs";
+import { assertDigest } from "./lib/image-release.mjs";
 import { E2E_SCENARIOS, main as runE2E } from "./verify-e2e.mjs";
 
 // Balance the measured serial durations (249s, 329s, 255s). Each group owns
@@ -36,6 +37,20 @@ export async function main({ source = process.env, runGroup = runE2E, log = cons
     console.error("[verify:e2e] Parallel verification requires E2E_SKIP_BUILD=1 and distinct local E2E_APP_IMAGE and E2E_WORKER_IMAGE");
     return 2;
   }
+  const expectedAppId = source.E2E_EXPECTED_APP_ID;
+  const expectedWorkerId = source.E2E_EXPECTED_WORKER_ID;
+  const requireCandidateIds = source.GITHUB_ACTIONS === "true" ||
+    expectedAppId !== undefined || expectedWorkerId !== undefined;
+  if (requireCandidateIds) {
+    try {
+      assertDigest(expectedAppId);
+      assertDigest(expectedWorkerId);
+      if (expectedAppId === expectedWorkerId) throw e2eFailure("Identical App and Worker image IDs");
+    } catch {
+      console.error("[verify:e2e] Parallel verification requires two distinct, valid candidate image IDs");
+      return 2;
+    }
+  }
   const shared = Object.freeze({
     ...e2eSystemEnvironment(source), E2E_SKIP_BUILD: "1", E2E_APP_IMAGE: app,
     E2E_WORKER_IMAGE: worker, E2E_POSTGRES_IMAGE: source.E2E_POSTGRES_IMAGE,
@@ -54,6 +69,9 @@ export async function main({ source = process.env, runGroup = runE2E, log = cons
         verifyPreflight(endpoint, images) {
           const appId = images.get("app");
           const workerId = images.get("worker");
+          if (requireCandidateIds && (appId !== expectedAppId || workerId !== expectedWorkerId)) {
+            throw e2eFailure("Local App or Worker image differs from the verified candidate archive");
+          }
           candidate ??= { endpoint, appId, workerId };
           if (!endpoint || !appId || !workerId || appId === workerId || endpoint !== candidate.endpoint
             || appId !== candidate.appId || workerId !== candidate.workerId) {
