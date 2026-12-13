@@ -27,6 +27,11 @@ import * as history from "./image-history-contract";
 
 export type ImageQueryer = Pick<Prisma.TransactionClient, "$queryRaw">;
 
+// Scope by the immutable requester and mode, not by the IDs a client submits.
+function manualCleanupBy(requesterId: string) {
+  return Prisma.sql`"requesterId" = ${requesterId}::text AND mode IN ('MANUAL_AGE', 'MANUAL_ALL')`;
+}
+
 /** SQL owns locks, the database clock, quota transitions and durable fencing. */
 export class ImageRepository {
   constructor(private readonly queryer?: ImageQueryer) {}
@@ -134,6 +139,22 @@ export class ImageRepository {
   getStorageOverview() {
     return this.query(Prisma.sql`SELECT image_get_storage_overview() AS result`, imageStorageOverviewSchema);
   }
+  getOwnCleanupOverview(requesterId: string) {
+    // Scope before LIMIT, so unrelated jobs cannot push the caller's jobs out of view.
+    return this.query(Prisma.sql`
+      SELECT image_get_storage_overview() || jsonb_build_object(
+        'locations', '[]'::jsonb,
+        'recentJobs', COALESCE((
+          SELECT jsonb_agg(image_maintenance_job_json(j.id) ORDER BY j."createdAt" DESC, j.id DESC)
+          FROM (
+            SELECT id, "createdAt" FROM "ImageMaintenanceJob"
+            WHERE ${manualCleanupBy(requesterId)} AND state <> 'PREVIEW'
+            ORDER BY "createdAt" DESC, id DESC LIMIT 10
+          ) j
+        ), '[]'::jsonb)
+      ) AS result
+    `, imageStorageOverviewSchema);
+  }
   updateStoragePolicy(input: ImageUpdatePolicyInput) {
     return this.query(Prisma.sql`SELECT image_update_storage_policy(${JSON.stringify(input)}::jsonb) AS result`, imagePolicySchema);
   }
@@ -148,6 +169,23 @@ export class ImageRepository {
   }
   cancelMaintenance(input: ImageCancelMaintenanceInput) {
     return this.query(Prisma.sql`SELECT image_cancel_maintenance(${JSON.stringify(input)}::jsonb) AS result`, imageMaintenanceJobSchema);
+  }
+  getOwnCleanupJob(requesterId: string, input: ImageMaintenanceJobInput) {
+    return this.query(Prisma.sql`
+      SELECT (
+        SELECT image_get_maintenance_job(${JSON.stringify(input)}::jsonb)
+        FROM "ImageMaintenanceJob" WHERE id = ${input.jobId}::uuid AND ${manualCleanupBy(requesterId)}
+      ) AS result
+    `, imageMaintenanceJobSchema.nullable());
+  }
+  cancelOwnCleanup(input: ImageCancelMaintenanceInput) {
+    // Check ownership and invoke the existing quota-locking function in one statement.
+    return this.query(Prisma.sql`
+      SELECT (
+        SELECT image_cancel_maintenance(${JSON.stringify(input)}::jsonb)
+        FROM "ImageMaintenanceJob" WHERE id = ${input.jobId}::uuid AND ${manualCleanupBy(input.actorId)}
+      ) AS result
+    `, imageMaintenanceJobSchema.nullable());
   }
   requestQuotaCleanup(input: ImageQuotaCleanupInput) {
     return this.query(Prisma.sql`SELECT image_request_quota_cleanup(${JSON.stringify(input)}::jsonb) AS result`, imageMaintenanceJobSchema.nullable());

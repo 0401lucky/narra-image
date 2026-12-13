@@ -52,6 +52,10 @@ describe("后台基础 UI 原语与路由契约", () => {
       "系统设置",
       "图片存储",
     ]);
+    expect(resolveAdminBreadcrumb("/admin/storage-cleanup").items.map((i) => i.label)).toEqual([
+      "管理台",
+      "图片清理",
+    ]);
     expect(resolveAdminBreadcrumb("/admin/api").title).toBe("开放 API 密钥与速率限制");
   });
 
@@ -59,11 +63,14 @@ describe("后台基础 UI 原语与路由契约", () => {
     const allItems = ADMIN_NAV_GROUPS.flatMap((g) => g.items);
     const channelItem = allItems.find((i) => i.href === "/admin/settings/channels")!;
     const settingsItem = allItems.find((i) => i.href === "/admin/settings")!;
+    const cleanupItem = allItems.find((i) => i.href === "/admin/storage-cleanup")!;
     const moderationItem = allItems.find((i) => i.href === "/admin/moderation")!;
 
     expect(isAdminNavItemActive(channelItem, "/admin/settings/channels")).toBe(true);
     expect(isAdminNavItemActive(settingsItem, "/admin/settings/channels")).toBe(false);
     expect(isAdminNavItemActive(settingsItem, "/admin/settings/storage")).toBe(true);
+    expect(isAdminNavItemActive(cleanupItem, "/admin/storage-cleanup")).toBe(true);
+    expect(isAdminNavItemActive(settingsItem, "/admin/storage-cleanup")).toBe(false);
     expect(isAdminNavItemActive(moderationItem, "/admin/settings/moderation")).toBe(true);
   });
 

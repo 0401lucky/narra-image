@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { ImageStorageError } from "@/lib/storage/image-contract";
 import { ImageRepository, type ImageQueryer } from "@/lib/storage/image-repository";
+import { storageFixtureIds, storageOverview } from "./helpers/storage-management-fixtures";
 
 function reservation() {
   return {
@@ -22,6 +23,29 @@ describe("image repository boundary", () => {
     const parameter = JSON.parse(query.mock.calls[0][0].values[0]);
     expect(parameter.slotBytes).toEqual(["52428800"]);
     expect(parameter).not.toHaveProperty("enabled");
+  });
+
+  it("filters scoped storage jobs by requester and manual mode in the database, including cancellation", async () => {
+    const overview = storageOverview({ locations: [] });
+    const result = Object.fromEntries(Object.entries(overview).filter(([key]) => !["managedEnabled", "writeBackend"].includes(key)));
+    const query = vi.fn().mockResolvedValueOnce([{ result }]).mockResolvedValue([{ result: null }]);
+    const repository = new ImageRepository({ $queryRaw: query } as ImageQueryer);
+    const actorId = "cleanup-admin";
+    const jobId = storageFixtureIds.job;
+    await repository.getOwnCleanupOverview(actorId);
+    await expect(repository.getOwnCleanupJob(actorId, { jobId })).resolves.toBeNull();
+    await expect(repository.cancelOwnCleanup({ actorId, jobId, requestId: storageFixtureIds.request })).resolves.toBeNull();
+    expect(query).toHaveBeenCalledTimes(3);
+    for (const [sql] of query.mock.calls) {
+      expect(sql.text).toContain('"requesterId" = $');
+      expect(sql.text).toContain("mode IN ('MANUAL_AGE', 'MANUAL_ALL')");
+      expect(sql.values).toContain(actorId);
+    }
+    expect(query.mock.calls[0][0].text).toContain("'locations', '[]'::jsonb");
+    for (const [sql] of query.mock.calls.slice(1)) {
+      expect(sql.values).toContain(jobId);
+      expect(sql.text).toContain("WHERE id = $");
+    }
   });
 
   it("rejects an invalid output count before touching the database", async () => {

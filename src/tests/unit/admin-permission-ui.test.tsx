@@ -27,6 +27,7 @@ import { ADMIN_PERMISSIONS, type AdminAccess } from "@/lib/admin-permissions";
 
 const owner: AdminAccess = { isSuperAdmin: true, adminPermissions: [] };
 const readOnly: AdminAccess = { isSuperAdmin: false, adminPermissions: ["users.read"] };
+const cleaner: AdminAccess = { isSuperAdmin: false, adminPermissions: ["storage.cleanup"] };
 
 const ordinary: AdminUserCardData = {
   adminAccessVersion: 0,
@@ -111,6 +112,22 @@ describe("管理员权限配置", () => {
     expect(trigger).toHaveFocus();
   });
 
+  it("可单独为已有管理员追加图片清理，不隐式授予系统设置", async () => {
+    const user = userEvent.setup();
+    showBoard("card");
+    await user.click(screen.getByRole("button", { name: /编辑权限 reviewer/ }));
+    const cleanup = screen.getByRole("checkbox", { name: "图片清理" });
+    expect(cleanup).not.toBeChecked();
+    await user.click(cleanup);
+    expect(screen.getByRole("checkbox", { name: "审核作品" })).toBeChecked();
+    send.mockResolvedValueOnce(Response.json({ data: { user: { id: delegated.id, role: "ADMIN" } } }));
+    await user.click(screen.getByRole("button", { name: "保存权限" }));
+    expect(send).toHaveBeenCalledWith("/api/admin/users/reviewer/role", expect.objectContaining({
+      method: "PATCH",
+      body: JSON.stringify({ role: "ADMIN", permissions: ["works.review", "storage.cleanup"], version: 3 }),
+    }));
+  });
+
   it("已有权限如实回填，清空不能保存，冲突保留编辑，撤销需确认", async () => {
     const user = userEvent.setup();
     showBoard("table");
@@ -179,6 +196,29 @@ describe("受限后台入口", () => {
     await expect(requireAdminPage("/admin/users")).resolves.toBe(readOnly);
   });
 
+  it("仅有图片清理权限时，桌面、移动和快捷跳转直达独立页面而非系统设置", async () => {
+    const user = userEvent.setup();
+    expect(firstAdminPage(cleaner)).toBe("/admin/storage-cleanup");
+    expect(canOpenAdminPage(cleaner, "/admin/storage-cleanup?job=1")).toBe(true);
+    expect(canOpenAdminPage(cleaner, "/admin/settings")).toBe(false);
+    expect(canOpenAdminPage(cleaner, "/admin/settings/storage")).toBe(false);
+    check.mockResolvedValue(cleaner);
+    await expect(requireAdminPage("/admin/settings/storage")).rejects.toThrow("redirect");
+    expect(redirect).toHaveBeenCalledWith("/admin/storage-cleanup");
+    render(<AdminFrame access={cleaner} currentUser={{ id: "cleaner" }}>Test</AdminFrame>);
+    expect(screen.getByRole("link", { name: "图片清理" })).toHaveAttribute("href", "/admin/storage-cleanup");
+    expect(screen.queryByRole("link", { name: "系统设置" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "打开导航菜单" }));
+    const mobile = screen.getByRole("dialog", { name: "后台导航抽屉" });
+    expect(within(mobile).getByRole("link", { name: "图片清理" })).toHaveAttribute("href", "/admin/storage-cleanup");
+    expect(within(mobile).queryByRole("link", { name: "系统设置" })).not.toBeInTheDocument();
+    await user.keyboard("{Escape}{Control>}k{/Control}");
+    const palette = await screen.findByRole("dialog", { name: "后台快捷跳转面板" });
+    expect(within(palette).getAllByRole("button")).toHaveLength(1);
+    await user.click(within(palette).getByRole("button", { name: /图片清理/ }));
+    expect(push).toHaveBeenCalledWith("/admin/storage-cleanup");
+  });
+
   it("侧栏、移动菜单、状态链接和快捷跳转使用同一白名单", async () => {
     const user = userEvent.setup();
     render(
@@ -191,7 +231,7 @@ describe("受限后台入口", () => {
       </AdminFrame>,
     );
     expect(screen.getByRole("link", { name: "用户管理" })).toHaveAttribute("href", "/admin/users");
-    expect(screen.queryByRole("link", { name: /系统设置|生图渠道|就绪|控制台概览/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /图片清理|系统设置|生图渠道|就绪|控制台概览/ })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "打开导航菜单" }));
     const mobile = screen.getByRole("dialog", { name: "后台导航抽屉" });
     expect(within(mobile).getByRole("link", { name: "用户管理" })).toBeInTheDocument();

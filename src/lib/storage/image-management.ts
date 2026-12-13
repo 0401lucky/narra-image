@@ -2,16 +2,18 @@ import "server-only";
 
 import { ZodError } from "zod";
 
-import { AdminAccessError } from "@/lib/admin-permissions";
+import { AdminAccessError, hasAdminPermission, type AdminAccess } from "@/lib/admin-permissions";
 import { getEnv, isManagedImageStorageConfigured } from "@/lib/env";
 import { requireAdminRecord } from "@/lib/server/current-user";
 import { jsonError, jsonOk } from "@/lib/server/http";
 import { ImageStorageError } from "@/lib/storage/image-contract";
+import type { ImageMaintenanceJobInput, ImageStorageOverview } from "@/lib/storage/image-maintenance-types";
 import type { ImageManagementOverview } from "@/lib/storage/image-management-types";
 import { ImageRepository } from "@/lib/storage/image-repository";
 
-export async function getStorageManagementOverview(): Promise<ImageManagementOverview> {
-  const overview = await new ImageRepository().getStorageOverview();
+type StorageAdmin = AdminAccess & { id: string };
+
+function managementOverview(overview: ImageStorageOverview): ImageManagementOverview {
   return {
     ...overview,
     managedEnabled: isManagedImageStorageConfigured(),
@@ -19,12 +21,33 @@ export async function getStorageManagementOverview(): Promise<ImageManagementOve
   };
 }
 
+export async function getStorageManagementOverview(): Promise<ImageManagementOverview> {
+  return managementOverview(await new ImageRepository().getStorageOverview());
+}
+
+// Both the server-rendered page and API must use the same per-admin view.
+export async function getStorageCleanupOverview(admin: StorageAdmin, repository = new ImageRepository()) {
+  if (!hasAdminPermission(admin, "storage.cleanup")) throw new AdminAccessError();
+  return managementOverview(admin.isSuperAdmin
+    ? await repository.getStorageOverview()
+    : await repository.getOwnCleanupOverview(admin.id));
+}
+
+export async function getStorageCleanupJob(admin: StorageAdmin, input: ImageMaintenanceJobInput, repository = new ImageRepository()) {
+  if (!hasAdminPermission(admin, "storage.cleanup")) throw new AdminAccessError();
+  return admin.isSuperAdmin ? repository.getMaintenanceJob(input) : repository.getOwnCleanupJob(admin.id, input);
+}
+
 export async function storageAdminResponse<T>(
-  action: (admin: Awaited<ReturnType<typeof requireAdminRecord>>, repository: ImageRepository) => Promise<T>,
+  permission: "owner" | "storage.cleanup",
+  action: (admin: StorageAdmin, repository: ImageRepository) => Promise<T>,
 ) {
   try {
-    const admin = await requireAdminRecord("owner");
-    return jsonOk(await action(admin, new ImageRepository()), { headers: { "Cache-Control": "no-store" } });
+    const admin = await requireAdminRecord(permission);
+    const result = await action(admin, new ImageRepository());
+    // Only job reads and cancellation can return null. Do not distinguish foreign jobs.
+    if (result === null) return jsonError("清理任务不存在", 404, "IMAGE_MAINTENANCE_NOT_FOUND");
+    return jsonOk(result, { headers: { "Cache-Control": "no-store" } });
   } catch (error) {
     if (error instanceof Error && error.message === "请先登录") {
       return jsonError("请先登录", 401, "STORAGE_UNAUTHENTICATED");

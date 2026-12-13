@@ -310,10 +310,18 @@ body::after {
   -webkit-backdrop-filter: blur(16px);
 }
 
+/* Keep the default display below responsive visibility utilities. */
+@layer components {
+  .admin-topbar-link,
+  .admin-topbar-status,
+  .admin-topbar-user {
+    display: inline-flex;
+  }
+}
+
 .admin-topbar-link,
 .admin-topbar-status,
 .admin-topbar-user {
-  display: inline-flex;
   min-height: 2.25rem;
   align-items: center;
   gap: 0.45rem;

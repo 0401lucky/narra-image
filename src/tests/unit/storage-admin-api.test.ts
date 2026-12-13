@@ -3,12 +3,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
+  ownOverview: vi.fn(), ownJob: vi.fn(), ownCancel: vi.fn(),
   admin: vi.fn(), overview: vi.fn(), policy: vi.fn(), preview: vi.fn(), confirm: vi.fn(), job: vi.fn(), cancel: vi.fn(),
 }));
 vi.mock("@/lib/server/current-user", () => ({ requireAdminRecord: mocks.admin }));
 vi.mock("@/lib/env", () => ({ getEnv: () => ({ IMAGE_STORAGE_BACKEND: "local" }), isManagedImageStorageConfigured: () => true }));
 vi.mock("@/lib/storage/image-repository", () => ({ ImageRepository: class {
   getStorageOverview = mocks.overview;
+  getOwnCleanupOverview = mocks.ownOverview;
+  getOwnCleanupJob = mocks.ownJob;
+  cancelOwnCleanup = mocks.ownCancel;
   updateStoragePolicy = mocks.policy;
   previewCleanup = mocks.preview;
   confirmCleanup = mocks.confirm;
@@ -22,6 +26,8 @@ import { POST as preview } from "@/app/api/admin/storage/cleanup/preview/route";
 import { POST as confirm } from "@/app/api/admin/storage/cleanup/route";
 import { GET as job } from "@/app/api/admin/storage/jobs/[id]/route";
 import { POST as cancel } from "@/app/api/admin/storage/jobs/[id]/cancel/route";
+import { AdminAccessError, hasAdminPermission, type AdminPermission } from "@/lib/admin-permissions";
+import { getStorageCleanupJob, getStorageCleanupOverview } from "@/lib/storage/image-management";
 import { ImageStorageError } from "@/lib/storage/image-contract";
 import { cleanupJob, cleanupPreview, storageFixtureIds, storageOverview, storagePolicy } from "./helpers/storage-management-fixtures";
 
@@ -34,7 +40,7 @@ const confirmInput = { previewId: storageFixtureIds.job, requestId: storageFixtu
 
 beforeEach(() => {
   vi.resetAllMocks();
-  mocks.admin.mockResolvedValue({ id: "trusted-admin" });
+  mocks.admin.mockResolvedValue({ id: "trusted-admin", isSuperAdmin: true, adminPermissions: [] });
   mocks.overview.mockResolvedValue(storageOverview());
   mocks.policy.mockResolvedValue(storagePolicy({ version: 2 }));
   mocks.preview.mockResolvedValue(cleanupPreview());
@@ -62,7 +68,7 @@ describe("image storage administration API", () => {
     response = await call();
     expect(response.status).toBe(403);
     expect(await response.json()).toEqual({ code: "STORAGE_FORBIDDEN", error: "没有管理员权限" });
-    for (const query of [mocks.overview, mocks.policy, mocks.preview, mocks.confirm, mocks.job, mocks.cancel]) expect(query).not.toHaveBeenCalled();
+    for (const query of [mocks.overview, mocks.policy, mocks.preview, mocks.confirm, mocks.job, mocks.cancel, mocks.ownOverview, mocks.ownJob, mocks.ownCancel]) expect(query).not.toHaveBeenCalled();
   });
 
   it("returns exact decimal usage and safe deployment summary without cache", async () => {
@@ -120,5 +126,70 @@ describe("image storage administration API", () => {
     const response = await overview();
     expect(response.status).toBe(500);
     expect(await response.json()).toEqual({ code: "IMAGE_STORAGE_UNAVAILABLE", error: "存储管理暂不可用，请稍后重试" });
+  });
+});
+
+describe("delegated image cleanup", () => {
+  const delegate = { id: "cleanup-admin", isSuperAdmin: false, adminPermissions: ["storage.cleanup"] };
+  const cancelBody = { requestId: storageFixtureIds.request };
+
+  beforeEach(() => {
+    mocks.admin.mockImplementation(async (permission: AdminPermission | "owner") => {
+      if (!hasAdminPermission(delegate, permission)) throw new AdminAccessError();
+      return delegate;
+    });
+    mocks.ownOverview.mockResolvedValue(storageOverview({ locations: [], recentJobs: [cleanupJob()] }));
+    mocks.ownJob.mockResolvedValue(cleanupJob());
+    mocks.ownCancel.mockResolvedValue(cleanupJob({ state: "CANCELLED" }));
+  });
+
+  it("uses the same scoped overview and job lookup for SSR and API, without policy writes", async () => {
+    const view = await getStorageCleanupOverview(delegate);
+    const current = await getStorageCleanupJob(delegate, { jobId: storageFixtureIds.job });
+    expect((await (await overview()).json()).data).toEqual(view);
+    expect((await (await job(new Request(url), context)).json()).data).toEqual(current);
+    expect(mocks.ownOverview).toHaveBeenCalledWith(delegate.id);
+    expect(mocks.ownJob).toHaveBeenCalledWith(delegate.id, { jobId: storageFixtureIds.job, limit: 20 });
+    expect((await policy(request(policyInput, "PATCH"))).status).toBe(403);
+    expect(mocks.policy).not.toHaveBeenCalled();
+    expect(mocks.overview).not.toHaveBeenCalled();
+    expect(mocks.job).not.toHaveBeenCalled();
+  });
+
+  it("does not grant cleanup to existing administrators or reuse access after revocation", async () => {
+    const restricted = { ...delegate, adminPermissions: ["generations.manage"] };
+    await expect(getStorageCleanupOverview(restricted)).rejects.toBeInstanceOf(AdminAccessError);
+    await expect(getStorageCleanupJob(restricted, { jobId: storageFixtureIds.job })).rejects.toBeInstanceOf(AdminAccessError);
+    expect(mocks.ownOverview).not.toHaveBeenCalled();
+    expect(mocks.ownJob).not.toHaveBeenCalled();
+    expect((await preview(request(previewInput))).status).toBe(200);
+    mocks.admin.mockRejectedValueOnce(new AdminAccessError());
+    expect((await confirm(request(confirmInput))).status).toBe(403);
+    expect(mocks.confirm).not.toHaveBeenCalled();
+  });
+
+  it("binds both manual modes and confirmation to this requester, not automated tasks", async () => {
+    for (const mode of ["SCHEDULE", "QUOTA", "SOURCE_RETIREMENT"]) {
+      expect((await preview(request({ ...previewInput, mode }))).status).toBe(400);
+    }
+    expect(mocks.preview).not.toHaveBeenCalled();
+    for (const input of [previewInput, { ...previewInput, mode: "MANUAL_AGE", retentionDays: 10 }]) {
+      expect((await preview(request(input))).status).toBe(200);
+      expect(mocks.preview).toHaveBeenCalledWith({ ...input, actorId: delegate.id });
+    }
+    expect((await confirm(request(confirmInput))).status).toBe(200);
+    expect(mocks.confirm).toHaveBeenCalledWith({ ...confirmInput, actorId: delegate.id });
+    expect((await cancel(request(cancelBody), context)).status).toBe(200);
+    expect(mocks.ownCancel).toHaveBeenCalledWith({ ...cancelBody, actorId: delegate.id, jobId: storageFixtureIds.job });
+    expect(mocks.cancel).not.toHaveBeenCalled();
+  });
+
+  it("treats other requesters' and non-manual jobs as absent, including cancellation", async () => {
+    mocks.ownJob.mockResolvedValueOnce(null);
+    mocks.ownCancel.mockResolvedValueOnce(null);
+    expect((await job(new Request(url), context)).status).toBe(404);
+    expect((await cancel(request(cancelBody), context)).status).toBe(404);
+    expect(mocks.job).not.toHaveBeenCalled();
+    expect(mocks.cancel).not.toHaveBeenCalled();
   });
 });
