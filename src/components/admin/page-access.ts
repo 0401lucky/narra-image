@@ -15,6 +15,7 @@ const ADMIN_PAGES = {
   "/admin/redeem-codes": "redeemCodes.manage",
   "/admin/benefits": "benefits.manage",
   "/admin/prompts": "prompts.manage",
+  "/admin/storage-cleanup": "storage.cleanup",
   "/admin/api": "owner",
   "/admin/settings": "owner",
   "/admin/settings/channels": "owner",

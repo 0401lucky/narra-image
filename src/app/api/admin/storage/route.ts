@@ -1,7 +1,7 @@
-import { getStorageManagementOverview, storageAdminResponse } from "@/lib/storage/image-management";
+import { getStorageCleanupOverview, storageAdminResponse } from "@/lib/storage/image-management";
 
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  return storageAdminResponse(() => getStorageManagementOverview());
+  return storageAdminResponse("storage.cleanup", getStorageCleanupOverview);
 }

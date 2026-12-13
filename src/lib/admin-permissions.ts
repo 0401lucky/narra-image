@@ -12,6 +12,7 @@ export const ADMIN_PERMISSIONS = [
   "redeemCodes.manage",
   "benefits.manage",
   "prompts.manage",
+  "storage.cleanup",
 ] as const;
 
 export type AdminPermission = (typeof ADMIN_PERMISSIONS)[number];
@@ -32,6 +33,7 @@ export const ADMIN_PERMISSION_LABELS: Record<AdminPermission, string> = {
   "redeemCodes.manage": "管理兑换码",
   "benefits.manage": "管理签到福利",
   "prompts.manage": "管理提示词库",
+  "storage.cleanup": "图片清理",
 };
 
 export function normalizeAdminPermissions(keys: readonly string[]): AdminPermission[] {

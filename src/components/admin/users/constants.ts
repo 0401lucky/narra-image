@@ -2,7 +2,10 @@ import type { AdminPermission } from "@/lib/admin-permissions";
 
 export const PERMISSION_GROUPS = [
   { label: "用户与资产", keys: ["users.read", "users.ban", "users.credits"] },
-  { label: "内容与风控", keys: ["works.review", "moderation.read", "generations.manage", "prompts.manage"] },
+  {
+    label: "内容与风控",
+    keys: ["works.review", "moderation.read", "generations.manage", "prompts.manage", "storage.cleanup"],
+  },
   { label: "运营与增长", keys: ["overview.read", "invites.manage", "redeemCodes.manage", "benefits.manage"] },
 ] as const satisfies ReadonlyArray<{ label: string; keys: readonly AdminPermission[] }>;
 
@@ -18,4 +21,5 @@ export const PERMISSION_HELP: Record<AdminPermission, string> = {
   "redeemCodes.manage": "发行兑换码并管理积分兑换活动",
   "benefits.manage": "设置每日签到积分，查看发放记录",
   "prompts.manage": "配置、同步或删除提示词来源",
+  "storage.cleanup": "预览并手动清理全站可回收的历史图片，不含策略设置",
 };

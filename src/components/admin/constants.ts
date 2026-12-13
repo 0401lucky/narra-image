@@ -79,6 +79,12 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
         keywords: ["moderation", "sensitive", "内容风控", "内容审核", "敏感词", "封禁"],
         label: "内容风控",
       },
+      {
+        href: "/admin/storage-cleanup",
+        icon: HardDrive,
+        keywords: ["storage", "cleanup", "图片存储", "清理", "历史图片"],
+        label: "图片清理",
+      },
     ],
   },
   {
@@ -342,6 +348,14 @@ const BREADCRUMB_MAP: Array<{
       items: [{ href: "/admin", label: "管理台" }, { label: "内容风控" }],
       sectionCode: "MODERATION",
       title: "内容风控与拦截记录",
+    },
+  },
+  {
+    match: (p) => p === "/admin/storage-cleanup" || p.startsWith("/admin/storage-cleanup/"),
+    trail: {
+      items: [{ href: "/admin", label: "管理台" }, { label: "图片清理" }],
+      sectionCode: "STORAGE / CLEANUP",
+      title: "图片清理",
     },
   },
   {
