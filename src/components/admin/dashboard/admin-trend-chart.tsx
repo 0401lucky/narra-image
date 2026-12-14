@@ -21,6 +21,7 @@ export function AdminTrendChart({ points }: AdminTrendChartProps) {
   const gradientId = useId();
   const [mode, setMode] = useState<TrendMetricMode>("generations");
   const [hoverIdx, setHoverIdx] = useState<number | null>(null);
+  const [pickedDate, setPickedDate] = useState<string | null>(null);
 
   const chartStats = useMemo(() => {
     const values = points.map((p) =>
@@ -34,8 +35,9 @@ export function AdminTrendChart({ points }: AdminTrendChartProps) {
 
   const width = 640;
   const height = 210;
-  const padLeft = 36;
-  const padRight = 18;
+  // Narrow cards enlarge the axis labels in the SVG coordinate system.
+  const padLeft = Math.max(36, String(chartStats.maxVal).length * 10 + 8);
+  const padRight = 28;
   const padTop = 18;
   const padBottom = 32;
   const innerW = width - padLeft - padRight;
@@ -50,7 +52,7 @@ export function AdminTrendChart({ points }: AdminTrendChartProps) {
       const y = padTop + innerH - ratio * innerH;
       return { point, value, x, y };
     });
-  }, [chartStats.maxVal, innerH, innerW, mode, points]);
+  }, [chartStats.maxVal, innerH, innerW, mode, padLeft, points]);
 
   const linePath = useMemo(() => {
     if (coords.length === 0) return "";
@@ -67,11 +69,13 @@ export function AdminTrendChart({ points }: AdminTrendChartProps) {
     return `${linePath} L ${last.x.toFixed(1)} ${baseY} L ${first.x.toFixed(1)} ${baseY} Z`;
   }, [coords, innerH, linePath]);
 
-  const activeCoord =
-    hoverIdx !== null ? coords[hoverIdx] : coords[coords.length - 1];
+  const hoveredCoord = hoverIdx === null ? undefined : coords[hoverIdx];
+  const pickedCoord = coords.find(({ point }) => point.dateKey === pickedDate);
+  const highlightedCoord = hoveredCoord ?? pickedCoord;
+  const activeCoord = highlightedCoord ?? coords.at(-1);
 
   return (
-    <section className="studio-card p-5 md:p-6">
+    <section className="studio-card @container p-5 md:p-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
           <h2 className="text-base font-semibold text-[var(--ink)] sm:text-lg">
@@ -124,12 +128,12 @@ export function AdminTrendChart({ points }: AdminTrendChartProps) {
         </div>
       ) : null}
 
-      <div className="mt-4 w-full overflow-x-auto">
+      <div className="mt-4 w-full overflow-x-auto overscroll-x-contain">
         <svg
           viewBox={`0 0 ${width} ${height}`}
           role="img"
           aria-label="近 7 日运营趋势折线图"
-          className="h-52 w-full min-w-[420px] select-none"
+          className="h-auto w-full min-w-[420px] select-none @min-[560px]:h-52"
           onMouseLeave={() => setHoverIdx(null)}
         >
           <defs>
@@ -156,7 +160,7 @@ export function AdminTrendChart({ points }: AdminTrendChartProps) {
                   x={padLeft - 8}
                   y={y + 4}
                   textAnchor="end"
-                  className="fill-[#7c6a5a] font-mono text-[10px]"
+                  className="fill-[#7c6a5a] font-mono text-[16px] @min-[560px]:text-[11px]"
                 >
                   {tickVal}
                 </text>
@@ -177,14 +181,16 @@ export function AdminTrendChart({ points }: AdminTrendChartProps) {
           ) : null}
 
           {coords.map((c, idx) => {
-            const isHovered = hoverIdx === idx;
+            const isHighlighted = highlightedCoord === c;
             return (
               <g
                 key={c.point.dateKey}
                 className="cursor-pointer"
                 onMouseEnter={() => setHoverIdx(idx)}
+                // Touch synthesizes mouseleave immediately after click; a selection is not a hover.
+                onClick={() => setPickedDate(c.point.dateKey)}
               >
-                {isHovered ? (
+                {isHighlighted ? (
                   <line
                     x1={c.x}
                     x2={c.x}
@@ -197,8 +203,8 @@ export function AdminTrendChart({ points }: AdminTrendChartProps) {
                 <circle
                   cx={c.x}
                   cy={c.y}
-                  r={isHovered ? 5.5 : 4}
-                  fill={isHovered ? "#c85a32" : "#ffffff"}
+                  r={isHighlighted ? 5.5 : 4}
+                  fill={isHighlighted ? "#c85a32" : "#ffffff"}
                   stroke="#c85a32"
                   strokeWidth={2.2}
                 />
@@ -207,8 +213,8 @@ export function AdminTrendChart({ points }: AdminTrendChartProps) {
                   y={height - 10}
                   textAnchor="middle"
                   className={cn(
-                    "font-mono text-[11px]",
-                    isHovered ? "fill-[#21170f] font-semibold" : "fill-[#7c6a5a]",
+                    "font-mono text-[16px] @min-[560px]:text-[11px]",
+                    isHighlighted ? "fill-[#21170f] font-semibold" : "fill-[#7c6a5a]",
                   )}
                 >
                   {c.point.label}
@@ -225,6 +231,11 @@ export function AdminTrendChart({ points }: AdminTrendChartProps) {
           })}
         </svg>
       </div>
+      {points.length > 0 && (
+        <p className="mt-1 text-center text-xs text-[var(--ink-soft)] @min-[420px]:hidden">
+          左右滑动查看完整趋势
+        </p>
+      )}
     </section>
   );
 }
