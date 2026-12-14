@@ -695,6 +695,19 @@
       "documentation": { "envExample": true, "readme": true }
     },
     {
+      "name": "IMGBED_DIRECT_ENABLED",
+      "owner": "worker",
+      "type": "boolean",
+      "default": false,
+      "requiredInProduction": false,
+      "secret": false,
+      "phase": "runtime",
+      "constraints": { "requiresWhenEnabled": ["IMAGE_STORAGE_MANAGED_ENABLED", "IMGBED_BASE_URL", "IMGBED_UPLOAD_TOKEN"] },
+      "consumers": ["worker", "compose"],
+      "allowedReadPaths": ["worker/internal/worker/config.go"],
+      "documentation": { "envExample": true, "readme": true }
+    },
+    {
       "name": "IMGBED_ARCHIVE_ENABLED",
       "owner": "worker",
       "type": "boolean",

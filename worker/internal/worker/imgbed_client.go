@@ -10,6 +10,7 @@ import (
 	"io"
 	"mime/multipart"
 	"net/http"
+	"net/textproto"
 	"net/url"
 	"regexp"
 	"strings"
@@ -94,6 +95,17 @@ func (client imgBedClient) upload(ctx context.Context, baseURL, token string, ci
 	ctx, cancel := context.WithTimeout(ctx, imgBedTimeout)
 	defer cancel()
 	fileID := imgBedArchiveFileID(ciphertext)
+	if err := client.postFile(ctx, baseURL, token, fileID, "application/octet-stream", ciphertext); err != nil {
+		return "", err
+	}
+	if _, err := client.read(ctx, baseURL, fileID, int64(len(ciphertext)), ciphertext); err != nil {
+		return "", err
+	}
+	return fileID, nil
+}
+
+// fileID and mimeType are generated internally. Never send provider filenames.
+func (client imgBedClient) postFile(ctx context.Context, baseURL, token, fileID, mimeType string, payload []byte) error {
 	// One non-replayable request only. ImgBed itself splits Telegram documents over 16 MiB.
 	params := url.Values{
 		"uploadChannel": {"telegram"}, "autoRetry": {"false"}, "serverCompress": {"false"},
@@ -103,29 +115,32 @@ func (client imgBedClient) upload(ctx context.Context, baseURL, token string, ci
 	// Only buffer multipart framing, not a second copy of a potentially 50 MiB document.
 	var framing bytes.Buffer
 	form := multipart.NewWriter(&framing)
-	if _, err := form.CreateFormFile("file", strings.TrimPrefix(fileID, imgBedFolder+"/")); err != nil {
-		return "", errImgBedUpload
+	if _, err := form.CreatePart(textproto.MIMEHeader{
+		"Content-Disposition": {fmt.Sprintf(`form-data; name="file"; filename="%s"`, strings.TrimPrefix(fileID, imgBedFolder+"/"))},
+		"Content-Type":        {mimeType},
+	}); err != nil {
+		return errImgBedUpload
 	}
 	split := framing.Len()
 	if err := form.Close(); err != nil {
-		return "", errImgBedUpload
+		return errImgBedUpload
 	}
-	body := io.MultiReader(bytes.NewReader(framing.Bytes()[:split]), bytes.NewReader(ciphertext),
+	body := io.MultiReader(bytes.NewReader(framing.Bytes()[:split]), bytes.NewReader(payload),
 		bytes.NewReader(framing.Bytes()[split:]))
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, strings.TrimSuffix(baseURL, "/")+"/upload?"+params.Encode(), body)
 	if err != nil {
-		return "", errImgBedUpload
+		return errImgBedUpload
 	}
-	req.ContentLength = int64(framing.Len() + len(ciphertext))
+	req.ContentLength = int64(framing.Len() + len(payload))
 	req.Header.Set("Content-Type", form.FormDataContentType())
 	req.Header.Set("Authorization", "Bearer "+token)
 	res, err := client.Do(req)
 	if err != nil {
-		return "", errImgBedUpload
+		return errImgBedUpload
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK || res.ContentLength > imgBedResponseLimit {
-		return "", errImgBedUpload
+		return errImgBedUpload
 	}
 	data, err := io.ReadAll(io.LimitReader(res.Body, imgBedResponseLimit+1))
 	var result []struct {
@@ -135,12 +150,9 @@ func (client imgBedClient) upload(ctx context.Context, baseURL, token string, ci
 	// Never resolve URLs supplied by ImgBed, including optional publicUrl or a renamed collision.
 	if err != nil || len(data) > imgBedResponseLimit || json.Unmarshal(data, &result) != nil || len(result) != 1 ||
 		result[0].Src != "/file/"+fileID || len(result[0].ExpiresAt) > 0 {
-		return "", errImgBedUpload
+		return errImgBedUpload
 	}
-	if _, err := client.read(ctx, baseURL, fileID, int64(len(ciphertext)), ciphertext); err != nil {
-		return "", err
-	}
-	return fileID, nil
+	return nil
 }
 
 // Recovery is a read-only operation with no access to the upload credential.
@@ -154,6 +166,10 @@ func (client imgBedClient) read(ctx context.Context, baseURL, fileID string, max
 		maxBytes <= int64(imgBedArchiveOverhead) || maxBytes > imgBedMaxCiphertextBytes {
 		return nil, errImgBedRead
 	}
+	return client.readFile(ctx, baseURL, fileID, maxBytes, expected, "")
+}
+
+func (client imgBedClient) readFile(ctx context.Context, baseURL, fileID string, maxBytes int64, expected []byte, mimeType string) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(baseURL, "/")+"/file/"+fileID, nil)
 	if err != nil {
 		return nil, errImgBedRead
@@ -166,6 +182,9 @@ func (client imgBedClient) read(ctx context.Context, baseURL, fileID string, max
 	}
 	defer res.Body.Close()
 	encoding := res.Header.Get("Content-Encoding")
+	if mimeType != "" && !strings.EqualFold(strings.TrimSpace(strings.SplitN(res.Header.Get("Content-Type"), ";", 2)[0]), mimeType) {
+		return nil, errImgBedRead
+	}
 	if res.StatusCode != http.StatusOK || res.ContentLength > maxBytes || res.Header.Get("Content-Range") != "" ||
 		(encoding != "" && !strings.EqualFold(encoding, "identity")) {
 		return nil, errImgBedRead

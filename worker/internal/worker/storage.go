@@ -38,6 +38,7 @@ const (
 	MediaStorageB64      MediaStorage = "B64"
 	MediaStorageS3       MediaStorage = "S3"
 	MediaStorageLocal    MediaStorage = "LOCAL"
+	MediaStorageImgBed   MediaStorage = "IMGBED"
 	MediaStorageUpstream MediaStorage = "UPSTREAM"
 )
 
@@ -108,6 +109,13 @@ func NewStorage(ctx context.Context, cfg Config) (*Storage, error) {
 
 func (s *Storage) PersistImage(ctx context.Context, userID string, data []byte, extension string, mimeType string) (PersistedMedia, error) {
 	if s.cfg.ImageStorageManagedEnabled {
+		// Only a live generated slot may use the direct destination. References,
+		// imports and historical backfills always follow their original policy.
+		if _, output := ctx.Value(imageOutputObjectContextKey{}).(imageOutputObjectContext); output && s.cfg.ImgBedDirectEnabled {
+			if media, ok := s.persistImgBedOutput(ctx, data); ok {
+				return media, nil
+			}
+		}
 		// Managed admission and IO failures must retain their ledger semantics;
 		// neither legacy flag permits an unaccounted database fallback here.
 		return s.persistManagedImage(ctx, userID, data)

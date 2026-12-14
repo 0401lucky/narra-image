@@ -102,6 +102,11 @@ pnpm dev
   可在最高管理员的「系统设置 → 图片存储」开启，不替换当前存储。保存后台配置前的 Worker 环境变量：
   `IMGBED_ARCHIVE_ENABLED`、`IMGBED_BASE_URL`、
   `IMGBED_UPLOAD_TOKEN`。
+- 原图直传由 Worker 的 `IMGBED_DIRECT_ENABLED` 设为 `true` 单独启用，要求关闭
+  `IMGBED_ARCHIVE_ENABLED`，并保留受管理存储。使用上述部署地址和上传令牌。
+  后台保存过图床设置时，部署直传开关失效。新生成图（含私图）使用随机公开链接，
+  持有链接即可查看。上传并逐字节回读成功后只存链接和元数据，失败回退到受管理存储。
+  直传结果不占本地图片额度，删除作品不会撤回外链。历史图、参考图和视频沿用原路径。
 - 内容审核：`MODERATION_ENABLED`（总开关，默认关闭）、
   `MODERATION_SENSITIVE_WORDS_ENABLED`、`MODERATION_AI_ENABLED`、
   `MODERATION_BASE_URL`、`MODERATION_API_KEY`、`MODERATION_MODEL`、

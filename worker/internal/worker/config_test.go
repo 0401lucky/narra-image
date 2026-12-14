@@ -221,6 +221,7 @@ func setRequiredConfigEnv(t *testing.T, mode RuntimeMode) {
 	t.Setenv("WORKER_RUNTIME_MODE", string(mode))
 	t.Setenv("ENABLE_DATABASE_IMAGE_STORAGE", "")
 	t.Setenv("IMGBED_ARCHIVE_ENABLED", "")
+	t.Setenv("IMGBED_DIRECT_ENABLED", "")
 	t.Setenv("IMAGE_STORAGE_MANAGED_ENABLED", "false")
 	t.Setenv("IMAGE_STORAGE_BACKEND", "s3")
 }
