@@ -27,6 +27,7 @@ async function loadCreatorEditor() {
 
 export default async function AdminBenefitsPage(props: AdminBenefitsPageProps) {
   const admin = await requireAdminPage("/admin/benefits");
+  const access = { isSuperAdmin: admin.isSuperAdmin, adminPermissions: admin.adminPermissions };
   const { tab: requested, ...query } = (await props.searchParams) ?? {};
   const tab = creatorBenefitsTabSchema.safeParse(requested).data ?? "rules";
   const activeHref = BENEFITS_TABS.find((item) => item.value === tab)?.href ?? "/admin/benefits";
@@ -58,11 +59,11 @@ export default async function AdminBenefitsPage(props: AdminBenefitsPageProps) {
           ) : <Alert>激励规则暂不可用，请确认数据库迁移已完成并刷新。</Alert>
         ) : null}
         {tab === "check-in" ? <CheckInPanel canReadUsers={hasAdminPermission(admin, "users.read")} /> : null}
-        {tab === "ledger" || tab === "audit" ? <CreatorHistory tab={tab} query={query} /> : null}
+        {tab === "ledger" || tab === "audit" ? <CreatorHistory tab={tab} query={query} access={access} /> : null}
         {tab === "risk" ? (
           <CreatorRiskPanel
             key={JSON.stringify(risk)}
-            access={{ isSuperAdmin: admin.isSuperAdmin, adminPermissions: admin.adminPermissions }}
+            access={access}
             initialFilters={risk}
           />
         ) : null}
