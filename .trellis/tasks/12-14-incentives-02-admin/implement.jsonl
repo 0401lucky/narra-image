@@ -1,0 +1,4 @@
+{"file":".trellis/spec/frontend/admin-console.md","reason":"遵守后台授权、脱敏、交互组件和批量审核返回契约。"}
+{"file":".trellis/spec/frontend/component-guidelines.md","reason":"沿用项目组件组合、交互与可访问性规范。"}
+{"file":".trellis/spec/frontend/type-safety.md","reason":"约束 Zod 输入、枚举和服务端到客户端的序列化边界。"}
+{"file":".trellis/spec/frontend/quality-guidelines.md","reason":"执行组件、路由、隔离数据库与构建验证，区分实际执行和跳过。"}

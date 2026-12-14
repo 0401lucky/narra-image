@@ -1,0 +1,5 @@
+{"file":".trellis/spec/frontend/quality-guidelines.md","reason":"执行组件、路由、隔离数据库与构建验证，区分实际执行和跳过。"}
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"核对业务事件、数据库事务、服务投影和 UI 之间的契约。"}
+{"file":".trellis/spec/frontend/admin-console.md","reason":"遵守后台授权、脱敏、交互组件和批量审核返回契约。"}
+{"file":".trellis/spec/frontend/public-work-data.md","reason":"保护作者与公开作品数据边界及显式提示词授权。"}
+{"file":".trellis/spec/operations/release-hardening.md","reason":"追加式迁移，使用隔离验证入口并检查旧库兼容。"}

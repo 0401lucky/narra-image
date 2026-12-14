@@ -1,0 +1,5 @@
+{"file":".trellis/spec/guides/cross-layer-thinking-guide.md","reason":"核对业务事件、数据库事务、服务投影和 UI 之间的契约。"}
+{"file":".trellis/spec/guides/code-reuse-thinking-guide.md","reason":"复用已有签到和积分能力，避免重复维护结算规则。"}
+{"file":".trellis/spec/operations/release-hardening.md","reason":"追加式迁移，使用隔离验证入口并检查旧库兼容。"}
+{"file":".trellis/spec/frontend/type-safety.md","reason":"约束 Zod 输入、枚举和服务端到客户端的序列化边界。"}
+{"file":".trellis/spec/frontend/quality-guidelines.md","reason":"执行组件、路由、隔离数据库与构建验证，区分实际执行和跳过。"}

@@ -1,0 +1,5 @@
+{"file":".trellis/spec/frontend/component-guidelines.md","reason":"沿用项目组件组合、交互与可访问性规范。"}
+{"file":".trellis/spec/frontend/state-management.md","reason":"保证余额、进度、明细刷新与用户切换后的状态一致。"}
+{"file":".trellis/spec/frontend/public-work-data.md","reason":"保护作者与公开作品数据边界及显式提示词授权。"}
+{"file":".trellis/spec/frontend/type-safety.md","reason":"约束 Zod 输入、枚举和服务端到客户端的序列化边界。"}
+{"file":".trellis/spec/frontend/quality-guidelines.md","reason":"执行组件、路由、隔离数据库与构建验证，区分实际执行和跳过。"}
