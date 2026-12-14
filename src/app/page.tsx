@@ -1,7 +1,6 @@
 import Link from "next/link";
-import { unstable_cache } from "next/cache";
 
-import { serializeUser } from "@/lib/prisma-mappers";
+import { getFeaturedGallery } from "@/lib/server/featured-gallery";
 import { SiteHeader } from "@/components/marketing/site-header";
 import { FeaturedGallery } from "@/components/marketing/featured-gallery";
 import { CapabilitySection } from "@/components/marketing/homepage/capability-section";
@@ -9,61 +8,15 @@ import { HomeFooter } from "@/components/marketing/homepage/home-footer";
 import { HomeHero } from "@/components/marketing/homepage/home-hero";
 import { HomeMotionProvider } from "@/components/marketing/homepage/home-motion-provider";
 import { HomeReveal } from "@/components/marketing/homepage/home-reveal";
-import { GALLERY_PAGE_SIZE } from "@/components/marketing/homepage/gallery-constants";
+import { HOME_GALLERY_LIMIT } from "@/components/marketing/homepage/gallery-constants";
 import styles from "@/components/marketing/homepage/homepage.module.css";
 import "@/components/marketing/homepage/fonts.css";
 
 // 首页依赖登录态与精选作品运行时数据，不在构建阶段预渲染。
 export const dynamic = "force-dynamic";
 
-type FeaturedPage = Awaited<
-  ReturnType<typeof import("@/lib/server/works").listFeaturedWorksPage>
->;
-type FeaturedBootstrap = { page: FeaturedPage; failed: boolean };
-
-const EMPTY_FEATURED_PAGE: FeaturedPage = {
-  hasMore: false,
-  items: [],
-  nextCursor: null,
-};
-
-// 匿名缓存不含账户数据；登录后的点赞快照必须按 viewer 单独读取。
-const getAnonymousFeaturedPage = unstable_cache(
-  async (limit: number) => {
-    const { listFeaturedWorksPage } = await import("@/lib/server/works");
-    return listFeaturedWorksPage({ limit });
-  },
-  ["featured-home-anonymous"],
-  { revalidate: 60, tags: ["featured-works"] },
-);
-
-async function getHomeUserRecord() {
-  try {
-    const { getCurrentUserRecord } = await import("@/lib/server/current-user");
-    return await getCurrentUserRecord();
-  } catch (error) {
-    console.error("[Home] Failed to load current user", error);
-    return null;
-  }
-}
-
-async function getHomeFeaturedPage(userId?: string | null): Promise<FeaturedBootstrap> {
-  try {
-    if (!userId) {
-      return { page: await getAnonymousFeaturedPage(GALLERY_PAGE_SIZE), failed: false };
-    }
-    const { listFeaturedWorksPage } = await import("@/lib/server/works");
-    return { page: await listFeaturedWorksPage({ limit: GALLERY_PAGE_SIZE, viewerId: userId }), failed: false };
-  } catch (error) {
-    console.error("[Home] Failed to load featured works", error);
-    return { page: EMPTY_FEATURED_PAGE, failed: true };
-  }
-}
-
 export default async function Home() {
-  const user = await getHomeUserRecord();
-  const currentUser = user ? serializeUser(user) : null;
-  const { page: featuredPage, failed } = await getHomeFeaturedPage(user?.id);
+  const { currentUser, page: featuredPage, failed } = await getFeaturedGallery(HOME_GALLERY_LIMIT);
 
   return (
     <HomeMotionProvider>
@@ -83,6 +36,7 @@ export default async function Home() {
             </div>
             <FeaturedGallery
               key={currentUser?.id ?? "guest"}
+              variant="preview"
               works={featuredPage.items}
               initialHasMore={featuredPage.hasMore}
               initialNextCursor={featuredPage.nextCursor}

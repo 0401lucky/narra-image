@@ -8,7 +8,7 @@ import { FeaturedGallery } from "@/components/marketing/featured-gallery";
 import { GALLERY_MESSAGES, GALLERY_REQUEST_TIMEOUT_MS } from "@/components/marketing/homepage/gallery-constants";
 import { useWorkLike } from "@/components/marketing/homepage/hooks/use-work-like";
 
-import { createGalleryWork, deferred, galleryCursor, galleryPage, galleryWorks, jsonResponse } from "./helpers/gallery-fixtures";
+import { createGalleryWork, deferred, galleryCursor, galleryWorks, jsonResponse } from "./helpers/gallery-fixtures";
 
 beforeEach(() => {
   router.push.mockReset();
@@ -137,17 +137,15 @@ describe("real gallery like command", () => {
     expect(router.push).not.toHaveBeenCalled();
   });
 
-  it("retains appended cards and local likes on same-viewer refresh but resets on an actual viewer key", async () => {
-    vi.mocked(fetch)
-      .mockResolvedValueOnce(jsonResponse(galleryPage(galleryWorks(17))))
-      .mockResolvedValueOnce(jsonResponse({ data: { likeCount: 21, liked: true } }));
+  it("retains current-page cards and local likes on refresh but resets on an actual viewer key", async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(jsonResponse({ data: { likeCount: 21, liked: true } }));
     const { rerender } = render(<FeaturedGallery key="viewer-a" works={galleryWorks(1)} initialHasMore initialNextCursor={galleryCursor(1)} isAuthenticated />);
-    fireEvent.click(screen.getByRole("button", { name: "加载更多" }));
-    await waitFor(() => expect(screen.getAllByRole("link", { name: /^查看作品/ })).toHaveLength(32));
+    expect(screen.getByRole("link", { name: "下一页" })).toHaveAttribute("href", `/featured?cursor=${galleryCursor(1)}`);
     fireEvent.click(screen.getByRole("button", { name: "点赞 title-work_1" }));
     await waitFor(() => expect(screen.getByRole("button", { name: "取消点赞 title-work_1" })).toHaveTextContent("21"));
     rerender(<FeaturedGallery key="viewer-a" works={galleryWorks(1)} isAuthenticated />);
-    expect(screen.getAllByRole("link", { name: /^查看作品/ })).toHaveLength(32);
+    expect(screen.getAllByRole("link", { name: /^查看作品/ })).toHaveLength(16);
+    expect(screen.queryByRole("link", { name: "下一页" })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "取消点赞 title-work_1" })).toHaveTextContent("21");
     rerender(<FeaturedGallery key="viewer-b" works={galleryWorks(1)} isAuthenticated />);
     expect(screen.getAllByRole("link", { name: /^查看作品/ })).toHaveLength(16);

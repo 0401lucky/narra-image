@@ -29,16 +29,16 @@ describe("Home server bootstrap", () => {
     expect(dynamic).toBe("force-dynamic");
     expect(mocks.cache).toHaveBeenCalledWith(["featured-home-anonymous"], { revalidate: 60, tags: ["featured-works"] });
     render(await Home());
-    expect(mocks.feed).toHaveBeenCalledWith({ limit: 16 });
+    expect(mocks.feed).toHaveBeenCalledWith({ limit: 8 });
     const props = mocks.gallery.mock.calls.at(-1)![0] as ComponentProps<typeof FeaturedGallery>;
-    expect(props).toMatchObject({ works: [], initialError: false, isAuthenticated: false });
+    expect(props).toMatchObject({ variant: "preview", works: [], initialError: false, isAuthenticated: false });
     expect(screen.getByText("固定三场景")).toBeInTheDocument();
   });
 
   it("uses uncached viewer-qualified data and an explicit home header for a signed-in account", async () => {
     mocks.currentUser.mockResolvedValue(createPrivacyUser("viewer-next"));
     render(await Home());
-    expect(mocks.feed).toHaveBeenCalledWith({ limit: 16, viewerId: "viewer-next" });
+    expect(mocks.feed).toHaveBeenCalledWith({ limit: 8, viewerId: "viewer-next" });
     expect(mocks.gallery.mock.calls.at(-1)![0]).toMatchObject({ isAuthenticated: true });
     expect(mocks.header.mock.calls.at(-1)![0]).toMatchObject({ variant: "home", activeHref: "/", currentUser: { id: "viewer-next" } });
   });
@@ -56,7 +56,7 @@ describe("Home server bootstrap", () => {
     vi.spyOn(console, "error").mockImplementation(() => {});
     mocks.currentUser.mockRejectedValue(new Error("synthetic auth unavailable"));
     render(await Home());
-    expect(mocks.feed).toHaveBeenCalledWith({ limit: 16 });
+    expect(mocks.feed).toHaveBeenCalledWith({ limit: 8 });
     expect(mocks.header.mock.calls.at(-1)![0]).toMatchObject({ currentUser: null });
   });
 });
