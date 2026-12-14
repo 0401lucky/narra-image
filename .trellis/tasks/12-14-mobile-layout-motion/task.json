@@ -1,0 +1,30 @@
+{
+  "id": "mobile-layout-motion",
+  "name": "mobile-layout-motion",
+  "title": "手机端布局与动效第一批",
+  "description": "修复后台概览、个人中心和手机顶栏的窄屏裁切，优化头像菜单与创作台生成记录切换。",
+  "status": "planning",
+  "dev_type": null,
+  "scope": "frontend",
+  "package": null,
+  "priority": "P1",
+  "creator": "Aries",
+  "assignee": "Aries",
+  "createdAt": "2026-12-14",
+  "completedAt": null,
+  "branch": "codex/mobile-layout-motion",
+  "base_branch": "main",
+  "worktree_path": null,
+  "commit": null,
+  "pr_url": null,
+  "subtasks": [],
+  "children": [
+    "12-14-mobile-admin-overview",
+    "12-14-mobile-user-shell-motion",
+    "12-14-studio-history-group-motion"
+  ],
+  "parent": null,
+  "relatedFiles": [],
+  "notes": "",
+  "meta": {}
+}

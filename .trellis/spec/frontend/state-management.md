@@ -132,6 +132,7 @@ if (stored.length === 0 && orphans.length > 0) {
 4. **Good / Base / Bad**：
    - Good：点击左栏记录仅切换右栏 `生成结果`；`router.refresh()` 到达时仅通过 `recordState.receivedInitial !== initialGenerations` 在渲染期窄合并同 ID 媒体事实，并通过 `hiddenIdsRef` 阻止本地已隐藏记录复活。
    - Base：历史对话内/孤儿图片任务因 `studioHiddenAt IS NULL` 自动展示在扁平记录中，无需回填迁移；旧 `/api/me/conversations/*` 路由保留兼容。
+   - 换组过渡只消费当前用户主动选中不同记录的意图。轮询、删除回退、刷新和同项重复选择不触发；过渡仅装饰当前组，不保留可点、可下载的旧图或重挂草稿，也不覆盖原生成显影状态。
    - Bad：在 `isImage()` 中用非空 `isIdentity(value.url)` 校验已清理图片导致 `cleaned` 更新被丢弃；或在 `IMAGE_TO_IMAGE` 链路硬编码 `count = 1` / 按次而非按张扣费。
 5. **必需测试**：`src/tests/unit/studio-generations-api.test.ts`、`src/tests/unit/credits.test.ts`、`src/tests/unit/parse-generate-request.test.ts`、`src/tests/unit/generation-item.test.ts`、`src/tests/unit/generator-studio-{conversations,edit,feedback,origins,ratio,retry-cancel,session-history,canvas}.test.tsx`、`worker/internal/worker/{generation_test.go,gateway_test.go}`。
 6. **错误 vs 正确**：
