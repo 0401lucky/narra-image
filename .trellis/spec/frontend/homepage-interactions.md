@@ -6,9 +6,8 @@
 
 ## 2. 入口与签名
 
-- `Home` 保持动态 Server Component，匿名精选使用 60 秒标签缓存；登录用户带 `viewerId` 独立读取。
-- `FeaturedGallery({ works, initialHasMore?, initialNextCursor?, initialError?, isAuthenticated? })` 接收共享 `SerializedFeaturedWork[]`，父页面以 `currentUser?.id ?? "guest"` 为 key。
-- `useFeaturedGallery()` 返回普通命令 `loadMore(source?: "manual" | "auto")`；按钮和 IntersectionObserver 调用同一个命令，不从按钮调用 effect-only 回调。
+- `Home` 与 `/featured?cursor=...` 为动态 Server Component，复用公开精选读取及 `SerializedFeaturedWork[]`；匿名**首屏**使用 60 秒标签缓存（按 limit 隔离），登录按 `viewerId` 独立读取。游标页不为任意 URL 创建缓存条目。
+- `FeaturedGallery` 按首页橱窗及完整列表两种场景使用。完整列表由服务器消费已有复合游标，以 viewer / cursor 区分页面状态；客户端不自行解码或另排序。
 - `requestGalleryJson(url, { controller, method? }): Promise<unknown>` 统一约束 fetch 和 JSON 解析；`useWorkLike()` 独立持有每张作品的真实点赞结果。
 - `SiteHeader`、`HeaderShell`、`MobileNav` 的 `variant` 为 `"default" | "home"`，默认分支保留既有行为。
 
@@ -16,11 +15,12 @@
 
 ### 精选与提示词
 
-- 每页 16 项、首页最多 72 个唯一 ID。按返回顺序合并，不在客户端解码或另排服务端复合游标。
+- 首页不发续页请求。服务端最多取 8 件，1024px 起展示最多 8 件；下方断点最多 4 件并从交互树隐藏第 5–8 件。只在当前屏还有作品时显示「查看全部精选」。
+- `/featured` 每页 16 件、按入选时间和 ID 倒序；明确下一页和返回第一页，无首页 72 件上限。忽略不可公开作品；不能用个人作品页替代。
 - `featuredPageResponseSchema` 校验分页响应，`featuredWorkResponseSchema` 将缺失的公开权限标记默认设为 `false`，`workLikeResponseSchema` 校验点赞 ACK。公开数据规则见 [Public Work Data](./public-work-data.md)。
-- 挂载后的数组、游标和点赞结果属于本地会话；同用户 `router.refresh()` 不覆盖它们。实际 viewer 改变通过父 key 重挂载隔离。
-- 同步 ref 持有请求锁和权威快照。下一游标必须在释放锁前提交，不能依赖 React render/transition 何时完成。
-- 首次读取失败与真实空画廊分开。后续请求失败保留作品与重试游标；失败或仅返回重复记录时暂停自动翻页，保留显式操作。
+- 同一 viewer/游标内的卡片以 ID 保持交互身份；点赞仍以其自身 ACK 更新，不因查看大图重置。不同 viewer 或翻页应隔离本地交互。
+- 页面读取失败、非法游标、无作品和无下一页是不同状态；失败允许重试当前页或回第一页。
+- 详情与原图放大是独立控制。抽屉的可滚动文本、复制、做同款和点赞不借由事件冒泡触发导航；无原图时详情仍可达。大图在卡片上层展示，每次只由最上层弹框管理键盘与滚动锁；关闭还原滚动和焦点，触发按钮已隐藏或移除则回到图库。
 - 复制使用完整、获准公开的正向提示词；`usePromptClipboard({ text, identity })` 返回 `idle | copying | copied | manual`。权限拒绝、无 Clipboard API 或 5 秒等待超时进入可选择的完整文本降级，不能提前显示成功。
 - 做同款仅使用现有 `/create?prompt=`，不附带负向提示词、模型、参考图、会话创建或运行请求。匿名用户登录后返回重选，不添加暗中续接；保留画布模式，手动切回对话查看预填。
 - 已批准的画廊链接预算由 `GALLERY_REMIX_MAX_TARGET_BYTES = 8192` 单点定义。先用原始全文构造 `/create?prompt=${encodeURIComponent(prompt)}`，编码成功后结果全为 ASCII，其 length 就是请求目标字节数；必须计入路径/query 前缀。不超过预算才渲染预填链接，超过预算或孤立 surrogate 编码失败则改用完整复制／手动粘贴，不改写或静默截断原文。
@@ -49,28 +49,25 @@
 
 | 条件 | 结果 |
 | --- | --- |
-| 按钮与 observer 同 tick 请求 | 一次在途请求，不重放旧游标 |
-| 相同/已消费游标，分页形状错误 | 保留已有数据并显示可重试错误 |
-| 合法下一页仅重复 ID | 推进服务端游标但暂停自动循环，允许手动继续 |
-| 已达 72 / 服务端已结束 | 分别标注展示上限 / 当前精选结束，不伪造总量 |
-| fetch 或 JSON 15 秒未完成 | 中断等待、释放 loading/锁；即使底层忽略 abort 也拒绝迟到状态写入 |
+| 首页作品超出当前断点容量 | 「查看全部精选」通往 /featured，不触发自动分页 |
+| 公开列表无效游标 / 请求失败 / 末页 | 明确恢复入口 / 保留当前页重试 / 不提供下一页 |
+| 点赞 fetch 或 JSON 15 秒未完成 | 中断等待、释放锁；即使底层忽略 abort 也拒绝迟到状态写入 |
 | 点赞 401 / 非法 ACK / 请求失败 | 沿用登录跳转 / 保留原状态并如实报错；不自动重试切换式 PUT |
 | 公开标记 false/缺失或文本空白 | 不提供提示词复制/做同款，不请求隐藏详情绕过权限 |
 | 场景图片失败/超时 | 保留一致的已提交图像与文案，提示错误；不冒充场景加载成功 |
 | 全文编码请求目标超过 8192 字节或编码失败 | 不渲染预填 href；保留原文复制、明确手动粘贴说明及无 query 的普通创作台/登录入口 |
-| observer 不可用或抛错 | 内容仍可见，手动分页仍可用 |
 | 减少动效、暂停、离屏、隐藏标签或卸载 | 停止对应装饰工作，主要按钮仍可操作 |
 
 ## 5. Good / Base / Bad
 
-- 同 viewer 刷新时，历史图片迁移/清理的 image/availability 是允许持续合并的窄事实。`useFeaturedGallery` 用同 ID、有界、按值去重的媒体覆盖更新卡片与当前详情，保留原分页/ref/游标/点赞及在途请求；不能把最新首屏数组当整页状态重置。测试覆盖 available→available URL 更新、翻页竞争与 cleaned 单调性。
-- Good：延迟提交的 React 渲染期间再触发翻页，仍请求下一正确游标；账户切换不显示上个账户的点赞状态。
+- 同 viewer / 游标得到新 SSR 快照时以新公开范围为准；同 ID 保留本地点赞确认并保护已清理状态，已撤下作品或撤销公开的提示词立即从视图撤回。旧重试不得覆盖更新的 SSR；查看中的图片不可用时关闭大图。
+- Good：在桌面悬停和触摸状态实测，动画仍运行，真实命中详情、放大、提示词等独立控件。
 - Base：桌面四列 4:5 缩略图居中裁切，详情继续使用完整原图；鼠标、触摸和键盘能分别查看、点赞、展开、复制。
 - Bad：把未公开提示词说明当作可用 Prompt；将错误页当空数据；每张卡片建立无限 idle RAF；用静态截图证明动画生命周期。
 
 ## 6. 必需测试与动效检查
 
-- `featured-gallery.test.tsx`、`use-featured-gallery.test.tsx`、`featured-gallery-likes.test.tsx`、`featured-response-validation.test.ts`：页数/上限、同步竞争、延迟渲染、循环游标、异常/超时/忽略 abort、viewer 切换、完整公开文案及独立控制。
+- 精选组件、入口及响应契约测试覆盖 4/8 门槛、无首页后续请求、公开列表复合游标、错误与末页、合法/不合法详情及大图焦点；保留点赞 ACK、超时、权限、状态隔离和提示词回归。浏览器验证断点、鼠标命中、触摸、键盘、滚动和导航。
 - `gallery-remix-fallback.test.tsx`：包括前缀的 8191/8192/8193 字节边界、保留空白/换行/保留字符/组合 Unicode、8000/8001 ASCII、长中文/表情和非法 surrogate；成员/访客、严格公开权限、复制完成前不报成功、Clipboard 失败/缺失/超时全选、无导航/请求/存储副作用、键盘和关联说明。浏览器另验真实画廊入口、原生触摸/键盘、复制全文、无 query 跳转及保存模式/草稿不被覆盖。
 - `homepage-hero.test.tsx`：三场景原子提交、快速往返与迟到 decode、同 URL 重试重挂载、完整提示词复制；受控图片测试不证明真实素材已交付。
 - `homepage-assets.test.ts`：只解析受限本地素材路径并验证 realpath 仍在公开根目录内；检查三图 PNG/IHDR/IEND、实际尺寸与场景声明相同、4:3、独立内容及被拒绝文件未发布。字体覆盖全部本地 URL、WOFF2 长度、原始样式/字重/Unicode shards 和三份 OFL；浏览器另验自然尺寸、真实渲染及实际字形。
@@ -84,15 +81,7 @@
 
 ## 7. 错误与正确示例
 
-```tsx
-// Wrong: deferred UI commits can leave the old cursor visible after unlock.
-startTransition(() => setNextCursor(page.nextCursor));
-inFlight.current = false;
-
-// Correct: publish the authoritative command state before releasing its lock.
-snapshot.current = { ...snapshot.current, nextCursor: page.nextCursor };
-setView(snapshot.current);
-inFlight.current = false;
-```
+- 错误：继续把首页作为无限加载列表，或让自动展开的整块提示词层遮挡详情和放大。
+- 正确：只显示有限橱窗，使用公开游标列表承接更多；把详情、原图和提示词操作保持为独立可命中目标，不改卡片 3D / 入场参数。
 
 页面/服务模拟、固定图片示意和真实服务 E2E 必须分别报告。工具未产出的图片、已知长 URL 失败及未运行的固定版本验证不能由其它绿色测试填补。

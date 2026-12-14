@@ -6,7 +6,7 @@
 
 ## 2. 函数与边界
 
-- `serializeFeaturedWork(work: FeaturedWorkRecord): SerializedFeaturedWork` 用于首页首屏及 `GET /api/works/featured`。
+- `serializeFeaturedWork(work: FeaturedWorkRecord): SerializedFeaturedWork` 用于首页橱窗、完整精选列表 `/featured` 及 `GET /api/works/featured`；三者共享公开字段边界。
 - `serializePublicWorkDetail(work: SerializedWork): SerializedPublicWorkDetail` 是不修改输入对象的公开投影，不负责授予访问权限。
 - `WorkDetailPage` 先调用 `canViewWorkDetail({ isOwner, showcaseStatus })`，再按服务端确认的 `isOwner` 选择完整作者 DTO 或公开 DTO。
 - `WorkDetailPanel` 使用 `{ isOwner: true; work: SerializedWork } | { isOwner: false; work: SerializedPublicWorkDetail }`，不能把公开对象断言回完整作者类型。

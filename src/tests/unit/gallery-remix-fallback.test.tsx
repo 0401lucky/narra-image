@@ -27,7 +27,7 @@ function requestTarget(prompt: string) {
 }
 
 function renderWork(work: SerializedFeaturedWork, authenticated: boolean) {
-  render(<FeaturedGallery works={[work]} isAuthenticated={authenticated} />);
+  render(<FeaturedGallery variant="preview" works={[work]} isAuthenticated={authenticated} />);
   return screen.getByRole("article", { name: work.title });
 }
 

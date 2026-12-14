@@ -4,7 +4,7 @@
 
 import { type SyntheticEvent, useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
-import { ArrowUpRight, Check, ChevronDown, Copy, Heart, LockKeyhole, User } from "lucide-react";
+import { ArrowUpRight, Check, ChevronDown, Copy, Expand, Heart, LockKeyhole, User } from "lucide-react";
 
 import { GENERATION_PROMPT_MAX_LENGTH } from "@/lib/generation/limits";
 import { getThumbSrcSet, getThumbUrl, normalizeImageUrl } from "@/lib/image-url";
@@ -26,6 +26,7 @@ type GalleryCardProps = {
   index: number;
   isAuthenticated: boolean;
   remixHintId: string;
+  onZoom: (trigger: HTMLButtonElement) => void;
 };
 
 function fallbackToOriginalImage(
@@ -56,7 +57,7 @@ function promptHref(prompt: string | null) {
   }
 }
 
-export function GalleryCard({ work, index, isAuthenticated, remixHintId }: GalleryCardProps) {
+export function GalleryCard({ work, index, isAuthenticated, remixHintId, onZoom }: GalleryCardProps) {
   const promptId = useId();
   const titleId = `${promptId}-title`;
   const remixFallbackId = `${promptId}-remix-fallback`;
@@ -69,7 +70,8 @@ export function GalleryCard({ work, index, isAuthenticated, remixHintId }: Galle
   const [focused, setFocused] = useState(false);
   const [pinned, setPinned] = useState(false);
   const [dismissed, setDismissed] = useState(false);
-  const [imageFailed, setImageFailed] = useState(false);
+  const [failedImage, setFailedImage] = useState<string | null>(null);
+  const imageFailed = failedImage === work.image;
   const [avatarFailed, setAvatarFailed] = useState(false);
   const open = pinned || (!dismissed && (hovered || focused));
   const publicPrompt = work.showPromptPublic === true && typeof work.prompt === "string" && work.prompt.trim()
@@ -111,7 +113,7 @@ export function GalleryCard({ work, index, isAuthenticated, remixHintId }: Galle
         }}
         onFocusCapture={(event) => {
           // Explicit touch disclosure must not toggle closed because focus opened it first.
-          if (event.target !== disclosureRef.current) setFocused(true);
+          if (event.target !== disclosureRef.current && !event.target.hasAttribute("data-gallery-zoom")) setFocused(true);
         }}
         onBlurCapture={(event) => {
           if (!event.currentTarget.contains(event.relatedTarget)) {
@@ -135,6 +137,7 @@ export function GalleryCard({ work, index, isAuthenticated, remixHintId }: Galle
               <div className={styles.imageUnavailable}>图片暂时无法加载<br />仍可打开作品详情</div>
             ) : (
               <img
+                key={work.image}
                 data-gallery-image
                 src={getThumbUrl(work.image, 1080)}
                 srcSet={getThumbSrcSet(work.image, [640, 828, 1080, 1200, 1920]) || undefined}
@@ -146,7 +149,7 @@ export function GalleryCard({ work, index, isAuthenticated, remixHintId }: Galle
                 decoding="async"
                 fetchPriority={index < 2 ? "high" : "auto"}
                 className={styles.image}
-                onError={(event) => fallbackToOriginalImage(event, work.image, () => setImageFailed(true))}
+                onError={(event) => fallbackToOriginalImage(event, work.image, () => setFailedImage(work.image))}
               />
             )}
             <div aria-hidden className={styles.shade} />
@@ -156,25 +159,43 @@ export function GalleryCard({ work, index, isAuthenticated, remixHintId }: Galle
             href={`/works/${encodeURIComponent(work.id)}`}
             prefetch={false}
             aria-label={`查看作品 ${work.title}`}
+            data-gallery-detail
             className={styles.detailLink}
           >
-            <span aria-hidden className={styles.workNumber}>{String(index + 1).padStart(2, "0")}</span>
-            <ArrowUpRight aria-hidden className={styles.viewIcon} />
+            <span aria-hidden className={styles.detailBadge}>
+              <span className={styles.workNumber}>{String(index + 1).padStart(2, "0")}</span>
+              详情<ArrowUpRight aria-hidden className={styles.viewIcon} />
+            </span>
           </Link>
           <div aria-hidden data-gallery-glare className={styles.glare} />
-          <button
-            type="button"
-            data-gallery-like
-            disabled={like.pending}
-            aria-busy={like.pending}
-            aria-pressed={like.likedByMe}
-            aria-label={`${like.likedByMe ? "取消点赞" : "点赞"} ${work.title}`}
-            onClick={() => void like.toggleLike()}
-            className={cn(styles.likeButton, like.likedByMe && styles.liked)}
-          >
-            <Heart aria-hidden className={cn(styles.smallIcon, like.likedByMe && styles.filledHeart)} />
-            <span>{like.likeCount}</span>
-          </button>
+          <div className={styles.topActions}>
+            {isImageAvailable(work.availability) && work.image && !imageFailed ? (
+              <button
+                type="button"
+                data-gallery-zoom
+                aria-label={`放大图片 ${work.title}`}
+                aria-haspopup="dialog"
+                title="放大图片"
+                className={styles.zoomButton}
+                onClick={(event) => onZoom(event.currentTarget)}
+              >
+                <Expand aria-hidden className={styles.zoomIcon} />
+              </button>
+            ) : null}
+            <button
+              type="button"
+              data-gallery-like
+              disabled={like.pending}
+              aria-busy={like.pending}
+              aria-pressed={like.likedByMe}
+              aria-label={`${like.likedByMe ? "取消点赞" : "点赞"} ${work.title}`}
+              onClick={() => void like.toggleLike()}
+              className={cn(styles.likeButton, like.likedByMe && styles.liked)}
+            >
+              <Heart aria-hidden className={cn(styles.smallIcon, like.likedByMe && styles.filledHeart)} />
+              <span>{like.likeCount}</span>
+            </button>
+          </div>
           {like.error ? <p role="alert" className={styles.likeError}>{like.error}</p> : null}
 
           <div data-gallery-info data-open={open} className={styles.info}>

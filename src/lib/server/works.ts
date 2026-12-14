@@ -234,6 +234,13 @@ function decodeFeaturedWorksCursor(cursor?: string | null) {
   }
 }
 
+// 页面链接不能像兼容旧版的 API 那样，把畸形游标悄悄当作第一页。
+export function isFeaturedWorksCursor(value: string): boolean {
+  const cursor = decodeFeaturedWorksCursor(value);
+  if (!cursor?.id.trim() || !Number.isFinite(Date.parse(cursor.featuredAt))) return false;
+  return encodeFeaturedWorksCursor({ featuredAt: new Date(cursor.featuredAt).toISOString(), id: cursor.id }) === value;
+}
+
 export async function listFeaturedWorksPage(
   options: ListFeaturedWorksPageOptions = {},
 ): Promise<FeaturedWorksPage> {

@@ -103,7 +103,7 @@ if (stored.length === 0 && orphans.length > 0) {
 - 合并必须收敛：`GeneratorStudio` 会把会话对象注册到 `useStudioJobs`，再将返回的 canonical 对象交回会话缓存。没有媒体变化时直接保留 incoming canonical，不无条件 `{...generation}` 或重建 images；否则每次 `canonical !== generation` 都再次 update/publish，两个缓存会无限回写。任务时间/终态的优先级保持原样，只有媒体事实确实变化才产生对应新对象。
 - `MyWorksBoard` 的新 server props 可以给本地列表中同 ID 的作品补充 availability 和当前 url。迁移会出现 available→available 但地址变化，不能仅比较可用性。用明确的新 props 引用/值守卫触发本组件内的窄状态更新，保留已加载分页、游标、搜索、筛选、选择和已删除记录；不重新赋值 `items = initialItems`，也不写无守卫的 props-sync effect。
 - 放大图和下载操作按当前列表/runtime 中该图片的可用性和地址决定，不能继续使用打开弹层时缓存的旧对象。`AdminWorksBoard` 按打开的 ID 从当前 works 取值。接收到 cleaned 后关闭或禁用失效查看器操作。
-- `useFeaturedGallery` 同一 viewer 的 RSC 更新只通过有界的同 ID 媒体覆盖表更新 image/availability，不重置权威分页数组/ref/游标、在途请求和点赞。每次 render 都传新数组时按值收敛；后到页结果不能覆盖已知 cleaned 或最新媒体地址。viewer 变化仍按原规则清理作用域。
+- `useFeaturedGallery` 不累计分页。同 viewer / 游标下的新 RSC 公开快照是当前页事实，撤下的作品和收回的提示词不可继续出现在卡片。相同值的新数组不重置本地重试；确实变化的快照阻止旧请求覆盖，同 ID 保留卡片点赞本地状态并合并不可逆的 cleaned。viewer 或游标变化重挂载。
 - 必测：同/旧时间戳终态覆盖、缺字段缓存、unavailable 恢复、RSC 同 ID 清理更新、已打开大图、加载第二页后刷新仍保留分页/搜索/选择、已删除条目不被 server 初值复活。完整 `generator-studio-origins` 的同账户新 props 和迟到终态用例还验证两套缓存实际组合后能停止回写；两个 hook 的独立状态断言不能替代它。
 
 | 原状态 / 新数据 | 媒体结果 | 本地界面状态 |

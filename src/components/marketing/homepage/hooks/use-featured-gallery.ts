@@ -1,190 +1,147 @@
 "use client";
 
-// 初始 props 只引导分页一次；同账户刷新仅合并已加载图片的 URL/可用性，换账户由 Home 的 key 重挂载。
-// 请求锁与游标快照同步更新，不依赖 React 提交时机；重复页/失败不自动循环重试。
+// 页面切换走带游标的真实链接，viewer / cursor 改变时由父级 key 重挂载。
+// 这里只保留当前一页，并处理服务端首读失败后的显式重试；滚动和可见性不会拉取作品。
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import type { SerializedFeaturedWork } from "@/lib/prisma-mappers";
-import { isImageAvailable, mergeImageAvailabilityState } from "@/lib/storage/image-availability";
+import { mergeImageAvailabilityState } from "@/lib/storage/image-availability";
 import { featuredCursorResponseSchema, featuredPageResponseSchema } from "@/lib/validators";
 
-import { GALLERY_ITEM_LIMIT, GALLERY_MESSAGES, GALLERY_PAGE_SIZE } from "../gallery-constants";
+import { GALLERY_MESSAGES, GALLERY_PAGE_SIZE, HOME_GALLERY_LIMIT } from "../gallery-constants";
 import { GalleryRequestError, requestGalleryJson } from "../gallery-request";
 
-type UseFeaturedGalleryOptions = {
+export type FeaturedPageOptions = {
+  variant?: "preview" | "collection";
   works: SerializedFeaturedWork[];
   initialHasMore?: boolean;
   initialNextCursor?: string | null;
   initialError?: boolean;
+  currentCursor?: string | null;
 };
 
 type GallerySnapshot = {
   items: SerializedFeaturedWork[];
   hasMore: boolean;
   nextCursor: string | null;
-  needsBootstrap: boolean;
   isLoading: boolean;
   error: string | null;
-  autoPaused: boolean;
-};
-
-type PageRequest = {
-  controller: AbortController;
-  epoch: number;
 };
 
 type UseFeaturedGalleryResult = GallerySnapshot & {
-  atLimit: boolean;
-  canLoadMore: boolean;
-  loadMore: (source?: "manual" | "auto") => Promise<void>;
+  retry: () => Promise<void>;
 };
 
-type GalleryMedia = Pick<SerializedFeaturedWork, "availability" | "image">;
+type GallerySession = { source: GallerySnapshot; view: GallerySnapshot };
 
-function refreshGalleryMedia(
-  current: Map<string, GalleryMedia>, items: SerializedFeaturedWork[], incoming: SerializedFeaturedWork[],
-): Map<string, GalleryMedia> {
-  const byId = new Map(incoming.map((work) => [work.id, work]));
-  let next = current;
-  // The current page list is capped, so retained media overrides are too.
-  for (const work of items) {
-    const fresh = byId.get(work.id);
-    if (!fresh) continue;
-    const previous = current.get(work.id) ?? work;
-    const availability = mergeImageAvailabilityState(previous.availability, fresh.availability);
-    const image = isImageAvailable(availability) ? fresh.image : "";
-    if (availability === previous.availability && image === previous.image) continue;
-    if (next === current) next = new Map(current);
-    next.set(work.id, { availability, image });
-  }
-  return next;
+// RSC 刷新需要撤下移除的卡片和已收回的提示词；没有新数据时不能因新数组引用覆盖重试结果。
+function samePage(previous: GallerySnapshot, incoming: GallerySnapshot) {
+  if (previous === incoming) return true;
+  if (previous.hasMore !== incoming.hasMore || previous.nextCursor !== incoming.nextCursor
+    || previous.error !== incoming.error || previous.items.length !== incoming.items.length) return false;
+  return previous.items.every((work, index) => {
+    const next = incoming.items[index];
+    if (work === next) return true;
+    const keys = Object.keys(work) as Array<keyof SerializedFeaturedWork>;
+    return keys.length === Object.keys(next).length && keys.every((key) => work[key] === next[key]);
+  });
 }
 
-function mergeUniqueWorks(current: SerializedFeaturedWork[], incoming: SerializedFeaturedWork[]) {
-  const seen = new Set(current.map((work) => work.id));
-  const next = [...current];
-  for (const work of incoming) {
-    if (next.length >= GALLERY_ITEM_LIMIT) break;
-    if (seen.has(work.id)) continue;
-    seen.add(work.id);
-    next.push(work);
-  }
-  return next;
+// 只有同 ID 的清理事实不可逆，其他内容以新公开投影为准。点赞仍归 GalleryCard 按 ID 管理。
+function refreshPage(previous: GallerySnapshot, incoming: GallerySnapshot): GallerySnapshot {
+  const availability = new Map(previous.items.map((work) => [work.id, work.availability]));
+  return {
+    ...incoming,
+    items: incoming.items.map((work) => {
+      const state = mergeImageAvailabilityState(availability.get(work.id), work.availability);
+      return state === "cleaned" || state === "unavailable" ? { ...work, availability: state, image: "" } : work;
+    }),
+  };
 }
 
-function bootstrapGallery({
+function pageSnapshot(
+  works: SerializedFeaturedWork[], limit: number, hasMore: boolean, nextCursor: string | null,
+  currentCursor: string | null,
+): GallerySnapshot {
+  const unique = new Map<string, SerializedFeaturedWork>();
+  for (const work of works) {
+    if (!unique.has(work.id)) unique.set(work.id, work);
+  }
+  const invalidCursor = hasMore && (
+    !featuredCursorResponseSchema.safeParse(nextCursor).success || nextCursor === currentCursor
+  );
+  return {
+    items: [...unique.values()].slice(0, limit),
+    hasMore: hasMore || unique.size > limit,
+    nextCursor: hasMore && !invalidCursor ? nextCursor : null,
+    isLoading: false,
+    error: invalidCursor ? GALLERY_MESSAGES.cursorError : null,
+  };
+}
+
+export function useFeaturedGallery({
   works,
+  variant = "collection",
   initialHasMore = false,
   initialNextCursor = null,
   initialError = false,
-}: UseFeaturedGalleryOptions): GallerySnapshot {
-  const invalidCursor = initialHasMore && !featuredCursorResponseSchema.safeParse(initialNextCursor).success;
-  return {
-    items: mergeUniqueWorks([], works),
-    hasMore: initialHasMore,
-    nextCursor: initialNextCursor,
-    needsBootstrap: initialError || invalidCursor,
-    isLoading: false,
-    error: initialError ? GALLERY_MESSAGES.bootstrapError : invalidCursor ? GALLERY_MESSAGES.cursorError : null,
-    autoPaused: initialError || invalidCursor,
-  };
-}
+  currentCursor = null,
+}: FeaturedPageOptions): UseFeaturedGalleryResult {
+  const limit = variant === "preview" ? HOME_GALLERY_LIMIT : GALLERY_PAGE_SIZE;
+  const incoming = useMemo(() => {
+    const initial = pageSnapshot(works, limit, initialHasMore, initialNextCursor, currentCursor);
+    return initialError ? { ...initial, error: GALLERY_MESSAGES.bootstrapError } : initial;
+  }, [works, limit, initialHasMore, initialNextCursor, currentCursor, initialError]);
+  const [{ source, view }, setSession] = useState<GallerySession>(() => ({ source: incoming, view: incoming }));
+  if (!samePage(source, incoming)) setSession({ source: incoming, view: refreshPage(view, incoming) });
 
-export function useFeaturedGallery(options: UseFeaturedGalleryOptions): UseFeaturedGalleryResult {
-  const [view, setView] = useState(() => bootstrapGallery(options));
-  const [mediaUpdates, setMediaUpdates] = useState(() => new Map<string, GalleryMedia>());
-  const refreshedMedia = refreshGalleryMedia(mediaUpdates, view.items, options.works);
-  if (refreshedMedia !== mediaUpdates) setMediaUpdates(refreshedMedia);
-  const items = useMemo(() => view.items.map((work) => {
-    const media = mediaUpdates.get(work.id);
-    return media ? { ...work, ...media } : work;
-  }), [mediaUpdates, view.items]);
-  const snapshotRef = useRef(view);
-  const activeRef = useRef(false);
-  const epochRef = useRef(0);
-  const requestRef = useRef<PageRequest | null>(null);
-  const consumedCursorsRef = useRef(new Set<string>());
+  const retryable = useRef<GallerySnapshot | null>(null);
+  const requestRef = useRef<AbortController | null>(null);
 
-  const publish = useCallback((next: GallerySnapshot) => {
-    snapshotRef.current = next;
-    setView(next);
-  }, []);
+  useEffect(() => {
+    retryable.current = source.error ? source : null;
+    return () => {
+      retryable.current = null;
+      const request = requestRef.current;
+      requestRef.current = null;
+      request?.abort(new GalleryRequestError("aborted"));
+    };
+  }, [source]);
 
-  const loadMore = useCallback(async (source: "manual" | "auto" = "manual") => {
-    const snapshot = snapshotRef.current;
-    if (!activeRef.current || requestRef.current || snapshot.items.length >= GALLERY_ITEM_LIMIT) return;
-    if (source === "auto" && (snapshot.autoPaused || snapshot.error)) return;
-    if (!snapshot.needsBootstrap && (!snapshot.hasMore || !snapshot.nextCursor)) return;
-
-    const cursor = snapshot.needsBootstrap ? null : snapshot.nextCursor;
-    const request = { controller: new AbortController(), epoch: ++epochRef.current };
-    requestRef.current = request;
-    publish({ ...snapshot, isLoading: true, error: null, autoPaused: false });
-    const isCurrent = () => activeRef.current && requestRef.current === request && epochRef.current === request.epoch;
-
+  const retry = useCallback(async () => {
+    if (retryable.current !== source || requestRef.current || !view.error) return;
+    const previous = view;
+    const controller = new AbortController();
+    requestRef.current = controller;
+    const isCurrent = () => requestRef.current === controller;
+    const publish = (next: GallerySnapshot) => {
+      setSession((current) => current.source === source ? { source, view: next } : current);
+    };
+    publish({ ...previous, isLoading: true, error: null });
     try {
-      const query = cursor ? `cursor=${encodeURIComponent(cursor)}&limit=${GALLERY_PAGE_SIZE}` : `limit=${GALLERY_PAGE_SIZE}`;
-      const payload = await requestGalleryJson(`/api/works/featured?${query}`, { controller: request.controller });
-      if (!isCurrent() || request.controller.signal.aborted) return;
+      const query = new URLSearchParams();
+      if (currentCursor) query.set("cursor", currentCursor);
+      query.set("limit", String(limit));
+      const payload = await requestGalleryJson(`/api/works/featured?${query}`, { controller });
+      if (!isCurrent() || controller.signal.aborted) return;
       const parsed = featuredPageResponseSchema.safeParse(payload);
-      if (!parsed.success || parsed.data.items.length > GALLERY_PAGE_SIZE) {
-        throw new Error(GALLERY_MESSAGES.pageFormatError);
+      if (!parsed.success || parsed.data.items.length > limit) {
+        publish({ ...previous, error: GALLERY_MESSAGES.pageFormatError });
+        return;
       }
       const page = parsed.data;
-      if (page.nextCursor !== null && (page.nextCursor === cursor || consumedCursorsRef.current.has(page.nextCursor))) {
-        throw new Error(GALLERY_MESSAGES.cursorError);
-      }
-
-      const current = snapshotRef.current;
-      const items = mergeUniqueWorks(current.items, page.items);
-      if (cursor) consumedCursorsRef.current.add(cursor);
-      // Commit the command snapshot BEFORE finally releases the request lock.
-      publish({
-        items,
-        hasMore: page.hasMore,
-        nextCursor: page.nextCursor,
-        needsBootstrap: false,
-        isLoading: true,
-        error: null,
-        autoPaused: page.hasMore && items.length === current.items.length,
-      });
+      const next = pageSnapshot(page.items, limit, page.hasMore, page.nextCursor, currentCursor);
+      if (!next.error) retryable.current = null;
+      publish(next.error ? { ...previous, error: next.error } : refreshPage(previous, next));
     } catch (error) {
       if (!isCurrent()) return;
       const message = error instanceof GalleryRequestError && error.reason === "timeout"
-        ? GALLERY_MESSAGES.pageTimeout
-        : error instanceof Error && (error.message === GALLERY_MESSAGES.pageFormatError || error.message === GALLERY_MESSAGES.cursorError)
-          ? error.message
-          : GALLERY_MESSAGES.pageError;
-      publish({ ...snapshotRef.current, error: message, autoPaused: true });
+        ? GALLERY_MESSAGES.pageTimeout : GALLERY_MESSAGES.pageError;
+      publish({ ...previous, error: message });
     } finally {
-      if (isCurrent()) {
-        const next = { ...snapshotRef.current, isLoading: false };
-        snapshotRef.current = next;
-        requestRef.current = null;
-        setView(next);
-      }
+      if (isCurrent()) requestRef.current = null;
     }
-  }, [publish]);
+  }, [currentCursor, limit, source, view]);
 
-  useEffect(() => {
-    activeRef.current = true;
-    // Strict Mode can restart effects after aborting an observer-triggered read.
-    setView(snapshotRef.current);
-    return () => {
-      activeRef.current = false;
-      epochRef.current += 1;
-      const request = requestRef.current;
-      requestRef.current = null;
-      request?.controller.abort(new GalleryRequestError("aborted"));
-      snapshotRef.current = { ...snapshotRef.current, isLoading: false };
-    };
-  }, []);
-
-  return {
-    ...view,
-    items,
-    atLimit: view.items.length >= GALLERY_ITEM_LIMIT,
-    canLoadMore: view.items.length < GALLERY_ITEM_LIMIT && (view.needsBootstrap || (view.hasMore && Boolean(view.nextCursor))),
-    loadMore,
-  };
+  return { ...view, retry };
 }

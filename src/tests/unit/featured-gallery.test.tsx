@@ -5,6 +5,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 const { router } = vi.hoisted(() => ({ router: { push: vi.fn() } }));
 vi.mock("next/navigation", () => ({ useRouter: () => router }));
 
+import styles from "@/components/marketing/homepage/gallery.module.css";
 import { FeaturedGallery } from "@/components/marketing/featured-gallery";
 import { GALLERY_MESSAGES } from "@/components/marketing/homepage/gallery-constants";
 import type { SerializedFeaturedWork } from "@/lib/prisma-mappers";
@@ -36,26 +37,38 @@ afterEach(() => {
 });
 
 describe("live editorial gallery", () => {
-  it("loads real next-page data through the shared observer/button command and deduplicates", async () => {
+  it.each([0, 2, 4, 5, 8, 9, 75])("previews at most eight works without requesting another page (%s)", (count) => {
     const observer = installGalleryObserver();
-    const pending = deferred<ReturnType<typeof jsonResponse>>();
-    vi.mocked(fetch).mockReturnValue(pending.promise);
-    render(<FeaturedGallery works={galleryWorks(1)} initialHasMore initialNextCursor={galleryCursor(1)} />);
+    const { container } = render(
+      <FeaturedGallery variant="preview" works={galleryWorks(1, Math.min(count, 8))}
+        initialHasMore={count > 8} initialNextCursor={count > 8 ? galleryCursor(1) : null} />,
+    );
+    expect(detailLinks()).toHaveLength(Math.min(8, count));
+    expect(observer.sentinel()).toBeUndefined();
+    act(() => observer.observers.forEach((entry) => entry.trigger()));
+    expect(fetch).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "加载更多" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "下一页" })).not.toBeInTheDocument();
+    if (count) expect(container.querySelector("[data-gallery-grid]")).toHaveAttribute("data-gallery-variant", "preview");
+    if (count <= 4) {
+      expect(screen.queryByRole("link", { name: "查看全部精选" })).not.toBeInTheDocument();
+    } else {
+      const all = screen.getByRole("link", { name: "查看全部精选" });
+      expect(all).toHaveAttribute("href", "/featured");
+      if (count <= 8) expect(all.parentElement).toHaveClass(styles.compactOnly);
+      else expect(all.parentElement).not.toHaveClass(styles.compactOnly);
+    }
+  });
+
+  it("uses a real next-page href, not an automatic request, and deduplicates within a page", () => {
+    const observer = installGalleryObserver();
+    render(<FeaturedGallery works={[...galleryWorks(1), createGalleryWork("work_16")]} initialHasMore initialNextCursor={galleryCursor(1)} />);
     expect(detailLinks()).toHaveLength(16);
-    const oldObserver = observer.sentinel();
-    act(() => {
-      oldObserver.trigger();
-      fireEvent.click(screen.getByRole("button", { name: "加载更多" }));
-      oldObserver.trigger();
-    });
-    expect(fetch).toHaveBeenCalledTimes(1);
-    expect(screen.getByRole("button", { name: "加载中..." })).toBeDisabled();
-    expect(screen.getByRole("status")).toHaveTextContent("正在加载精选作品");
-    await act(async () => { pending.resolve(jsonResponse(galleryPage([createGalleryWork("work_16"), createGalleryWork("work_17")]))); });
-    expect(detailLinks()).toHaveLength(17);
-    expect(vi.mocked(fetch).mock.calls[0][0]).toBe(`/api/works/featured?cursor=${encodeURIComponent(galleryCursor(1))}&limit=16`);
-    expect(screen.getByText(/本次精选已浏览完/)).toBeInTheDocument();
-    expect(oldObserver.disconnect).toHaveBeenCalled();
+    expect(observer.sentinel()).toBeUndefined();
+    act(() => observer.observers.forEach((entry) => entry.trigger()));
+    expect(fetch).not.toHaveBeenCalled();
+    expect(screen.getByRole("link", { name: "下一页" })).toHaveAttribute("href", `/featured?cursor=${galleryCursor(1)}`);
+    expect(screen.queryByRole("link", { name: "返回第一页" })).not.toBeInTheDocument();
   });
 
   it("shows an honest empty feed separately from an initial failure and retries the first page", async () => {
@@ -72,36 +85,43 @@ describe("live editorial gallery", () => {
     expect(vi.mocked(fetch).mock.calls[0][0]).toBe("/api/works/featured?limit=16");
   });
 
-  it("keeps successful works on error, suppresses stale auto callbacks and retries explicitly", async () => {
-    const observers = installGalleryObserver();
-    vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(null, 503)).mockResolvedValueOnce(jsonResponse(galleryPage(galleryWorks(17))));
-    render(<FeaturedGallery works={galleryWorks(1)} initialHasMore initialNextCursor={galleryCursor(1)} />);
-    const old = observers.sentinel();
-    await act(async () => old.trigger());
-    expect(screen.getByRole("alert")).toHaveTextContent(GALLERY_MESSAGES.pageError);
+  it("retries the exact cursor only on request, retaining the last good cards across errors", async () => {
+    const pending = deferred<ReturnType<typeof jsonResponse>>();
+    const observer = installGalleryObserver();
+    vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(null, 503)).mockReturnValueOnce(pending.promise);
+    render(<FeaturedGallery works={galleryWorks(17)} currentCursor={galleryCursor(1)} initialError />);
+    fireEvent.click(screen.getByRole("button", { name: "重新加载" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(GALLERY_MESSAGES.pageError);
     expect(detailLinks()).toHaveLength(16);
-    await act(async () => { old.trigger(); old.trigger(); });
+    act(() => observer.observers.forEach((entry) => entry.trigger()));
     expect(fetch).toHaveBeenCalledTimes(1);
     fireEvent.click(screen.getByRole("button", { name: "重新加载" }));
-    await waitFor(() => expect(detailLinks()).toHaveLength(32));
+    expect(screen.getByRole("button", { name: "加载中..." })).toBeDisabled();
+    expect(screen.getByRole("status")).toHaveTextContent("正在加载精选作品");
+    await act(async () => { pending.resolve(jsonResponse(galleryPage(galleryWorks(17)))); });
+    expect(detailLinks()).toHaveLength(16);
     expect(vi.mocked(fetch).mock.calls[1][0]).toBe(vi.mocked(fetch).mock.calls[0][0]);
+    expect(vi.mocked(fetch).mock.calls[0][0]).toBe(`/api/works/featured?cursor=${galleryCursor(1)}&limit=16`);
+    expect(screen.getByText(/本次精选已浏览完/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "返回第一页" })).toHaveAttribute("href", "/featured");
   });
 
-  it("labels the 72-work display limit rather than claiming the collection is exhausted", () => {
-    render(<FeaturedGallery works={galleryWorks(1, 80)} initialHasMore initialNextCursor={galleryCursor(5)} />);
-    expect(detailLinks()).toHaveLength(72);
-    expect(screen.getByText(/已达首页展示上限/)).toHaveTextContent("72");
+  it("does not truncate the collection at the previous homepage cap", () => {
+    render(<FeaturedGallery works={galleryWorks(65)} currentCursor={galleryCursor(4)} initialHasMore initialNextCursor={galleryCursor(5)} />);
+    expect(detailLinks()).toHaveLength(16);
+    expect(detailLinks().at(-1)).toHaveAttribute("href", "/works/work_80");
+    expect(screen.getByText(/登录后请返回这一页，重新选择作品/)).toBeInTheDocument();
+    expect(screen.queryByText(/已达首页展示上限/)).not.toBeInTheDocument();
     expect(screen.queryByText(/本次精选已浏览完/)).not.toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "加载更多" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: /全部作品|公共展厅/ })).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "下一页" })).toHaveAttribute("href", `/featured?cursor=${galleryCursor(5)}`);
+    expect(screen.getByRole("link", { name: "返回第一页" })).toHaveAttribute("href", "/featured");
   });
 
-  it.each(["absent", "throwing"])("keeps the manual command usable with an %s observer", async (mode) => {
+  it.each(["absent", "throwing"])("keeps native next-page navigation with an %s observer", (mode) => {
     if (mode === "throwing") vi.stubGlobal("IntersectionObserver", class { constructor() { throw new Error("unavailable"); } });
-    vi.mocked(fetch).mockResolvedValue(jsonResponse(galleryPage(galleryWorks(17))));
     render(<FeaturedGallery works={galleryWorks(1)} initialHasMore initialNextCursor={galleryCursor(1)} />);
-    fireEvent.click(screen.getByRole("button", { name: "加载更多" }));
-    await waitFor(() => expect(detailLinks()).toHaveLength(32));
+    expect(screen.getByRole("link", { name: "下一页" })).toHaveAttribute("href", `/featured?cursor=${galleryCursor(1)}`);
+    expect(fetch).not.toHaveBeenCalled();
   });
 
   it("falls back from optimized preview to original once, then keeps detail navigation on failure", () => {
@@ -167,7 +187,7 @@ describe("live editorial gallery", () => {
     },
   );
 
-  it("separates the entrance/tilt/clipping/depth layers and the five controls", () => {
+  it("separates the entrance/tilt/clipping/depth layers and the six controls", () => {
     const { container } = render(<FeaturedGallery works={[createGalleryWork("work_1")]} isAuthenticated />);
     disclose();
     const tilt = container.querySelector("[data-gallery-tilt]")!;
@@ -179,6 +199,8 @@ describe("live editorial gallery", () => {
     expect(within(card()).getByRole("link", { name: "做同款" })).toBeInTheDocument();
     expect(within(card()).getByRole("button", { name: "复制提示词" })).toBeInTheDocument();
     expect(within(card()).getByRole("button", { name: "点赞 title-work_1" })).toBeInTheDocument();
+    expect(within(card()).getByRole("button", { name: "放大图片 title-work_1" })).toBeInTheDocument();
+    expect(within(card()).getByRole("link", { name: "查看作品 title-work_1" })).toHaveTextContent("详情");
   });
 });
 
@@ -251,7 +273,7 @@ describe("public prompt controls", () => {
   it("keeps guest copying available and explains login-and-return instead of promising continuation", async () => {
     const write = vi.fn().mockResolvedValue(undefined);
     clipboard(write);
-    render(<FeaturedGallery works={[createGalleryWork("work_1")]} />);
+    render(<FeaturedGallery variant="preview" works={[createGalleryWork("work_1")]} />);
     expect(screen.getByText(/登录后请返回首页社区精选，重新选择作品/)).toBeInTheDocument();
     expect(screen.getByText(/手动切回「对话」/)).toBeInTheDocument();
     disclose();
@@ -270,14 +292,14 @@ describe("public prompt controls", () => {
     expect(new URL(screen.getByRole("link", { name: "做同款" }).getAttribute("href")!, "https://unit.invalid").searchParams.get("prompt")).toBe(full);
   });
 
-  it("makes public/old-cache appended cards obey the same permission contract", async () => {
+  it("makes public/old-cache retried cards obey the same permission contract", async () => {
     const publicWork = createGalleryWork("appended", { prompt: "追加作品的完整公开原文" });
     const cached = createGalleryWork("old-cache") as Partial<SerializedFeaturedWork>;
     delete cached.showPromptPublic;
     vi.mocked(fetch).mockResolvedValue(jsonResponse(galleryPage([publicWork, cached as SerializedFeaturedWork])));
-    render(<FeaturedGallery works={[createGalleryWork("work_1")]} initialHasMore initialNextCursor={galleryCursor(1)} isAuthenticated />);
-    fireEvent.click(screen.getByRole("button", { name: "加载更多" }));
-    await waitFor(() => expect(detailLinks()).toHaveLength(3));
+    render(<FeaturedGallery works={[]} initialError currentCursor={galleryCursor(1)} isAuthenticated />);
+    fireEvent.click(screen.getByRole("button", { name: "重新加载" }));
+    await waitFor(() => expect(detailLinks()).toHaveLength(2));
     disclose("appended");
     expect(within(card("appended")).getByRole("textbox")).toHaveValue(publicWork.prompt);
     disclose("old-cache");

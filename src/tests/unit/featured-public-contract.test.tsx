@@ -18,6 +18,7 @@ vi.mock("@/components/marketing/site-header", () => ({ SiteHeader: () => null })
 vi.mock("@/components/marketing/featured-gallery", () => ({ FeaturedGallery: mocks.gallery }));
 
 import Home from "@/app/page";
+import FeaturedPage from "@/app/featured/page";
 import { GET } from "@/app/api/works/featured/route";
 import type { FeaturedGallery } from "@/components/marketing/featured-gallery";
 
@@ -61,6 +62,9 @@ describe.each([
     render(await Home());
     const galleryProps = mocks.gallery.mock.calls.at(-1)![0] as ComponentProps<typeof FeaturedGallery>;
     const initialWork = galleryProps.works[0];
+    render(await FeaturedPage({ searchParams: Promise.resolve({}) }));
+    const collection = mocks.gallery.mock.calls.at(-1)![0] as ComponentProps<typeof FeaturedGallery>;
+    expect(collection.works).toEqual([initialWork]);
     const response = await GET(new Request("https://homepage.unit.invalid/api/works/featured?limit=16"));
     const apiPage = await response.json();
 
@@ -87,8 +91,8 @@ describe.each([
     expect(response.headers.get("Cache-Control")).toBe(user
       ? "private, no-store"
       : "public, s-maxage=60, stale-while-revalidate=120");
+    expect(mocks.findMany.mock.calls.map(([query]) => query.take)).toEqual([9, 17, 17]);
     for (const [query] of mocks.findMany.mock.calls) {
-      expect(query.take).toBe(17);
       expect(query.where.showcaseStatus).toBe("FEATURED");
       expect(query.include.likes).toEqual(user
         ? { where: { userId: user.id }, select: { userId: true }, take: 1 }

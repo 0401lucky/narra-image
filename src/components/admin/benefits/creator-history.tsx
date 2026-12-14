@@ -2,7 +2,9 @@ import Link from "next/link";
 
 import { AdminPagination } from "@/components/admin/admin-pagination";
 import { Alert } from "@/components/ui/alert";
+import { hasAdminPermission, type AdminAccess } from "@/lib/admin-permissions";
 import { CREATOR_RULE_IDS, CREATOR_RULE_LABELS, creatorRuleIdSchema } from "@/lib/benefits/creator-rules";
+import { db } from "@/lib/db";
 import { listCreatorConfigAudits, listCreatorLedger } from "@/lib/server/admin-creator-benefits";
 import { formatAppDateKey, formatAppDateTime } from "@/lib/timezone";
 import { cn } from "@/lib/utils";
@@ -10,12 +12,15 @@ import { creatorAuditQuerySchema, creatorLedgerQuerySchema } from "@/lib/validat
 
 import { describeCreatorChanges } from "./config-changes";
 import { BENEFIT_INPUT } from "./constants";
+import { LedgerAccount } from "./ledger-account";
 
 type HistoryTab = "ledger" | "audit";
 type HistoryQuery = Record<string, string | string[] | undefined>;
-type CreatorHistoryProps = { tab: HistoryTab; query: HistoryQuery };
+type FilterProps = { tab: HistoryTab; query: HistoryQuery };
+type CreatorHistoryProps = FilterProps & { access: AdminAccess };
+type LedgerEntry = Awaited<ReturnType<typeof listCreatorLedger>>["rows"][number];
 
-function Filters({ tab, query }: CreatorHistoryProps) {
+function Filters({ tab, query }: FilterProps) {
   const value = (key: string) => typeof query[key] === "string" ? query[key] : "";
   return (
     <form action="/admin/benefits" method="get" className="studio-card flex flex-wrap items-end gap-3 p-5 text-xs font-medium text-[var(--ink-soft)]">
@@ -54,7 +59,23 @@ function Filters({ tab, query }: CreatorHistoryProps) {
   );
 }
 
-function LedgerRow({ row }: { row: Awaited<ReturnType<typeof listCreatorLedger>>["rows"][number] }) {
+// Resolve only the visible page. Ledger IDs survive deletion; the ledger API stays ID-only.
+async function loadAuthors(rows: LedgerEntry[]) {
+  const users = await db.user.findMany({
+    where: { id: { in: [...new Set(rows.map((row) => row.authorId))] } },
+    select: { id: true, nickname: true, email: true },
+  });
+  return new Map(users.map((user) => [user.id, user]));
+}
+
+type LedgerRowProps = {
+  row: LedgerEntry;
+  access: AdminAccess;
+  authors: Awaited<ReturnType<typeof loadAuthors>> | null | undefined;
+};
+
+function LedgerRow({ row, access, authors }: LedgerRowProps) {
+  const author = authors?.get(row.authorId);
   const id = creatorRuleIdSchema.safeParse(row.ruleId).data;
   const date = formatAppDateKey(new Date(row.createdAt));
   const risk = new URLSearchParams({ tab: "risk", authorId: row.authorId, workId: row.workId, from: date, to: date });
@@ -66,8 +87,11 @@ function LedgerRow({ row }: { row: Awaited<ReturnType<typeof listCreatorLedger>>
         </p>
         <p>{formatAppDateTime(row.createdAt)} · v{row.version}</p>
       </div>
-      <div className="grid gap-1">
-        <p>作者：{row.authorId}</p>
+      <div className="grid min-w-0 gap-1">
+        {author ? (
+          <LedgerAccount access={access} userId={row.authorId} nickname={author.nickname} email={author.email} />
+        ) : null}
+        <p>作者 ID：{authors && !author ? "账号已删除 · " : null}{row.authorId}</p>
         <p>作品：{row.workDeleted ? "已删除 · " : null}{row.workId}</p>
       </div>
       <div className="grid gap-1">
@@ -112,8 +136,11 @@ async function getHistory(tab: HistoryTab, query: HistoryQuery) {
   return { kind: tab, ...await listCreatorConfigAudits(parsed.data) };
 }
 
-export async function CreatorHistory({ tab, query }: CreatorHistoryProps) {
+export async function CreatorHistory({ tab, query, access }: CreatorHistoryProps) {
   const result = await getHistory(tab, query).catch(() => undefined);
+  const authors = result?.kind === "ledger" && result.rows.length && hasAdminPermission(access, "users.read")
+    ? await loadAuthors(result.rows).catch(() => null)
+    : undefined;
   const extraParams: Record<string, string> = { tab };
   for (const [key, value] of Object.entries(query)) {
     if (key !== "page" && typeof value === "string" && value) extraParams[key] = value;
@@ -121,6 +148,7 @@ export async function CreatorHistory({ tab, query }: CreatorHistoryProps) {
   return (
     <>
       <Filters key={JSON.stringify(extraParams)} tab={tab} query={query} />
+      {authors === null ? <Alert variant="warning">作者账号暂时无法加载，仍可通过作者 ID 核对流水。</Alert> : null}
       {result ? (
         <>
           <section className="studio-card min-w-0">
@@ -131,7 +159,7 @@ export async function CreatorHistory({ tab, query }: CreatorHistoryProps) {
             {result.rows.length ? (
               <ul className="divide-y divide-[var(--line)]">
                 {result.kind === "ledger"
-                  ? result.rows.map((row) => <LedgerRow key={row.id} row={row} />)
+                  ? result.rows.map((row) => <LedgerRow key={row.id} row={row} access={access} authors={authors} />)
                   : result.rows.map((row) => <AuditRow key={row.id} row={row} />)}
               </ul>
             ) : <p className="p-10 text-center text-sm text-[var(--ink-soft)]">当前页没有符合条件的记录。</p>}

@@ -38,6 +38,7 @@
   inset: 0;
   overflow: hidden;
   border-radius: inherit;
+  pointer-events: none;
 }
 
 .image {
@@ -69,21 +70,41 @@
   background: linear-gradient(180deg, rgb(31 27 24 / 12%), transparent 35%, rgb(31 27 24 / 20%) 60%, rgb(31 27 24 / 82%));
 }
 
+/* Keep the link's native focus/click box on the visible label. Its pseudo-element
+   stretches to the nearest positioned ancestor (.tilt), below sibling controls. */
 .detailLink {
+  display: inline-flex;
+  margin: 0.7rem 0 0 0.7rem;
+  border-radius: 999px;
+  color: #faf8f4;
+  text-decoration: none;
+}
+
+.detailLink::before {
+  content: "";
   position: absolute;
   z-index: 1;
   inset: 0;
+  border-radius: 1rem;
+  transform: translateZ(2px);
+}
+
+.detailBadge {
+  position: relative;
+  z-index: 2;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-height: 44px;
+  padding: 0.4rem 0.55rem;
+  border: 1px solid rgb(250 248 244 / 22%);
   border-radius: inherit;
-  color: #faf8f4;
+  background: rgb(31 27 24 / 58%);
+  font-size: 0.6875rem;
+  font-weight: 600;
 }
 
 .workNumber {
-  position: absolute;
-  top: 1rem;
-  left: 1rem;
-  padding: 0.1rem 0.4rem;
-  border-radius: 0.3rem;
-  background: rgb(31 27 24 / 25%);
   color: rgb(250 248 244 / 85%);
   font-family: var(--home-serif, "NarraHomeCormorant", "NarraHomeNotoSerifSC", serif);
   font-size: 1rem;
@@ -91,9 +112,6 @@
 }
 
 .viewIcon {
-  position: absolute;
-  top: 1.2rem;
-  left: 3.1rem;
   width: 1rem;
   height: 1rem;
   opacity: 0;
@@ -116,11 +134,21 @@
 
 .tilt[data-pointer-active="true"][data-motion-enabled="true"] .glare { opacity: 1; }
 
-.likeButton {
+.topActions {
   position: absolute;
   top: 0.7rem;
   right: 0.7rem;
   z-index: 4;
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.35rem;
+  max-width: calc(100% - 6.5rem);
+  transform: translateZ(30px);
+  pointer-events: none;
+}
+
+.likeButton, .zoomButton {
+  pointer-events: auto;
   display: inline-flex;
   min-height: 44px;
   min-width: 44px;
@@ -135,11 +163,13 @@
   font-size: 0.75rem;
   font-weight: 600;
   cursor: pointer;
-  transform: translateZ(30px);
   transition: background 200ms ease;
 }
 
-.likeButton:hover { background: rgb(31 27 24 / 80%); }
+.likeButton span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.zoomButton { width: 44px; flex-shrink: 0; padding: 0; }
+.zoomIcon { width: 1rem; height: 1rem; }
+.likeButton:hover, .zoomButton:hover, .detailLink:hover .detailBadge { background: rgb(31 27 24 / 80%); }
 .liked { color: #ffb7a9; }
 .filledHeart { fill: currentcolor; }
 .smallIcon { width: 0.875rem; height: 0.875rem; flex-shrink: 0; }
@@ -179,7 +209,6 @@
   overflow-y: auto;
   background: linear-gradient(180deg, rgb(31 27 24 / 80%), rgb(31 27 24 / 96%));
   border-radius: 0.8rem;
-  pointer-events: auto;
   overscroll-behavior: contain;
   touch-action: pan-y pinch-zoom;
 }
@@ -341,7 +370,7 @@
 .loadMore svg { width: 1rem; height: 1rem; color: var(--home-accent, #c85a32); }
 .loadMore:hover { border-color: var(--home-accent, #c85a32); background: var(--home-linen, #ede6db); }
 .loadMore:disabled, .likeButton:disabled, .copyButton:disabled { cursor: wait; opacity: 0.7; }
-.sentinel { height: 1px; pointer-events: none; }
+.pageActions { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.75rem; }
 
 .empty {
   padding: 3rem 1.5rem;
@@ -354,7 +383,7 @@
   line-height: 1.8;
 }
 
-.detailLink:focus-visible, .likeButton:focus-visible, .disclosure:focus-visible,
+.detailLink:focus-visible, .zoomButton:focus-visible, .likeButton:focus-visible, .disclosure:focus-visible,
 .copyButton:focus-visible, .remixButton:focus-visible, .promptText:focus-visible {
   outline: 2px solid #f0c58f;
   outline-offset: 3px;
@@ -367,7 +396,12 @@
 }
 
 @media (min-width: 640px) { .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-@media (min-width: 1024px) { .grid { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.grid[data-gallery-variant="preview"] > .entrance:nth-child(n+5) { display: none; }
+@media (min-width: 1024px) {
+  .grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .grid[data-gallery-variant="preview"] > .entrance:nth-child(n+5) { display: block; }
+  .compactOnly { display: none; }
+}
 @media (pointer: coarse), (hover: none) { .promptText { font-size: 1rem; } }
 @media (prefers-reduced-motion: reduce) {
   .tilt, .image, .info, .drawer, .glare { transform: none; transition: none; }
