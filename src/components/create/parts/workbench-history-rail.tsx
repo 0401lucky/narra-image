@@ -17,6 +17,8 @@ import {
   Trash2,
 } from "lucide-react";
 
+import type { RefObject } from "react";
+
 import { Alert } from "@/components/ui/alert";
 import { getThumbUrl } from "@/lib/image-url";
 import { isImageAvailable } from "@/lib/storage/image-availability";
@@ -32,6 +34,7 @@ type WorkbenchHistoryRailProps = {
   inert: boolean;
   cancellingIds: ReadonlySet<string>;
   selectedId: string | null;
+  markerRef: RefObject<HTMLSpanElement | null>;
   checkedIds: ReadonlySet<string>;
   allChecked: boolean;
   hasMore: boolean;
@@ -77,6 +80,7 @@ export function WorkbenchHistoryRail({
   inert,
   cancellingIds,
   selectedId,
+  markerRef,
   checkedIds,
   allChecked,
   hasMore,
@@ -111,7 +115,7 @@ export function WorkbenchHistoryRail({
         aria-label="生成记录"
         inert={inert}
         className={cn(
-          "fixed inset-y-0 left-0 z-40 flex h-full w-[288px] shrink-0 flex-col border-r border-[var(--line)] bg-[#f6efe5]/96 backdrop-blur-xl transition-transform duration-200 ease-out lg:relative lg:z-0 lg:w-[264px] lg:translate-x-0 lg:bg-[#f6efe5]/78 xl:w-[292px]",
+          "fixed inset-y-0 left-0 z-40 flex h-full w-[288px] shrink-0 flex-col border-r border-[var(--line)] bg-[#f6efe5]/96 backdrop-blur-xl transition-transform duration-200 ease-out motion-reduce:transition-none lg:relative lg:z-0 lg:w-[264px] lg:translate-x-0 lg:bg-[#f6efe5]/78 xl:w-[292px]",
           open ? "translate-x-0 shadow-2xl lg:shadow-none" : "-translate-x-full",
         )}
       >
@@ -226,6 +230,13 @@ export function WorkbenchHistoryRail({
                         : "border-[var(--line)]/70 bg-[#fffaf2]/58 hover:border-[#cfa27a] hover:bg-[#fffaf2]/92",
                     )}
                   >
+                    {isSelected && (
+                      <span
+                        ref={markerRef}
+                        aria-hidden
+                        className="pointer-events-none absolute -left-px top-1/2 hidden h-7 w-1 -translate-y-1/2 rounded-full bg-[var(--accent)] lg:block"
+                      />
+                    )}
                     <div className="flex items-start gap-2 p-2.5">
                       <label
                         className="mt-0.5 flex size-5 shrink-0 cursor-pointer items-center justify-center"

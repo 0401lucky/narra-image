@@ -33,6 +33,7 @@ import { useCanvasRuntimeLease } from "./hooks/use-canvas-runtime-lease";
 import { useReferenceImages } from "./hooks/use-reference-images";
 import { useStudioJobs } from "./hooks/use-studio-jobs";
 import { useStudioMode, type StudioMode } from "./hooks/use-studio-mode";
+import { useWorkbenchHistoryMotion } from "./hooks/use-workbench-history-motion";
 import { useWorkbenchRecords } from "./hooks/use-workbench-records";
 import { CanvasLazyPane } from "./parts/canvas-lazy-pane";
 import { CanvasRuntimeDialog } from "./parts/canvas-runtime-dialog";
@@ -191,6 +192,7 @@ function StudioWorkspace({
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
   const [promptPickerOpen, setPromptPickerOpen] = useState(false);
   const [worksPickerOpen, setWorksPickerOpen] = useState(false);
+  const resultTabRef = useRef<HTMLButtonElement>(null);
   const [historyDrawerOpen, setHistoryDrawerOpen] = useState(false);
   const [mobileTab, setMobileTab] = useState<"workbench" | "result">("workbench");
   const tabbed = useSyncExternalStore(subscribeLayout, usesTabs, () => false);
@@ -307,6 +309,10 @@ function StudioWorkspace({
     initialHasMore,
     initialNextCursor,
   });
+
+  const historyMotion = useWorkbenchHistoryMotion(
+    records, selectedId, tabbed, mode === "conversation" && (!tabbed || mobileTab === "result"),
+  );
 
   // 根任务轮询器与权威可用性缓存（工作台与画布共用）
   const knownStatusesRef = useRef(new Map<string, GenerationItem["status"]>());
@@ -936,7 +942,9 @@ function StudioWorkspace({
   }
 
   function handleSelectRecord(id: string) {
+    historyMotion.prepareSwitch(id);
     selectRecord(id);
+    if (tabbed) resultTabRef.current?.focus({ preventScroll: true });
     setHistoryDrawerOpen(false);
     setMobileTab("result");
   }
@@ -1061,6 +1069,7 @@ function StudioWorkspace({
                 <button
                   type="button"
                   role="tab"
+                  ref={resultTabRef}
                   aria-selected={mobileTab === "result"}
                   onClick={() => setMobileTab("result")}
                   className={cn(
@@ -1090,6 +1099,7 @@ function StudioWorkspace({
               inert={tabbed && !historyDrawerOpen}
               cancellingIds={cancellingIds}
               selectedId={selectedId}
+              markerRef={historyMotion.markerRef}
               checkedIds={checkedIds}
               allChecked={allChecked}
               hasMore={hasMore}
@@ -1188,6 +1198,7 @@ function StudioWorkspace({
               panelVisible={!tabbed || mobileTab === "result"}
               className={cn(mobileTab === "result" ? "flex" : "hidden lg:flex")}
               record={selectedRecord}
+              groupRef={historyMotion.groupRef}
               retrying={selectedRecord !== null && submission?.retryId === selectedRecord.id}
               submissionPending={isPending}
               cancelling={selectedRecord !== null && cancellingIds.has(selectedRecord.id)}
