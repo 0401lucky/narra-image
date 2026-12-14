@@ -19,6 +19,12 @@ const routes: Record<string, Scope | Record<string, Scope>> = {
   "api-config": "owner",
   "api-keys/[id]": "owner",
   "benefits/check-in": "benefits.manage",
+  "benefits/creator": "benefits.manage",
+  "benefits/creator/audit": "benefits.manage",
+  "benefits/creator/ledger": "benefits.manage",
+  "benefits/creator/reversal": "benefits.manage", // also users.credits; see creator-risk-routes
+  "benefits/creator/risk": "benefits.manage",
+  "benefits/creator/suspension": "benefits.manage",
   "benefits/showcase-config": "owner",
   channels: "owner",
   "channels/[id]": "owner",

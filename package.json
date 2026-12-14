@@ -28,6 +28,7 @@
     "verify:worker-contracts:ts": "node scripts/verify-worker-contracts.mjs ts",
     "verify:worker-contracts:go": "node scripts/verify-worker-contracts.mjs go",
     "verify:worker-contracts:db": "node scripts/verify-worker-contracts.mjs db",
+    "verify:creator-incentives:db": "node scripts/verify-creator-incentives-db.mjs",
     "verify:canvas-contracts:db": "node scripts/verify-canvas-contracts-db.mjs",
     "verify:gateway:ts": "node scripts/verify-gateway.mjs ts",
     "verify:gateway:go": "node scripts/verify-gateway.mjs go",

@@ -1,13 +1,17 @@
 import "server-only";
 
+import type { Prisma } from "@prisma/client";
+
 import { db } from "@/lib/db";
 import { buildCheckInDateKey } from "@/lib/benefits/check-in";
 
 export const DEFAULT_CHECK_IN_REWARD = 50;
 const DEFAULT_SCOPE = "default";
 
-export async function getBenefitConfig() {
-  const config = await db.benefitConfig.findUnique({
+type BenefitConfigReader = Pick<Prisma.TransactionClient, "benefitConfig">;
+
+export async function getBenefitConfig(client: BenefitConfigReader = db) {
+  const config = await client.benefitConfig.findUnique({
     where: { scope: DEFAULT_SCOPE },
   });
 
@@ -31,8 +35,8 @@ export async function updateBenefitConfig(data: {
   });
 }
 
-export async function isAutoApproveShowcase() {
-  const config = await getBenefitConfig();
+export async function isAutoApproveShowcase(client: BenefitConfigReader = db) {
+  const config = await getBenefitConfig(client);
   return config.autoApproveShowcase;
 }
 

@@ -1,5 +1,6 @@
 import { z } from "zod";
 
+import { creatorRuleIdSchema } from "@/lib/benefits/creator-rules";
 import { ADMIN_PERMISSIONS } from "@/lib/admin-permissions";
 import { GENERATION_PROMPT_MAX_LENGTH } from "@/lib/generation/limits";
 
@@ -182,6 +183,13 @@ export const providerProbeSchema = z.object({
   channelId: z.string().trim().optional().nullable(),
 });
 
+export const creatorWorkIdSchema = z.string().min(1).max(128);
+export const creatorPageSchema = z.strictObject({
+  view: z.enum(["history", "milestones"]),
+  before: z.iso.datetime(),
+  id: creatorWorkIdSchema,
+});
+
 export const workShowcaseUpdateSchema = z.object({
   action: z.enum(userWorkShowcaseActions),
   mediaType: z.enum(["image", "video"]).default("image"),
@@ -214,6 +222,56 @@ export const adminGenerationBulkDeleteSchema = z.object({
 
 export const studioHideGenerationsSchema = z.object({
   ids: z.array(z.string().trim().min(1)).min(1, "请选择要删除的生成记录").max(100, "单次最多删除 100 条生成记录"),
+});
+
+export { creatorConfigSchema } from "@/lib/benefits/creator-rules";
+
+export const creatorBenefitsTabSchema = z.enum(["rules", "ledger", "audit", "check-in", "risk"]);
+
+const optionalCreatorFilter = <T extends z.ZodType>(schema: T) =>
+  z.preprocess((value) => value === "" ? undefined : value, schema.optional());
+
+const creatorFilterId = optionalCreatorFilter(z.string().trim().min(1).max(128));
+const creatorDateFilters = {
+  from: optionalCreatorFilter(z.iso.date()),
+  to: optionalCreatorFilter(z.iso.date()),
+  page: z.string().regex(/^[1-9]\d{0,6}$/).transform(Number).optional().default(1),
+};
+
+function validCreatorDateRange({ from, to }: { from?: string; to?: string }) {
+  return !from || !to || from <= to;
+}
+
+export const creatorLedgerQuerySchema = z.strictObject({
+  ...creatorDateFilters,
+  authorId: creatorFilterId,
+  workId: creatorFilterId,
+  ruleId: optionalCreatorFilter(creatorRuleIdSchema),
+}).refine(validCreatorDateRange, "结束日期不能早于开始日期");
+
+export const creatorAuditQuerySchema = z.strictObject({
+  ...creatorDateFilters,
+  actorId: creatorFilterId,
+}).refine(validCreatorDateRange, "结束日期不能早于开始日期");
+
+export const creatorRiskQuerySchema = z.strictObject({
+  ...creatorDateFilters,
+  authorId: creatorFilterId,
+  workId: creatorFilterId,
+  auditPage: creatorDateFilters.page,
+  riskPage: creatorDateFilters.page,
+}).refine(validCreatorDateRange, "结束日期不能早于开始日期");
+
+const creatorRiskReason = z.string().trim().min(1, "请填写操作原因").max(300, "原因最多 300 字");
+export const creatorSuspensionSchema = z.strictObject({
+  authorId: z.string().trim().min(1).max(128),
+  paused: z.boolean(),
+  reason: creatorRiskReason,
+});
+export const creatorReversalSchema = z.strictObject({
+  ledgerId: z.string().trim().min(1).max(128),
+  confirmed: z.literal(true, "请确认全额追回"),
+  reason: creatorRiskReason,
 });
 
 export const benefitConfigSchema = z.object({

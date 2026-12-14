@@ -89,7 +89,12 @@ describe("owner detail management compatibility", () => {
   it("retains private prompts, rejection notes and opt-in submission", async () => {
     const user = userEvent.setup();
     const work = serializeWork(createPrivacyWork({ showcaseStatus: "PRIVATE" }));
-    const fetchMock = vi.fn().mockResolvedValue(Response.json({ ok: true }));
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input) === `/api/me/works/${work.id}/incentives`) {
+        return Response.json({ data: { notice: null } });
+      }
+      return Response.json({ data: { mediaType: "image", work: { ...work, showcaseStatus: "PENDING" } } });
+    });
     vi.stubGlobal("fetch", fetchMock);
 
     render(<WorkDetailPanel detailUrl={detailUrl} isOwner work={work} />);
@@ -98,6 +103,7 @@ describe("owner detail management compatibility", () => {
     expect(screen.getByRole("button", { name: "查看完整提示词" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "返回作品页" })).toHaveAttribute("href", "/works");
     await user.click(screen.getByRole("button", { name: "投稿首页" }));
+    expect(screen.queryByLabelText("投稿激励说明")).not.toBeInTheDocument();
     const publishPrompt = screen.getByRole("checkbox", { name: "允许公开页面显示完整提示词" });
     expect(publishPrompt).not.toBeChecked();
     await user.click(publishPrompt);
@@ -107,6 +113,60 @@ describe("owner detail management compatibility", () => {
       method: "PATCH",
       body: JSON.stringify({ action: "submit", showPromptPublic: true }),
     }));
+    await waitFor(() => expect(mocks.refresh).toHaveBeenCalled());
+  });
+
+
+  it("refreshes applicable rewards each time and never carries consent across submissions", async () => {
+    const user = userEvent.setup();
+    const work = serializeWork(createPrivacyWork({ showcaseStatus: "PRIVATE", showPromptPublic: true }));
+    let price = 7;
+    const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
+      if (String(input) === `/api/me/works/${work.id}/incentives`) {
+        return Response.json({ data: { notice: {
+          hidden: [],
+          shared: [{ label: "完整提示词共享", credits: price, requiresPrompt: true, dailyLimit: 2 }],
+          remaining: 21,
+        } } });
+      }
+      return Response.json({ data: { mediaType: "image", work: { ...work, showcaseStatus: "PENDING" } } });
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    render(<WorkDetailPanel detailUrl={detailUrl} isOwner work={work} />);
+    expect(fetchMock).not.toHaveBeenCalled();
+    const open = screen.getByRole("button", { name: "投稿首页" });
+    await user.click(open);
+    const hint = await screen.findByLabelText("投稿激励说明");
+    expect(hint).toHaveTextContent("自愿共享完整提示词，可能获得 7 分");
+    expect(hint).toHaveTextContent("每日最多 2 次");
+    expect(hint).toHaveTextContent("首次隐藏提示词，之后再公开也不能补领");
+    const checkbox = screen.getByRole("checkbox", { name: "允许公开页面显示完整提示词" });
+    expect(checkbox).not.toBeChecked();
+    await user.click(checkbox);
+    expect(hint).toHaveTextContent("完整提示词共享 · 每日最多 2 次");
+    await user.click(screen.getByRole("button", { name: "取消" }));
+    price = 13;
+    await user.click(open);
+    expect(await screen.findByLabelText("投稿激励说明")).toHaveTextContent("可能获得 13 分");
+    expect(screen.getByRole("checkbox", { name: "允许公开页面显示完整提示词" })).not.toBeChecked();
+    await user.click(screen.getByRole("button", { name: "确认投稿" }));
+    expect(fetchMock).toHaveBeenCalledWith(`/api/me/works/${work.id}/showcase`, expect.objectContaining({
+      method: "PATCH", body: JSON.stringify({ action: "submit", showPromptPublic: false }),
+    }));
+    await waitFor(() => expect(mocks.refresh).toHaveBeenCalled());
+  });
+
+  it("does not block ordinary submissions on a failed hint read", async () => {
+    const user = userEvent.setup();
+    const work = serializeWork(createPrivacyWork({ showcaseStatus: "PRIVATE" }));
+    const fetchMock = vi.fn()
+      .mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValueOnce(Response.json({ data: { mediaType: "image", work } }));
+    vi.stubGlobal("fetch", fetchMock);
+    render(<WorkDetailPanel detailUrl={detailUrl} isOwner work={work} />);
+    await user.click(screen.getByRole("button", { name: "投稿首页" }));
+    expect(screen.queryByLabelText("投稿激励说明")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "确认投稿" }));
     await waitFor(() => expect(mocks.refresh).toHaveBeenCalled());
   });
 

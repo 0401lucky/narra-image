@@ -7,13 +7,17 @@ import { CheckInButton } from "@/components/benefits/check-in-button";
 import { RedeemCodeForm } from "@/components/settings/redeem-code-form";
 import { EmptyState } from "@/components/ui/empty-state";
 import { cn } from "@/lib/utils";
-import { CREDIT_ACTIVITY_STYLES } from "../constants";
+import { ACTIVITY_FILTERS, CREDIT_ACTIVITY_STYLES } from "../constants";
+import { CreatorRewards } from "./creator-rewards";
+import { formatAppDateTime } from "@/lib/timezone";
+import type { SerializedCreatorSummary } from "@/lib/user-center-types";
 import type { SerializedCreditActivity } from "../types";
 
-type ActivityFilter = "all" | "income" | "spend";
+type ActivityFilter = (typeof ACTIVITY_FILTERS)[number]["id"];
 
 type CreditsSectionProps = {
   activities: SerializedCreditActivity[];
+  creator: SerializedCreatorSummary | null;
   checkedInToday: boolean;
   checkInReward: number;
   credits: number;
@@ -23,25 +27,18 @@ type CreditsSectionProps = {
   onRedeemSuccess: (nextCredits: number, rewardCredits: number, code: string) => void;
 };
 
-const FILTER_OPTIONS: Array<{ id: ActivityFilter; label: string }> = [
-  { id: "all", label: "全部" },
-  { id: "income", label: "获取与退款" },
-  { id: "spend", label: "生成消耗" },
-];
-
 function formatActivityTime(iso: string): string {
-  const date = new Date(iso);
-  if (Number.isNaN(date.getTime())) return "";
-  return new Intl.DateTimeFormat("zh-CN", {
+  return formatAppDateTime(iso, {
     day: "2-digit",
     hour: "2-digit",
     minute: "2-digit",
     month: "2-digit",
-  }).format(date);
+  });
 }
 
 export function CreditsSection({
   activities,
+  creator,
   checkedInToday,
   checkInReward,
   credits,
@@ -54,13 +51,16 @@ export function CreditsSection({
 
   const filteredActivities = useMemo(() => {
     if (filter === "income") {
-      return activities.filter((item) => item.kind !== "generation");
+      return activities.filter((item) => item.kind !== "generation" && item.kind !== "creator_reversal");
+    }
+    if (filter === "creator" && creator) {
+      return activities.filter((item) => item.kind === "creator_reward" || item.kind === "creator_reversal");
     }
     if (filter === "spend") {
       return activities.filter((item) => item.kind === "generation");
     }
     return activities;
-  }, [activities, filter]);
+  }, [activities, creator, filter]);
 
   return (
     <div className="grid gap-5">
@@ -122,23 +122,26 @@ export function CreditsSection({
         <RedeemCodeForm onRedeemed={onRedeemSuccess} />
       </div>
 
+      {creator ? <CreatorRewards summary={creator} /> : null}
+
       {/* 近期积分动态 */}
       <div className="studio-card rounded-[1.8rem] p-6 md:p-7">
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h2 className="text-lg font-semibold text-[var(--ink)]">近期积分动态</h2>
             <p className="mt-0.5 text-xs text-[var(--ink-soft)]">
-              汇总展示最近 20 条签到、兑换与内置渠道生成记录
+              最近 20 条签到、兑换{creator ? "、创作收支" : ""}与内置渠道生成记录
             </p>
           </div>
 
           <div
             role="group"
             aria-label="筛选积分动态"
-            className="inline-flex self-start rounded-full border border-[var(--line)] bg-[#efe7db]/75 p-1"
+            className="inline-flex max-w-full flex-wrap self-start rounded-2xl border border-[var(--line)] bg-[#efe7db]/75 p-1"
           >
-            {FILTER_OPTIONS.map((option) => {
-              const active = filter === option.id;
+            {ACTIVITY_FILTERS.map((option) => {
+              if (!creator && option.id === "creator") return null;
+              const active = (filter === "creator" && !creator ? "all" : filter) === option.id;
               return (
                 <button
                   key={option.id}

@@ -213,6 +213,102 @@ model BenefitConfig {
   updatedAt           DateTime @updatedAt
 }
 
+/// Versioned site policy. No row = all off. Independent of check-in/showcase settings.
+model CreatorConfig {
+  scope     String   @id @default("default")
+  version   Int
+  settings  Json
+  updatedAt DateTime @updatedAt
+}
+
+/// Facts and receipts intentionally retain identifiers rather than cascading on
+/// work/user deletion. The historical baseline never infers a prompt grant.
+model CreatorPublication {
+  workId       String   @id
+  authorId     String
+  promptShared Boolean  @default(false)
+  legacy       Boolean  @default(false)
+  createdAt    DateTime @default(now())
+
+  @@index([authorId, createdAt])
+}
+
+model CreatorFirstPublication {
+  authorId  String   @id
+  workId    String
+  createdAt DateTime @default(now())
+}
+
+/// One immutable interaction per image/viewer, independent of WorkLike toggles.
+model CreatorLike {
+  workId    String
+  actorId   String
+  authorId  String
+  dateKey   String
+  valid     Boolean  @default(false)
+  legacy    Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  @@id([workId, actorId])
+  @@index([workId, valid])
+  @@index([authorId, actorId, dateKey, valid])
+  @@index([authorId, dateKey, valid])
+}
+
+model CreatorMilestone {
+  workId    String
+  ruleId    String
+  authorId  String
+  createdAt DateTime @default(now())
+
+  @@id([workId, ruleId])
+}
+
+model CreatorLedger {
+  id           String         @id @default(cuid())
+  eventKey     String         @unique
+  authorId     String
+  workId       String
+  ruleId       String
+  credits      Int
+  dateKey      String
+  version      Int
+  snapshot     Json
+  createdAt    DateTime       @default(now())
+  reversalOfId String?        @unique
+  reversalOf   CreatorLedger? @relation("CreatorReversal", fields: [reversalOfId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  reversal     CreatorLedger? @relation("CreatorReversal")
+
+  @@index([authorId, dateKey, ruleId])
+  @@index([authorId, createdAt])
+  @@index([workId, ruleId, createdAt])
+  @@index([ruleId, createdAt])
+  @@index([dateKey, ruleId])
+  @@index([createdAt, id])
+}
+
+model CreatorSuspension {
+  authorId  String   @id
+  paused    Boolean  @default(false)
+  updatedAt DateTime @updatedAt
+}
+
+model CreatorAudit {
+  id        String   @id @default(cuid())
+  actorId   String
+  action    String
+  authorId  String?
+  ledgerId  String?
+  reason    String?
+  before    Json?
+  after     Json?
+  createdAt DateTime @default(now())
+
+  @@index([action, createdAt])
+  @@index([authorId, createdAt])
+  @@index([ledgerId])
+}
+
 model TurnstileConfig {
   id                  String   @id @default(cuid())
   scope               String   @unique @default("default")

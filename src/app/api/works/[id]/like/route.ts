@@ -1,8 +1,11 @@
 import { ShowcaseStatus } from "@prisma/client";
 
+import { lockIncentiveImage, settleImageLike } from "@/lib/benefits/creator-settlement";
 import { db } from "@/lib/db";
 import { getCurrentUserRecord } from "@/lib/server/current-user";
-import { getErrorMessage, jsonError, jsonOk } from "@/lib/server/http";
+import { jsonError, jsonOk } from "@/lib/server/http";
+import { getImageAvailability, imageAvailabilityInclude } from "@/lib/storage/image-availability";
+import { lockSharedImageReferenceEpoch } from "@/lib/storage/image-reference-lock";
 
 export async function PUT(
   _request: Request,
@@ -46,62 +49,45 @@ export async function PUT(
       return jsonOk(result);
     }
 
-    const work = await db.generationImage.findUnique({
-      where: { id },
-      select: {
-        id: true,
-        showcaseStatus: true,
-      },
-    });
-
-    if (!work || work.showcaseStatus !== ShowcaseStatus.FEATURED) {
-      return jsonError("作品未公开，暂不能点赞", 404);
-    }
-
     const result = await db.$transaction(async (tx) => {
-      const existing = await tx.workLike.findUnique({
-        where: {
-          workId_userId: {
-            userId: user.id,
-            workId: id,
-          },
+      // Shared epoch → image → participants. User deletion takes the exclusive
+      // epoch before locking the author and cascading to their images.
+      await lockSharedImageReferenceEpoch(tx);
+      await lockIncentiveImage(tx, id);
+      const work = await tx.generationImage.findUnique({
+        where: { id },
+        select: {
+          showcaseStatus: true,
+          job: { select: { userId: true } },
+          mediaAssetId: true,
+          ...imageAvailabilityInclude,
         },
       });
+      if (!work || work.showcaseStatus !== ShowcaseStatus.FEATURED) return null;
 
-      const liked = !existing;
-
+      const key = { userId: user.id, workId: id };
+      const where = { workId_userId: key };
+      const existing = await tx.workLike.findUnique({ where });
       if (existing) {
-        await tx.workLike.delete({
-          where: {
-            workId_userId: {
-              userId: user.id,
-              workId: id,
-            },
-          },
-        });
+        // Only the public relationship toggles. The first-like fact survives.
+        await tx.workLike.delete({ where });
       } else {
-        await tx.workLike.create({
-          data: {
-            userId: user.id,
-            workId: id,
-          },
+        await tx.workLike.create({ data: key });
+        await settleImageLike(tx, {
+          actorId: user.id,
+          authorId: work.job.userId,
+          workId: id,
+          eligible: getImageAvailability(work) === "available",
         });
       }
 
-      const likeCount = await tx.workLike.count({
-        where: {
-          workId: id,
-        },
-      });
-
-      return {
-        likeCount,
-        liked,
-      };
+      const likeCount = await tx.workLike.count({ where: { workId: id } });
+      return { likeCount, liked: !existing };
     });
 
+    if (!result) return jsonError("作品未公开，暂不能点赞", 404);
     return jsonOk(result);
-  } catch (error) {
-    return jsonError(getErrorMessage(error), 400);
+  } catch {
+    return jsonError("点赞操作失败，请稍后重试", 400);
   }
 }

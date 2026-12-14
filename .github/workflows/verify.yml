@@ -78,6 +78,10 @@ jobs:
         run: pnpm verify:canvas-contracts:db
         timeout-minutes: 8
 
+      - name: Run creator incentives transaction tests
+        run: pnpm verify:creator-incentives:db
+        timeout-minutes: 8
+
   verify-e2e:
     name: verify:e2e
     runs-on: ubuntu-latest

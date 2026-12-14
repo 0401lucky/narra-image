@@ -32,3 +32,4 @@ public/marketing/home/fonts/cormorant-garamond-OFL.txt -text whitespace=-blank-a
 public/marketing/home/fonts/plus-jakarta-sans-OFL.txt -text whitespace=-blank-at-eol,-blank-at-eof
 prisma/migrations/20261214100000_imgbed_archive/migration.sql text eol=lf
 prisma/migrations/20261214120000_imgbed_original/migration.sql text eol=lf
+prisma/migrations/20261214150000_creator_incentives/migration.sql text eol=lf

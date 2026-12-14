@@ -31,7 +31,7 @@ export const ADMIN_PERMISSION_LABELS: Record<AdminPermission, string> = {
   "moderation.read": "查看内容风控",
   "invites.manage": "管理邀请码",
   "redeemCodes.manage": "管理兑换码",
-  "benefits.manage": "管理签到福利",
+  "benefits.manage": "管理积分与激励",
   "prompts.manage": "管理提示词库",
   "storage.cleanup": "图片清理",
 };

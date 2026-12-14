@@ -1,11 +1,10 @@
 import { revalidateTag } from "next/cache";
 
-import { db } from "@/lib/db";
 import { requireAdminRecord } from "@/lib/server/current-user";
-import { jsonAdminError, jsonOk, parseJsonBody } from "@/lib/server/http";
-import { getVideoMutationTarget, getWorkMutationTarget } from "@/lib/server/works";
+import { jsonOk, parseJsonBody } from "@/lib/server/http";
+import { changeWorkShowcase, showcaseMutationError } from "@/lib/server/work-showcase-mutation";
 import { adminWorkBatchReviewSchema } from "@/lib/validators";
-import { applyAdminWorkReview } from "@/lib/work-showcase";
+import { ShowcaseConflictError } from "@/lib/work-showcase";
 
 export async function POST(request: Request) {
   try {
@@ -14,48 +13,24 @@ export async function POST(request: Request) {
 
     const updatedIds: string[] = [];
     const skippedIds: string[] = [];
-
-    for (const item of body.items) {
-      const target =
-        item.mediaType === "video"
-          ? await getVideoMutationTarget(item.id)
-          : await getWorkMutationTarget(item.id);
-
-      if (!target) {
-        skippedIds.push(item.id);
-        continue;
+    try {
+      for (const item of body.items) {
+        try {
+          const updated = await changeWorkShowcase(item.id, item.mediaType, {
+            actor: "reviewer",
+            reviewerId: admin.id,
+            action: body.action,
+            reviewNote: body.reviewNote,
+          });
+          (updated ? updatedIds : skippedIds).push(item.id);
+        } catch (error) {
+          if (!(error instanceof ShowcaseConflictError)) throw error;
+          skippedIds.push(item.id);
+        }
       }
-
-      let patchData;
-      try {
-        patchData = applyAdminWorkReview({
-          action: body.action,
-          currentFeaturedAt: target.featuredAt,
-          currentStatus: target.showcaseStatus,
-          reviewNote: body.reviewNote,
-          reviewerId: admin.id,
-        });
-      } catch {
-        skippedIds.push(item.id);
-        continue;
-      }
-
-      if (item.mediaType === "video") {
-        await db.generatedVideo.update({
-          data: patchData,
-          where: { id: item.id },
-        });
-      } else {
-        await db.generationImage.update({
-          data: patchData,
-          where: { id: item.id },
-        });
-      }
-      updatedIds.push(item.id);
-    }
-
-    if (updatedIds.length > 0) {
-      revalidateTag("featured-works", "max");
+    } finally {
+      // A later failure must not leave already committed works cached as private.
+      if (updatedIds.length > 0) revalidateTag("featured-works", "max");
     }
 
     return jsonOk({
@@ -65,6 +40,6 @@ export async function POST(request: Request) {
       updatedIds,
     });
   } catch (error) {
-    return jsonAdminError(error);
+    return showcaseMutationError(error);
   }
 }
