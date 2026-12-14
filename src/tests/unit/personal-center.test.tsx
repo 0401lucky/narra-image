@@ -88,6 +88,27 @@ afterEach(() => {
 });
 
 describe("PersonalCenter", () => {
+  it("keeps account details, wallet actions and keyboard tab selection available on a narrow layout", async () => {
+    const user = userEvent.setup();
+    const data = buildCenterData();
+    data.user.nickname = "长昵称编辑测试账号abcdefgh";
+    data.user.credits = 2147483647;
+    render(<PersonalCenter data={data} />);
+    expect(screen.getByRole("heading", { name: data.user.nickname })).toBeVisible();
+    const credits = screen.getByRole("button", { name: /当前积分.*2147483647/ });
+    await user.click(credits);
+    expect(credits).toHaveFocus();
+    const tab = screen.getByRole("tab", { name: /积分与福利/ });
+    expect(tab).toHaveAttribute("aria-selected", "true");
+    await user.click(tab);
+    await user.keyboard("{End}");
+    expect(screen.getByRole("tab", { name: /创作与开发者/ })).toHaveFocus();
+    expect(screen.getByRole("tab", { name: /创作与开发者/ })).toHaveAttribute("aria-selected", "true");
+    await user.keyboard("{ArrowRight}");
+    expect(screen.getByRole("tab", { name: /基本资料/ })).toHaveFocus();
+    expect(screen.getByLabelText("创作者昵称")).toHaveValue(data.user.nickname);
+  });
+
   it("saves nickname on form submit, calls router.refresh, and handles avatar removal", async () => {
     const user = userEvent.setup();
     const fetchMock = vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {

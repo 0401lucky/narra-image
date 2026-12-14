@@ -70,21 +70,21 @@ export async function SiteHeader({
     <HeaderShell>
       <header
         className={cn(
-          "mx-auto w-full max-w-[104rem] px-4 py-3 sm:px-6 md:px-10",
+          "mx-auto w-full max-w-[104rem] px-3 py-3 min-[420px]:px-4 sm:px-6 md:px-10",
           className,
         )}
       >
-        <div className="flex min-h-10 items-center justify-between gap-3 lg:grid lg:grid-cols-[1fr_auto_1fr] lg:gap-4">
-          <div className="flex min-w-0 shrink-0 items-center gap-2 lg:justify-self-start">
+        <div className="flex min-h-10 items-center justify-between gap-2 sm:gap-3 lg:grid lg:grid-cols-[1fr_auto_1fr] lg:gap-4">
+          <div className="flex min-w-0 items-center gap-2 lg:justify-self-start">
             <Link
               href="/"
               prefetch={false}
               className="flex min-w-0 items-baseline gap-2 whitespace-nowrap"
             >
-              <span className="editorial-title shrink-0 text-xl font-semibold uppercase tracking-[0.22em] text-[#9b5a20] sm:text-2xl">
+              <span className="editorial-title shrink-0 text-base font-semibold uppercase tracking-[0.14em] text-[#9b5a20] min-[420px]:text-xl min-[420px]:tracking-[0.22em] sm:text-2xl">
                 Narra
               </span>
-              <span className="editorial-title truncate text-xl font-semibold text-[#21170f] sm:text-2xl">
+              <span className="editorial-title truncate text-xl font-semibold text-[#21170f] max-[420px]:sr-only sm:text-2xl">
                 Image
               </span>
             </Link>
@@ -111,12 +111,13 @@ export async function SiteHeader({
             <DesktopNavLinks activeHref={activeHref} links={[...PRIMARY_NAV_LINKS]} />
           </div>
 
-          <div className="ml-auto flex min-w-0 shrink-0 items-center justify-end gap-2 lg:ml-0 lg:justify-self-end">
+          <div className="ml-auto flex min-w-0 shrink-0 items-center justify-end gap-1.5 min-[420px]:gap-2 lg:ml-0 lg:justify-self-end">
             {currentUser ? (
               <>
                 <HeaderCreditsPill
                   credits={currentUser.credits}
                   checkInSummary={checkInSummary}
+                  className="max-[420px]:px-2"
                 />
                 <span className="hidden shrink-0 lg:inline-flex">
                   <PetToggle variant="compact" />

@@ -47,7 +47,7 @@ export default async function SettingsPage({
     <main className="pb-20">
       <SiteHeader activeHref="/settings" currentUser={centerData.user} />
 
-      <section className="mx-auto grid max-w-7xl gap-6 px-5 pb-12 pt-8 md:px-8">
+      <section className="mx-auto grid max-w-7xl grid-cols-1 gap-6 px-4 pb-12 pt-8 sm:px-5 md:px-8">
         <PersonalCenter
           data={centerData}
           initialTab={initialTab}

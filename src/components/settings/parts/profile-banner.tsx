@@ -66,7 +66,7 @@ export function ProfileBanner({
   const joinLabel = formatJoinDate(createdAt);
 
   return (
-    <section className="studio-card relative overflow-hidden rounded-[2rem] p-6 md:p-8">
+    <section className="studio-card relative min-w-0 overflow-hidden rounded-[2rem] p-4 sm:p-6 md:p-8">
       {/* 暖色纸面高光层次 */}
       <div
         aria-hidden="true"
@@ -74,7 +74,7 @@ export function ProfileBanner({
       />
 
       <div className="relative flex flex-col gap-6 lg:flex-row lg:items-center lg:justify-between">
-        <div className="flex flex-col gap-5 sm:flex-row sm:items-center">
+        <div className="flex min-w-0 flex-col gap-5 sm:flex-row sm:items-center">
           {/* 头像 + 快捷更换按钮 */}
           <div className="relative shrink-0 self-start">
             <div className="size-20 overflow-hidden rounded-full border-[3px] border-[var(--accent-soft)] bg-[var(--surface-strong)] shadow-[0_14px_34px_rgba(94,58,33,0.16)] sm:size-24">
@@ -163,7 +163,7 @@ export function ProfileBanner({
       </div>
 
       {/* 资产统计摘要条 */}
-      <div className="relative mt-6 grid grid-cols-2 gap-3 border-t border-[var(--line)] pt-6 sm:grid-cols-4">
+      <div className="relative mt-6 grid grid-cols-2 gap-2 border-t border-[var(--line)] pt-6 sm:grid-cols-4 sm:gap-3 max-sm:[&>*]:p-2.5 max-sm:[&>*>.tabular-nums]:text-base">
         <button
           type="button"
           onClick={() => onSelectTab("credits")}
