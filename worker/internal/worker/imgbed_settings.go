@@ -10,16 +10,16 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// The settings row is optional, not a cache. Only a missing row permits
-// environment fallback. A saved disabled row or an error must never do so.
+// Only a missing row permits environment fallback. Query the new, explicit
+// opt-in column: an installation without the migration must fail closed.
 const imgBedSettingsSQL = `
-SELECT "isEnabled", COALESCE("baseUrl", ''), COALESCE("uploadTokenEncrypted", ''), xmin::text
+SELECT "directEnabled", COALESCE("baseUrl", ''), COALESCE("uploadTokenEncrypted", ''), "updatedAt"
 FROM "ImgBedConfig" WHERE scope='default'`
 
 type imgBedDestination struct {
 	origin   string
 	token    string
-	revision string // PostgreSQL row version, empty only for environment fallback.
+	revision string // Admin updatedAt.toISOString(), empty for the environment.
 }
 
 func canonicalImgBedOrigin(raw string) string {
@@ -30,42 +30,58 @@ func canonicalImgBedOrigin(raw string) string {
 	return "https://" + strings.ToLower(u.Hostname())
 }
 
-func (r imgBedArchiveRunner) destination(ctx context.Context) (imgBedDestination, error) {
+func resolveImgBedDestination(ctx context.Context, db ImageQueryer, cfg Config) (imgBedDestination, error) {
+	return loadImgBedDestination(ctx, db, cfg, false)
+}
+
+// Only an owner-requested upload probe may use a saved but disabled
+// destination. It must be pinned to the same origin and revision as requested.
+func resolveImgBedProbeDestination(ctx context.Context, db ImageQueryer, cfg Config) (imgBedDestination, error) {
+	return loadImgBedDestination(ctx, db, cfg, true)
+}
+
+func loadImgBedDestination(ctx context.Context, db ImageQueryer, cfg Config, probe bool) (imgBedDestination, error) {
 	var off imgBedDestination
-	if !r.cfg.ImageStorageManagedEnabled {
+	if !cfg.ImageStorageManagedEnabled {
 		return off, nil
+	}
+	if db == nil {
+		return off, errImgBedConfig
 	}
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 	defer cancel()
 	var enabled bool
-	var origin, encrypted, revision string
-	err := r.db.QueryRow(ctx, imgBedSettingsSQL).Scan(&enabled, &origin, &encrypted, &revision)
+	var origin, encrypted string
+	var updatedAt time.Time
+	err := db.QueryRow(ctx, imgBedSettingsSQL).Scan(&enabled, &origin, &encrypted, &updatedAt)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
-		if r.cfg.imgBedEnvInvalid {
+		if cfg.imgBedEnvInvalid {
 			return off, errImgBedConfig
 		}
-		if !r.cfg.ImgBedArchiveEnabled {
+		if !cfg.ImgBedDirectEnabled {
 			return off, nil
 		}
-		if validateImgBedConfig(r.cfg.ImgBedBaseURL, r.cfg.ImgBedUploadToken) != nil {
+		if validateImgBedConfig(cfg.ImgBedBaseURL, cfg.ImgBedUploadToken) != nil {
 			return off, errImgBedConfig
 		}
-		return imgBedDestination{origin: canonicalImgBedOrigin(r.cfg.ImgBedBaseURL), token: r.cfg.ImgBedUploadToken}, nil
+		return imgBedDestination{origin: canonicalImgBedOrigin(cfg.ImgBedBaseURL), token: cfg.ImgBedUploadToken}, nil
 	case err != nil:
 		return off, errImgBedConfig
-	case !enabled:
+	case !enabled && !probe:
 		return off, nil
 	}
-	if origin == "" || canonicalImgBedOrigin(origin) != origin || revision == "" || r.cfg.AuthSecret == "" ||
+	if origin == "" || canonicalImgBedOrigin(origin) != origin || updatedAt.IsZero() || cfg.AuthSecret == "" ||
 		len(encrypted) > 5501 || strings.ContainsAny(encrypted, "\r\n") {
 		return off, errImgBedConfig
 	}
-	// The shared provider envelope is bound to this exact origin. A changed
+	// The provider envelope is bound to this exact origin. A changed
 	// domain can never receive a token encrypted for a different server.
-	token, err := decryptProviderSecret(encrypted, r.cfg.AuthSecret+"\x00narra:imgbed:v1\x00"+origin)
+	token, err := decryptProviderSecret(encrypted, cfg.AuthSecret+"\x00narra:imgbed:v1\x00"+origin)
 	if err != nil || validateImgBedConfig(origin, token) != nil {
 		return off, errImgBedConfig
 	}
-	return imgBedDestination{origin: origin, token: token, revision: revision}, nil
+	return imgBedDestination{
+		origin: origin, token: token, revision: updatedAt.UTC().Format("2006-01-02T15:04:05.000Z"),
+	}, nil
 }

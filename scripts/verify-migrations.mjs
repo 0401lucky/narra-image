@@ -151,6 +151,26 @@ async function verifyEmptyDatabase(resource, options) {
   return { databaseName, databaseUrl, env };
 }
 
+async function verifyImgBedLifecycle(resource, empty, options) {
+  await runPsql(resource, {
+    ...options,
+    databaseName: empty.databaseName,
+    label: "Bind ImgBed lifecycle test to its disposable database",
+    command: `CREATE TABLE "_imgbed_disposable_fixture" (fixture TEXT PRIMARY KEY);
+      INSERT INTO "_imgbed_disposable_fixture" VALUES ('imgbed-original-test');`,
+  });
+  const result = await runStage({
+    label: "ImgBed direct, fallback, retry and physical retirement",
+    cwd: PROJECT_ROOT, executable: "go",
+    args: ["-C", "worker", "test", "-tags", "imgbeddb", "-count=1", "-timeout=90s",
+      "./internal/worker", "-run", "^TestImgBedOriginalLifecycleDB$"],
+    env: { ...empty.env, IMGBED_REQUIRE_TEST_DB: "1" }, capture: true,
+  }, options);
+  if (result.stdout.trim()) console.log(result.stdout.trim());
+  if (result.stderr.trim()) console.error(result.stderr.trim());
+  if (result.code !== 0) throw failure(EXIT.empty, "ImgBed isolated lifecycle integration failed");
+}
+
 async function verifyNoHistoryBaseline(resource, scratchDirectory, options) {
   const databaseName = scenarioDatabaseName("baseline");
   await createDatabase(resource, databaseName, options);
@@ -448,6 +468,7 @@ export async function main() {
     await verifyMissingPrehistory(resource, scratchDirectory, options);
     await verifyFailedMigration(resource, options);
     await verifyPgxUrl(empty.env, scratchDirectory, options);
+    await verifyImgBedLifecycle(resource, empty, options);
     console.log(
       `[verify:migrations] 全部场景通过；owner=${resource.ownerToken}`,
     );

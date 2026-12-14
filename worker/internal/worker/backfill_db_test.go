@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"strings"
 	"testing"
 
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -24,6 +25,16 @@ func testBackfillBoundImageDB(t *testing.T, ctx context.Context, pool *pgxpool.P
 	if _, err := pool.Exec(ctx, `INSERT INTO "GenerationImage" (id,"jobId",url,"showcaseStatus","showPromptPublic","createdAt")
 VALUES ($1,$2,$3,'PRIVATE',false,CURRENT_TIMESTAMP)`, imageID, jobID, originalURL); err != nil {
 		t.Fatal(err)
+	}
+	// Confirmed public originals intentionally have no mediaAssetId. Neither
+	// full --include-http scans nor stale work items may download them.
+	remote := mediaRow{ID: imageID + "_direct", URL: "https://remote.invalid/file/narra/generated/" + strings.Repeat("a", 64) + ".png", UserID: ownerID}
+	if _, err := pool.Exec(ctx, `INSERT INTO "GenerationImage" (id,"jobId",url,"mediaStorage","storageKey")
+VALUES ($1,$2,$3,'IMGBED',$4)`, remote.ID, jobID, remote.URL, strings.TrimPrefix(remote.URL, "https://remote.invalid/file/")); err != nil {
+		t.Fatal(err)
+	}
+	if eligible, err := backfillImageEligible(ctx, pool, remote); err != nil || eligible {
+		t.Fatalf("direct ImgBed image eligible for legacy backfill: %v", err)
 	}
 	rows, err := scanMediaRows(ctx, pool, "GenerationImage", 0)
 	if err != nil || len(rows) != 1 || rows[0].ID != imageID {

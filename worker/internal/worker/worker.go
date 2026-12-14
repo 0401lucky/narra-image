@@ -253,6 +253,11 @@ func (w *Worker) Run(ctx context.Context) error {
 			}()
 			<-started
 		}
+		// Publish the effective destination before the first remote-capable
+		// request is admitted. Node can't read a dedicated worker's env.
+		if !shutdown.requested() && w.pool != nil {
+			w.reportImgBedRuntime(runtimeCtx)
+		}
 		if shutdown.requested() || !w.state.markReady() {
 			shutdown.request(errors.New("Worker 状态无法进入 ready"))
 		} else {
@@ -266,11 +271,11 @@ func (w *Worker) Run(ctx context.Context) error {
 			)
 		}
 		close(startGC)
-		if w.cfg.ImageStorageManagedEnabled && w.pool != nil {
+		if w.pool != nil {
 			imageMaintenance.Add(1)
 			go func() {
 				defer imageMaintenance.Done()
-				w.runImgBedArchive(runtimeCtx)
+				w.runImgBedRuntime(runtimeCtx)
 			}()
 		}
 		if w.cfg.PromptSyncEnabled && w.pool != nil {
@@ -736,16 +741,20 @@ func (w *Worker) processJob(parent context.Context, job GenerationJob) {
 	}
 
 	if w.cfg.ImageStorageManagedEnabled {
-		reservation, reserveErr := w.storage.acquireImageOutputReservation(ctx, job)
-		if reserveErr != nil {
-			failure := imageAdmissionFailure(reserveErr)
-			logJobFailure(logger, "image_admission_failed", startedAt, failure)
-			if finalizeErr := w.handleJobFailure(parent, job, failure); finalizeErr != nil {
-				logJobFailure(logger, "job_failure_finalize_failed", startedAt, finalizeErr)
+		if destination, _ := resolveImgBedDestination(ctx, w.pool, w.cfg); destination.origin != "" {
+			ctx = context.WithValue(ctx, imageDirectOutputContextKey{}, &imgBedGenerationOutput{job: job, destination: destination})
+		} else {
+			reservation, reserveErr := w.storage.acquireImageOutputReservation(ctx, job)
+			if reserveErr != nil {
+				failure := imageAdmissionFailure(reserveErr)
+				logJobFailure(logger, "image_admission_failed", startedAt, failure)
+				if finalizeErr := w.handleJobFailure(parent, job, failure); finalizeErr != nil {
+					logJobFailure(logger, "job_failure_finalize_failed", startedAt, finalizeErr)
+				}
+				return
 			}
-			return
+			ctx = withImageOutputReservation(ctx, reservation)
 		}
-		ctx = withImageOutputReservation(ctx, reservation)
 	}
 	images, err := generateImages(ctx, w.storage, job, provider)
 	if err != nil {
@@ -1121,7 +1130,11 @@ INSERT INTO "GenerationImage" (
 		if err != nil {
 			return err
 		}
-		w.enqueueImgBedArchive(ctx, tx, imageID, image.MediaAssetID)
+		if image.ImgBedRetry != nil {
+			if err := enqueueImgBedRetry(ctx, tx, imageID, image.MediaAssetID, *image.ImgBedRetry); err != nil {
+				return err
+			}
+		}
 	}
 
 	if job.ProviderMode == "CUSTOM" && job.ProviderRemember {

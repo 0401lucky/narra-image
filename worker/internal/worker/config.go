@@ -39,7 +39,6 @@ type Config struct {
 	ImageStoragePath               string
 	ImageStorageVolumeID           string
 	imgBedEnvInvalid               bool
-	ImgBedArchiveEnabled           bool
 	ImgBedDirectEnabled            bool
 	ImgBedBaseURL                  string
 	ImgBedUploadToken              string `json:"-"`
@@ -142,25 +141,15 @@ func LoadConfig() (Config, error) {
 	}
 	// Defer fallback errors until the database confirms the admin form was
 	// never saved. Stale environment settings must not prevent worker startup.
-	archiveEnabled, archiveErr := getenvStrictBool("IMGBED_ARCHIVE_ENABLED", false)
 	direct, directErr := getenvStrictBool("IMGBED_DIRECT_ENABLED", false)
-	if directErr != nil || (direct && (archiveEnabled || archiveErr != nil || !imageManaged)) {
-		return Config{}, errors.New("图床直传需要开启受管理存储且关闭加密归档环境开关")
-	}
-	archiveInvalid := archiveErr != nil
-	var archiveBaseURL, archiveToken string
-	if archiveEnabled || direct {
-		archiveBaseURL = os.Getenv("IMGBED_BASE_URL")
-		archiveToken = os.Getenv("IMGBED_UPLOAD_TOKEN")
-		if !imageManaged || validateImgBedConfig(archiveBaseURL, archiveToken) != nil {
-			archiveInvalid = true
+	var directBaseURL, directToken string
+	if direct {
+		directBaseURL = os.Getenv("IMGBED_BASE_URL")
+		directToken = os.Getenv("IMGBED_UPLOAD_TOKEN")
+		if !imageManaged || validateImgBedConfig(directBaseURL, directToken) != nil {
+			directErr = errImgBedConfig
+			direct, directBaseURL, directToken = false, "", ""
 		}
-	}
-	if archiveInvalid {
-		if direct {
-			return Config{}, errImgBedConfig
-		}
-		archiveEnabled, archiveBaseURL, archiveToken = false, "", ""
 	}
 
 	hostname, _ := os.Hostname()
@@ -192,11 +181,10 @@ func LoadConfig() (Config, error) {
 		ImageStorageBackend:            imageConfig.ImageStorageBackend,
 		ImageStoragePath:               imageConfig.ImageStoragePath,
 		ImageStorageVolumeID:           imageConfig.ImageStorageVolumeID,
-		imgBedEnvInvalid:               archiveInvalid,
-		ImgBedArchiveEnabled:           archiveEnabled,
+		imgBedEnvInvalid:               directErr != nil,
 		ImgBedDirectEnabled:            direct,
-		ImgBedBaseURL:                  archiveBaseURL,
-		ImgBedUploadToken:              archiveToken,
+		ImgBedBaseURL:                  directBaseURL,
+		ImgBedUploadToken:              directToken,
 		JobTimeout:                     imageConfig.JobTimeout,
 		LogLevel:                       logLevel,
 		MaxAttempts:                    getenvInt("WORKER_MAX_ATTEMPTS", 2),

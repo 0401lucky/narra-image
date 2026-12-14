@@ -27,7 +27,7 @@ export const imageCleanupPreviewSchema = z.object({
 export const imageStorageOverviewSchema = z.object({
   policy: imagePolicySchema, usedBytes: bytes, reservedBytes: bytes, assetCount: bytes, objectCount: bytes,
   cleanableBytes: bytes, cleanableAssetCount: bytes, cleanableObjectCount: bytes, protectedBytes: bytes,
-  unmanagedImageCount: bytes, locations: z.array(z.object({ id: z.string(), provider: z.enum(["S3", "LOCAL"]), objectCount: bytes, usedBytes: bytes }).strict()),
+  localImageCount: bytes, unmanagedImageCount: bytes, locations: z.array(z.object({ id: z.string(), provider: z.enum(["S3", "LOCAL"]), objectCount: bytes, usedBytes: bytes }).strict()),
   recentJobs: z.array(imageMaintenanceJobSchema).max(10),
 }).strict();
 export const imageDeleteClaimSchema = z.object({

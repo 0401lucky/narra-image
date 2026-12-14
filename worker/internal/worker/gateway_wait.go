@@ -22,6 +22,8 @@ type gatewayImage struct {
 	ID           string
 	URL          string
 	MediaAssetID string
+	MediaStorage MediaStorage
+	StorageKey   string
 	Width        *int
 	Height       *int
 	Availability string
@@ -136,7 +138,7 @@ SELECT i.id, i.url, i.width, i.height,
   CASE WHEN a.state = 'DELETED' THEN 'cleaned'
        WHEN a.state IS NOT NULL AND a.state <> 'AVAILABLE' THEN 'unavailable'
        ELSE 'available' END,
-  a.id, a."publicToken"
+  a.id, a."publicToken", COALESCE(i."mediaStorage", ''), COALESCE(i."storageKey", '')
 FROM "GenerationImage" i LEFT JOIN "ImageAsset" a ON a.id=i."mediaAssetId"
 WHERE i."jobId"=$1 ORDER BY i."createdAt" ASC
 `, jobID)
@@ -152,7 +154,7 @@ WHERE i."jobId"=$1 ORDER BY i."createdAt" ASC
 		var height sql.NullInt32
 		var assetID sql.NullString
 		var publicToken sql.NullString
-		if err := rows.Scan(&image.ID, &image.URL, &width, &height, &image.Availability, &assetID, &publicToken); err != nil {
+		if err := rows.Scan(&image.ID, &image.URL, &width, &height, &image.Availability, &assetID, &publicToken, &image.MediaStorage, &image.StorageKey); err != nil {
 			return nil, err
 		}
 		image, err = projectGatewayImageURL(image, w.cfg.AppURL, assetID.String, publicToken.String)

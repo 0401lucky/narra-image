@@ -32,7 +32,7 @@ export type ImageCleanupPreview = {
 };
 export type ImageStorageOverview = {
   policy: ImagePolicy; usedBytes: string; reservedBytes: string; assetCount: string; objectCount: string;
-  cleanableBytes: string; cleanableAssetCount: string; cleanableObjectCount: string; protectedBytes: string; unmanagedImageCount: string;
+  cleanableBytes: string; cleanableAssetCount: string; cleanableObjectCount: string; protectedBytes: string; localImageCount: string; unmanagedImageCount: string;
   locations: Array<{ id: string; provider: "S3" | "LOCAL"; objectCount: string; usedBytes: string }>;
   recentJobs: ImageMaintenanceJob[];
 };

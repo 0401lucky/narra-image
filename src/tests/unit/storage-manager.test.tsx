@@ -20,6 +20,7 @@ describe("image storage management", () => {
     render(<StorageManager initialOverview={storageOverview({ policy: storagePolicy({ enabled: false }) })} initialJob={null} />);
     expect(screen.getByTestId("storage-used")).toHaveTextContent("2.30 GB");
     expect(screen.getByTestId("storage-used")).toHaveAttribute("data-bytes", "2306867200");
+    expect(screen.getByTestId("storage-local-images")).toHaveTextContent("4 张");
     expect(screen.getByTestId("storage-unmanaged")).toHaveTextContent("7 张");
     expect(screen.getByRole("checkbox", { name: "启用定时清理" })).not.toBeChecked();
     expect(screen.getByLabelText("保留天数")).toHaveValue(30);

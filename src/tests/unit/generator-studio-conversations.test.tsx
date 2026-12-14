@@ -94,7 +94,8 @@ describe("生图工作台：扁平生成记录、翻页与批量隐藏", () => {
       "/api/me/generations/hide",
       expect.objectContaining({ method: "POST" }),
     ));
-    expect(within(rail).queryByText("已完成作品")).not.toBeInTheDocument();
+    // The request can be observed before the response has updated the list.
+    await waitFor(() => expect(within(rail).queryByText("已完成作品")).not.toBeInTheDocument());
     expect(within(rail).getByText("正在生成作品")).toBeInTheDocument();
     expect(within(rail).getByText(/跳过 1 条生成中的任务/)).toBeInTheDocument();
 

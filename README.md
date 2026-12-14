@@ -86,7 +86,7 @@ pnpm dev
   解除生产生成结果限制。数据库存图会增加数据库及备份体积，不提供视频存储或
   Canvas 原图存储；视频使用 S3，Canvas 原图可使用 S3 或下述受管理 LOCAL。
 - 受管理图片：`IMAGE_STORAGE_MANAGED_ENABLED` 默认关闭；明确启用后使用
-  `IMAGE_STORAGE_BACKEND` 选择 `s3` 或 `local`，所有图片写入登记并经过全站额度预留。
+  `IMAGE_STORAGE_BACKEND` 选择 `s3` 或 `local`，落入这些受管理后端的写入登记并经过全站额度预留。
   此模式先于数据库存图开关；额度或持久化失败不会改走未经计量的数据库回退。
   本地模式要求同时开启受管理存储，`IMAGE_STORAGE_PATH` 是共享持久化目录，
   `IMAGE_STORAGE_VOLUME_ID` 是该卷唯一的小写 UUID。首次使用先在空目录执行
@@ -98,15 +98,11 @@ pnpm dev
   全站额度默认十进制 5GB，包含所有真实副本和在途预留；管理员在
   `/admin/settings/storage` 查看用量、预览/确认清理，破坏性策略默认停用。
   升级前先 drain 旧上传和 GC；持久卷准备、历史登记、迁移与恢复见
-  [图片存储运维](docs/image-storage.md)；可选的 [Telegram 图床加密归档](docs/imgbed-archive.md)
-  可在最高管理员的「系统设置 → 图片存储」开启，不替换当前存储。保存后台配置前的 Worker 环境变量：
-  `IMGBED_ARCHIVE_ENABLED`、`IMGBED_BASE_URL`、
-  `IMGBED_UPLOAD_TOKEN`。
-- 原图直传由 Worker 的 `IMGBED_DIRECT_ENABLED` 设为 `true` 单独启用，要求关闭
-  `IMGBED_ARCHIVE_ENABLED`，并保留受管理存储。使用上述部署地址和上传令牌。
-  后台保存过图床设置时，部署直传开关失效。新生成图（含私图）使用随机公开链接，
-  持有链接即可查看。上传并逐字节回读成功后只存链接和元数据，失败回退到受管理存储。
-  直传结果不占本地图片额度，删除作品不会撤回外链。历史图、参考图和视频沿用原路径。
+  [图片存储运维](docs/image-storage.md)。
+- [Telegram 图床原图存储](docs/telegram-image-storage.md)：最高管理员在「系统设置 → 图片存储」启用。
+  未保存后台配置前，Worker 可读 `IMGBED_DIRECT_ENABLED`、`IMGBED_BASE_URL` 和 `IMGBED_UPLOAD_TOKEN`。
+  新生成的 PNG、JPEG、WebP（含私图）使用不可猜测的公开链接。严格回读成功后仅登记 URL 与元数据；
+  图床失败时受管理存储按原配额兜底并排队补传。历史图片、参考上传、Canvas 导入和视频沿用原路径。
 - 内容审核：`MODERATION_ENABLED`（总开关，默认关闭）、
   `MODERATION_SENSITIVE_WORDS_ENABLED`、`MODERATION_AI_ENABLED`、
   `MODERATION_BASE_URL`、`MODERATION_API_KEY`、`MODERATION_MODEL`、

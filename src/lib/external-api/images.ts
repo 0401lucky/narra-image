@@ -10,6 +10,8 @@ type ExternalImageResponseFormat = "url" | "b64_json";
 
 type GeneratedImageForResponse = ImageAvailabilitySource & {
   height: number | null;
+  mediaStorage?: string | null;
+  storageKey?: string | null;
   url: string;
   width: number | null;
 };
@@ -35,6 +37,10 @@ async function imageUrlToBase64(image: GeneratedImageForResponse) {
     if (!managed) throw new ImageStorageError("IMAGE_UNAVAILABLE");
     if (BigInt(managed.asset.byteLength) > BigInt(MAX_B64_RESPONSE_IMAGE_BYTES)) throw new Error("生成图片超过 b64_json 响应大小限制");
     return (await readManagedImage(managed)).toString("base64");
+  }
+  if (image.mediaStorage === "IMGBED") {
+    const { readDirectImgBedImage } = await import("@/lib/storage/managed-image-storage");
+    return (await readDirectImgBedImage(url, image.storageKey, MAX_B64_RESPONSE_IMAGE_BYTES)).toString("base64");
   }
   const dataUrlBase64 = readDataUrlBase64(url);
   if (dataUrlBase64) return dataUrlBase64;

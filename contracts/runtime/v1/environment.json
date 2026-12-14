@@ -708,19 +708,6 @@
       "documentation": { "envExample": true, "readme": true }
     },
     {
-      "name": "IMGBED_ARCHIVE_ENABLED",
-      "owner": "worker",
-      "type": "boolean",
-      "default": false,
-      "requiredInProduction": false,
-      "secret": false,
-      "phase": "runtime",
-      "constraints": { "requiresWhenEnabled": ["IMAGE_STORAGE_MANAGED_ENABLED", "IMGBED_BASE_URL", "IMGBED_UPLOAD_TOKEN"] },
-      "consumers": ["worker", "compose"],
-      "allowedReadPaths": ["worker/internal/worker/config.go"],
-      "documentation": { "envExample": true, "readme": true }
-    },
-    {
       "name": "IMGBED_BASE_URL",
       "owner": "worker",
       "type": "url",
@@ -728,7 +715,7 @@
       "requiredInProduction": false,
       "secret": false,
       "phase": "runtime",
-      "constraints": { "schemes": ["https"], "publicOriginOnly": true, "requiredWhenEnabled": "IMGBED_ARCHIVE_ENABLED" },
+      "constraints": { "schemes": ["https"], "publicOriginOnly": true, "requiredWhenEnabled": "IMGBED_DIRECT_ENABLED" },
       "consumers": ["worker", "compose"],
       "allowedReadPaths": ["worker/internal/worker/config.go"],
       "documentation": { "envExample": true, "readme": true }
@@ -741,7 +728,7 @@
       "requiredInProduction": false,
       "secret": true,
       "phase": "runtime",
-      "constraints": { "maximumLength": 4096, "visibleAsciiOnly": true, "requiredWhenEnabled": "IMGBED_ARCHIVE_ENABLED" },
+      "constraints": { "maximumLength": 4096, "visibleAsciiOnly": true, "requiredWhenEnabled": "IMGBED_DIRECT_ENABLED" },
       "consumers": ["worker", "compose"],
       "allowedReadPaths": ["worker/internal/worker/config.go"],
       "documentation": { "envExample": true, "readme": true }

@@ -166,6 +166,82 @@ afterAll(async () => {
 });
 
 describe("image history real PostgreSQL contracts", () => {
+  it("ImgBed skips local admission only for a fresh, enabled Worker at the active configuration revision", async () => {
+    await rollback(async (client, repo) => {
+      // The preceding suites may have reported a heartbeat in the same disposable database.
+      await client.query('DELETE FROM "ImgBedRuntime"');
+      await client.query('DELETE FROM "ImgBedConfig"');
+      expect(await repo.hasDirectImageWriter()).toBe(false);
+      await client.query(`INSERT INTO "ImgBedRuntime" (source,"isEnabled","hasToken","baseUrl")
+        VALUES ('ENV',true,true,'https://original.history.invalid')`);
+      expect(await repo.hasDirectImageWriter()).toBe(true);
+      await client.query(`UPDATE "ImgBedRuntime" SET "updatedAt"=clock_timestamp()-interval '91 seconds'`);
+      expect(await repo.hasDirectImageWriter()).toBe(false);
+      await client.query('UPDATE "ImgBedRuntime" SET "updatedAt"=clock_timestamp()');
+      await client.query(`INSERT INTO "ImgBedConfig" ("directEnabled","baseUrl","uploadTokenEncrypted","updatedAt")
+        VALUES (true,'https://original.history.invalid','fixture-only',clock_timestamp())`);
+      // Saving an admin row supersedes the previous ENV heartbeat immediately.
+      expect(await repo.hasDirectImageWriter()).toBe(false);
+      await client.query(`UPDATE "ImgBedRuntime" SET source='DATABASE',"configUpdatedAt"=(SELECT "updatedAt" FROM "ImgBedConfig")`);
+      expect(await repo.hasDirectImageWriter()).toBe(true);
+      await client.query('UPDATE "ImgBedConfig" SET "directEnabled"=false');
+      expect(await repo.hasDirectImageWriter()).toBe(false);
+      await client.query(`UPDATE "ImgBedConfig" SET "directEnabled"=true,"baseUrl"='https://changed.history.invalid'`);
+      expect(await repo.hasDirectImageWriter()).toBe(false);
+      await client.query(`UPDATE "ImgBedConfig" SET "baseUrl"='https://original.history.invalid',"updatedAt"="updatedAt"+interval '1 millisecond'`);
+      expect(await repo.hasDirectImageWriter()).toBe(false);
+    });
+  });
+
+  it("ImgBed originals and retained job inputs never enter unmanaged counts, local cleanup or adoption", async () => {
+    await rollback(async (client, repo) => {
+      const initial = await repo.getStorageOverview();
+      const source = await legacy(client, repo);
+      const directId = randomUUID();
+      const key = "narra/generated/" + "d".repeat(64) + ".png";
+      const directUrl = "https://original.history.invalid/file/" + key;
+      const thirdParty = "https://external.history.invalid/input.png";
+      await client.query(`INSERT INTO "GenerationImage" (id,"jobId",url,"mediaStorage","storageKey") VALUES ($1,$2,$3,'IMGBED',$4)`,
+        [directId, source.jobId, directUrl, key]);
+      const jobId = randomUUID();
+      await client.query(`INSERT INTO "GenerationJob" (id,"userId","providerMode","generationType",model,prompt,size,count,"sourceImageUrls","updatedAt")
+        VALUES ($1,$2,'BUILT_IN','IMAGE_TO_IMAGE','gpt-image-2','fixture','auto',1,$3::text[],clock_timestamp())`,
+      [jobId, source.ownerId, [directUrl, thirdParty]]);
+      const overview = await repo.getStorageOverview();
+      expect(overview).toMatchObject({ localImageCount: initial.localImageCount, unmanagedImageCount: String(BigInt(initial.unmanagedImageCount) + BigInt(1)),
+        usedBytes: initial.usedBytes, reservedBytes: initial.reservedBytes, cleanableAssetCount: initial.cleanableAssetCount,
+        cleanableObjectCount: initial.cleanableObjectCount, cleanableBytes: initial.cleanableBytes });
+      const scan = async () => {
+        const first = await repo.scanImageHistory({ limit: 1 });
+        const rows = [...first.candidates];
+        let cursor = first.nextCursor;
+        while (cursor) {
+          const next = await repo.scanImageHistory({ cursor, upperBound: first.upperBound, limit: 1000 });
+          rows.push(...next.candidates); cursor = next.nextCursor;
+        }
+        expect(rows.some((row) => row.subjectId === source.imageId)).toBe(true);
+        expect(rows.some((row) => row.subjectKind === "REFERENCE_URL" && row.exactUrl === thirdParty)).toBe(true);
+        expect(rows.some((row) => row.subjectId === directId || row.exactUrl === directUrl)).toBe(false);
+        return first.upperBound;
+      };
+      const upperBound = await scan();
+      const digest = (await client.query(`SELECT image_history_digest(image_history_subject_snapshot('GENERATED',$1)) AS hash`, [directId])).rows[0].hash;
+      const job = await repo.beginImageHistoryApply({ requestId: randomUUID(), actorId: source.ownerId, scope: "GENERATED",
+        planDigest: "c".repeat(64), publicUrlBase: "https://app.history.invalid", upperBound, retireSource: false,
+        sourceBindings: [{ subjectKind: "GENERATED", subjectId: directId, expectedSnapshotHash: digest,
+          locationId: source.location.id, key, ownerId: source.ownerId }] });
+      for (let n = 0; n < 30; n++) {
+        expect(await repo.claimImageHistoryItem({ jobId: job.id, token: randomUUID(), workerId: "history-db" })).toBeNull();
+        if ((await repo.getImageHistoryJob({ jobId: job.id }))?.scanComplete) break;
+      }
+      expect((await repo.getImageHistoryJob({ jobId: job.id }))?.scanComplete).toBe(true);
+      expect((await client.query('SELECT 1 FROM "ImageHistoryItem" WHERE "jobId"=$1 AND "subjectId"=$2', [job.id, directId])).rowCount).toBe(0);
+      expect((await client.query('DELETE FROM "GenerationImage" WHERE id=$1', [directId])).rowCount).toBe(1);
+      expect((await client.query('SELECT "sourceImageUrls" FROM "GenerationJob" WHERE id=$1', [jobId])).rows[0].sourceImageUrls).toEqual([directUrl, thirdParty]);
+      await scan();
+    });
+  });
+
   it("classifies bounded stable scans and permits the planner in a read-only transaction", async () => {
     await rollback(async (client, repo) => {
       const source = await legacy(client, repo); const foreign = await legacy(client, repo, { url: "https://third-party.invalid/example.png" });

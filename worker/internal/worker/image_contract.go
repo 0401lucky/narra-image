@@ -171,10 +171,10 @@ func (object *ImageObjectRecord) UnmarshalJSON(data []byte) error {
 			continue
 		}
 		if key == "sourceObservationId" {
-			if (decoded.Provenance == "WRITE") != null {
+			if (decoded.Provenance != "OBSERVED") != null {
 				return errors.New("invalid source observation")
 			}
-		} else if (decoded.Provenance == "OBSERVED") != null {
+		} else if (decoded.Provenance != "WRITE") != null {
 			return errors.New("invalid image write identity")
 		}
 	}
@@ -188,7 +188,7 @@ func (object *ImageObjectRecord) UnmarshalJSON(data []byte) error {
 func (object ImageObjectRecord) MarshalJSON() ([]byte, error) {
 	type wire ImageObjectRecord
 	data, err := json.Marshal(wire(object))
-	if err != nil || object.Provenance != "OBSERVED" {
+	if err != nil || (object.Provenance != "OBSERVED" && object.Provenance != "IMGBED") {
 		return data, err
 	}
 	var fields map[string]json.RawMessage

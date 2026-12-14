@@ -2,7 +2,6 @@ package main
 
 import (
 	"context"
-	"errors"
 	"os"
 	"os/signal"
 	"syscall"
@@ -16,14 +15,6 @@ import (
 func main() {
 	logger := narraw.NewJSONLogger(os.Stdout, 0)
 	if len(os.Args) > 1 {
-		if len(os.Args) == 4 && os.Args[1] == "--recover-imgbed-image" {
-			if err := writeImgBedRecovery(os.Args[2], os.Args[3]); err != nil {
-				logger.Error("图床归档恢复失败：检查归档状态、图床读取和输出文件", "event", "imgbed_recovery_failed")
-				os.Exit(1)
-			}
-			logger.Info("图床归档已恢复到新文件", "event", "imgbed_recovery_complete")
-			return
-		}
 		if len(os.Args) != 2 || os.Args[1] != "--init-image-volume" {
 			logger.Error("不支持的 Worker 参数", "event", "config_invalid")
 			os.Exit(1)
@@ -77,32 +68,4 @@ func main() {
 		os.Exit(1)
 	}
 	logger.Info("Worker 已停止", "event", "worker_stopped")
-}
-
-func writeImgBedRecovery(imageID, path string) error {
-	databaseURL := os.Getenv("DATABASE_URL")
-	if databaseURL == "" {
-		return errors.New("missing recovery configuration")
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Second)
-	defer cancel()
-	data, err := narraw.RecoverImgBedArchive(ctx, databaseURL, imageID)
-	if err != nil {
-		return err
-	}
-	defer clear(data)
-	file, err := os.OpenFile(path, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return err
-	}
-	if _, err := file.Write(data); err != nil {
-		_ = file.Close()
-		_ = os.Remove(path)
-		return err
-	}
-	if err := file.Close(); err != nil {
-		_ = os.Remove(path)
-		return err
-	}
-	return nil
 }

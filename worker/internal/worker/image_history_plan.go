@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"math"
+	"regexp"
 	"sort"
 	"strings"
 	"time"
@@ -253,12 +254,15 @@ func BuildImageHistoryPlan(ctx context.Context, scanner ImageHistoryScanner, ins
 		}
 		result.UpperBound = page.UpperBound
 		for _, candidate := range page.Candidates {
+			snapshot, snapshotErr := decodeHistorySnapshot(candidate.Snapshot)
+			if snapshotErr == nil && excludedImgBedHistory(candidate.SubjectKind, snapshot) {
+				continue
+			}
 			item := ImageHistoryPlanItem{SubjectKind: candidate.SubjectKind, SubjectID: candidate.SubjectID, OwnerID: candidate.OwnerID, SnapshotHash: candidate.SnapshotHash, Classification: candidate.Classification}
 			if candidate.ExactURL != nil && validImageHistoryAlias(*candidate.ExactURL) {
 				display := redactURL(*candidate.ExactURL)
 				item.DisplayURL = &display
 			}
-			snapshot, snapshotErr := decodeHistorySnapshot(candidate.Snapshot)
 			if snapshotErr == nil {
 				item.SourceKey, item.SourceLocationID = snapshot.StorageKey, snapshot.StorageLocation
 			}
@@ -371,8 +375,17 @@ func decodeHistorySnapshot(value any) (imageHistorySnapshot, error) {
 	return snapshot, nil
 }
 
+// A frozen migration manifest may predate the SQL scan exclusion. Do not
+// inspect, adopt or copy a remote original through an operator's S3 binding.
+var imgBedHistoryReference = regexp.MustCompile(`^https://[a-z0-9.-]+/file/narra/generated/[0-9a-f]{64}[.](png|jpg|webp)$`)
+
+func excludedImgBedHistory(kind string, snapshot imageHistorySnapshot) bool {
+	return (snapshot.MediaStorage != nil && *snapshot.MediaStorage == string(MediaStorageImgBed)) ||
+		(kind == "REFERENCE_URL" && imgBedHistoryReference.MatchString(snapshot.URL))
+}
+
 func validateHistoryBinding(kind, subjectID string, ownerID *string, snapshotHash string, snapshot imageHistorySnapshot, binding ImageHistorySourceBinding, locations map[string]ImageLocationInput) error {
-	if binding.SubjectKind != kind || binding.SubjectID != subjectID || binding.ExpectedSnapshotHash != snapshotHash || (ownerID != nil && kind != "REFERENCE_URL" && binding.OwnerID != *ownerID) {
+	if excludedImgBedHistory(kind, snapshot) || binding.SubjectKind != kind || binding.SubjectID != subjectID || binding.ExpectedSnapshotHash != snapshotHash || (ownerID != nil && kind != "REFERENCE_URL" && binding.OwnerID != *ownerID) {
 		return ImageStorageError{Code: "IMAGE_REFERENCE_CONFLICT"}
 	}
 	location, exists := locations[binding.LocationID]

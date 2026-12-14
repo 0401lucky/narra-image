@@ -134,7 +134,7 @@ func TestImageSchemaMatchesMigrationBodies(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	pattern := regexp.MustCompile(`(?s)CREATE (?:OR REPLACE )?FUNCTION ((?:image|canvas)_\w+)\((.*?)\).*? AS \$\$(.*?)\$\$;`)
+	pattern := regexp.MustCompile(`(?s)CREATE (?:OR REPLACE )?FUNCTION ((?:image|canvas)_\w+|imgbed_promote_original)\((.*?)\).*? AS \$\$(.*?)\$\$;`)
 	definitions := make(map[string][]string)
 	for _, migration := range schema.Migrations {
 		data, readErr := os.ReadFile(filepath.Join(directory, "..", "..", "..", "prisma", "migrations", migration.Name, "migration.sql"))

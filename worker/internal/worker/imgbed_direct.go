@@ -2,70 +2,90 @@ package worker
 
 import (
 	"context"
-	"crypto/rand"
-	"fmt"
-	"log/slog"
+	"errors"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
-// Public originals require explicit deployment opt-in. Credentials saved in
-// the encrypted archive form must never authorize a plaintext upload.
-func (s *Storage) persistImgBedOutput(ctx context.Context, data []byte) (PersistedMedia, bool) {
-	if s.imageRepository == nil || s.imageRepository.db == nil {
-		return PersistedMedia{}, false
-	}
-	deadline := time.Now().Add(90 * time.Second)
-	if end, ok := ctx.Deadline(); ok && end.Add(-20*time.Second).Before(deadline) {
-		deadline = end.Add(-20 * time.Second)
-	}
-	ctx, cancel := context.WithDeadline(ctx, deadline)
-	defer cancel()
-	// An explicit admin save overrides deployment defaults, even when off.
-	var saved bool
-	check, stop := context.WithTimeout(ctx, 3*time.Second)
-	err := s.imageRepository.db.QueryRow(check, `SELECT EXISTS (SELECT 1 FROM "ImgBedConfig" WHERE scope='default')`).Scan(&saved)
-	stop()
-	if err != nil || saved {
-		return PersistedMedia{}, false
-	}
-	result, err := newImgBedClient().uploadOriginal(ctx, s.cfg.ImgBedBaseURL, s.cfg.ImgBedUploadToken, data)
-	if err != nil {
-		slog.Warn("图床原图未通过回读校验，使用受管理存储", "event", "imgbed_direct_fallback")
-		return PersistedMedia{}, false
-	}
-	return result, true
+type imgBedGenerationOutput struct {
+	job         GenerationJob
+	destination imgBedDestination
 }
 
-func (client imgBedClient) uploadOriginal(ctx context.Context, baseURL, token string, data []byte) (PersistedMedia, error) {
-	if validateImgBedConfig(baseURL, token) != nil || ctx.Err() != nil {
-		return PersistedMedia{}, errImgBedConfig
+type imgBedFallback struct {
+	origin, fileID, code string
+	state                string
+}
+
+func imgBedFailureCode(err error) string {
+	switch {
+	case errors.Is(err, errImgBedConfig):
+		return "CONFIG_INVALID"
+	case errors.Is(err, errImgBedInvalidResponse):
+		return "INVALID_RESPONSE"
+	case errors.Is(err, errImgBedUncertain):
+		return "UPLOAD_UNCERTAIN"
+	case errors.Is(err, errImgBedRead):
+		return "READBACK_FAILED"
+	default:
+		return "UPLOAD_REJECTED"
 	}
-	mimeType, err := managedImageMime(data)
-	if err != nil || (mimeType != "image/png" && mimeType != "image/jpeg" && mimeType != "image/webp") {
-		return PersistedMedia{}, errImgBedUpload
+}
+
+func imgBedOutcome(err error, origin, fileID string) imgBedFallback {
+	code := imgBedFailureCode(err)
+	switch code {
+	case "INVALID_RESPONSE":
+		// A response that did not attest our exact non-expiring object is not
+		// eligible for promotion, even if bytes later appear at that URL.
+		return imgBedFallback{origin: origin, fileID: fileID, code: code, state: "FAILED"}
+	case "UPLOAD_UNCERTAIN", "READBACK_FAILED":
+		return imgBedFallback{origin: origin, fileID: fileID, code: code, state: "UNCERTAIN"}
+	default:
+		return imgBedFallback{code: code, state: "PENDING"}
 	}
-	// An unguessable link for each upload, independent of user identity and image hash.
-	var id [32]byte
-	if _, err := rand.Read(id[:]); err != nil {
-		return PersistedMedia{}, errImgBedUpload
+}
+
+func (s *Storage) persistImgBedOutput(ctx context.Context, ownerID string, data []byte, output imageOutputObjectContext) (PersistedMedia, error) {
+	direct := output.Direct
+	// Leave a meaningful slice of the generation deadline for bounded fallback.
+	deadline := time.Now().Add(65 * time.Second)
+	if end, ok := ctx.Deadline(); ok && end.Add(-35*time.Second).Before(deadline) {
+		deadline = end.Add(-35 * time.Second)
 	}
-	origin := canonicalImgBedOrigin(baseURL)
-	fileID := fmt.Sprintf("%s/%x.%s", imgBedFolder, id, extensionFromMime(mimeType))
-	if err := client.postFile(ctx, origin, token, fileID, mimeType, data); err != nil {
-		return PersistedMedia{}, err
-	}
-	// Retry only the idempotent read. A second POST could duplicate the original.
-	for attempt := 0; attempt < 3; attempt++ {
-		if attempt > 0 {
-			select {
-			case <-ctx.Done():
-				return PersistedMedia{}, errImgBedRead
-			case <-time.After(time.Duration(attempt) * 350 * time.Millisecond):
-			}
+	remoteCtx, stop := context.WithDeadline(ctx, deadline)
+	dst, err := resolveImgBedDestination(remoteCtx, s.imageRepository.db, s.cfg)
+	retry := imgBedFallback{code: "CONFIG_CHANGED", state: "PENDING"}
+	fileID, formatErr := newImgBedFileID(data)
+	switch {
+	case formatErr != nil:
+		retry = imgBedFallback{code: "FORMAT_UNSUPPORTED", state: "FAILED"}
+	case err == nil && dst.origin != "" && dst == direct.destination && remoteCtx.Err() == nil:
+		result, err := s.imgBedHTTP().uploadOriginalFile(remoteCtx, dst, fileID, data)
+		if err == nil {
+			stop()
+			return result, nil
 		}
-		if _, err := client.readFile(ctx, origin, fileID, int64(len(data)), data, mimeType); err == nil {
-			return PersistedMedia{URL: origin + "/file/" + fileID, MediaStorage: MediaStorageImgBed, StorageKey: fileID}, nil
-		}
+		retry = imgBedOutcome(err, dst.origin, fileID)
+	case err != nil:
+		retry.code = "CONFIG_INVALID"
 	}
-	return PersistedMedia{}, errImgBedRead
+	stop()
+
+	// The managed writer reserves exactly the fallback bytes unless the job
+	// already has a legacy output reservation from before remote admission.
+	result, err := s.persistManagedImage(context.WithValue(ctx, imageOutputObjectContextKey{}, output), ownerID, data)
+	if err == nil && retry.code != "FORMAT_UNSUPPORTED" {
+		result.ImgBedRetry = &retry
+	}
+	return result, err
+}
+
+func enqueueImgBedRetry(ctx context.Context, tx pgx.Tx, imageID, assetID string, result imgBedFallback) error {
+	_, err := tx.Exec(ctx, `
+INSERT INTO "ImgBedRetry" ("imageId", "assetId", state, "readyAt", "lastErrorCode", origin, "fileId", "reconcileOnly")
+VALUES ($1,$2::uuid,$3,clock_timestamp()+ interval '15 seconds',$4,$5,$6,$5::text IS NOT NULL)
+`, imageID, assetID, result.state, result.code, nullableStringFromString(result.origin), nullableStringFromString(result.fileID))
+	return err
 }

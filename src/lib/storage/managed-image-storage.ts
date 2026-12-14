@@ -6,13 +6,15 @@ import { GetObjectCommand, HeadBucketCommand, HeadObjectCommand, PutObjectComman
 import type { Prisma } from "@prisma/client";
 
 import { getEnv, type RuntimeEnvironment } from "@/lib/env";
+import { fetchPublicHttpUrl } from "@/lib/server/safe-remote-url";
 import {
   IMAGE_MIME_TYPES, MAX_IMAGE_BYTES, ImageStorageError, imageLocalLocation,
-  imagePublicUrl, imageS3Location, imageOutputBudget,
+  imagePublicUrl, imageS3Location, imageOutputBudget, imgBedOriginalKeySchema,
   type ImageLocation, type ImageLocationInput, type ImagePurpose,
   type ImageReservation, type ImageWriteTicket, type ManagedImage,
 } from "./image-contract";
 import { ImageRepository } from "./image-repository";
+import { normalizeImgBedOrigin } from "./imgbed-settings";
 import { createLocalImageStore } from "./local-image-store";
 import { IMAGE_STORAGE_REVISION, IMAGE_READER_REVISION, IMAGE_MAINTENANCE_REVISION, IMAGE_READ_TIMEOUT_MS } from "./image-maintenance-types";
 import { reserveImageWithCleanup } from "./image-quota-cleanup";
@@ -77,6 +79,10 @@ export async function verifyManagedImageStorage(): Promise<ImageReadyCapability>
   const environment = getEnv();
   if (!isManagedImageStorageEnabled(environment)) throw new ImageStorageError("IMAGE_STORAGE_UNAVAILABLE");
   await new ImageRepository().verifySchema();
+  return verifyImageWriteBackend(environment);
+}
+
+async function verifyImageWriteBackend(environment: RuntimeEnvironment): Promise<ImageReadyCapability> {
   const location = managedImageLocation(environment);
   if (location.provider === "LOCAL") await verifyLocalImageStorage(environment);
   else {
@@ -92,10 +98,14 @@ export async function verifyManagedImageStorage(): Promise<ImageReadyCapability>
 }
 
 export async function reserveManagedImageOutputs(input: { ownerId: string; intentKey: string; count: number }): Promise<ImageReservation | null> {
-  if (!isManagedImageStorageEnabled()) return null;
-  await verifyManagedImageStorage();
+  const environment = getEnv();
+  if (!isManagedImageStorageEnabled(environment)) return null;
+  const neededBytes = imageOutputBudget(input.count);
   const repository = new ImageRepository();
-  return reserveImageWithCleanup({ repository, ...input, neededBytes: imageOutputBudget(input.count), reserve: () => repository.reserveOutputs(input) });
+  await repository.verifySchema();
+  if (await repository.hasDirectImageWriter()) return null;
+  await verifyImageWriteBackend(environment);
+  return reserveImageWithCleanup({ repository, ...input, neededBytes, reserve: () => repository.reserveOutputs(input) });
 }
 
 export async function bindManagedImageOutputs(tx: Prisma.TransactionClient, reservation: ImageReservation | null, ownerId: string, jobId: string) {
@@ -246,7 +256,7 @@ function imageReadFailure(error: unknown): ImageStorageError {
 async function protectManagedImageRead(image: ManagedImage, signal: AbortSignal) {
   if (signal.aborted) throw new ImageStorageError("IMAGE_UNAVAILABLE");
   const lease = await new ImageRepository().beginRead({ assetId: image.asset.id });
-  if (!lease) throw new ImageStorageError("IMAGE_UNAVAILABLE");
+  if (!lease || lease.image.asset.id !== image.asset.id) throw new ImageStorageError("IMAGE_UNAVAILABLE");
   // Keep the IO deadline strictly inside the database's deletion fence,
   // including time spent waiting for the descriptor response.
   const timeout = Math.min(IMAGE_READ_TIMEOUT_MS, Date.parse(lease.readExpiresAt) - Date.now() - 5_000);
@@ -259,11 +269,75 @@ export async function readManagedImage(image: ManagedImage, signal: AbortSignal 
   return readManagedImageBytes(protectedRead.image, protectedRead.signal);
 }
 
+// Direct results have a file ID but no ImageAsset. Never fall through to a
+// generic HTTP fetch on malformed metadata or an unavailable original.
+export async function readDirectImgBedImage(url: string, key: string | null | undefined, maxBytes: number) {
+  const origin = URL.canParse(url) ? new URL(url).origin : null;
+  if (!origin || normalizeImgBedOrigin(origin) !== origin || !key || !imgBedOriginalKeySchema.safeParse(key).success
+    || url !== origin + "/file/" + key || !Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > MAX_IMAGE_BYTES) {
+    throw new ImageStorageError("IMAGE_UNAVAILABLE");
+  }
+  const mimeType = key.endsWith(".jpg") ? "image/jpeg" : key.endsWith(".png") ? "image/png" : "image/webp";
+  return readImgBedOriginal(url, mimeType, AbortSignal.timeout(IMAGE_READ_TIMEOUT_MS), { maxBytes });
+}
+
+// Never use an upload credential. Promoted aliases additionally have a leased
+// byte length and digest; verify through EOF before publishing even a HEAD.
+async function readImgBedOriginal(url: string, mimeType: string, signal: AbortSignal,
+  bound: { maxBytes: number } | { length: number; sha256: string }): Promise<Buffer> {
+  const limit = "length" in bound ? bound.length : bound.maxBytes;
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+  const abort = () => { void reader?.cancel().catch(() => undefined); };
+  try {
+    const response = await fetchPublicHttpUrl(url, {
+      headers: { Accept: mimeType, "Accept-Encoding": "identity", "Cache-Control": "no-cache" }, signal,
+    });
+    reader = response.body?.getReader();
+    signal.addEventListener("abort", abort, { once: true });
+    const contentLength = response.headers.get("content-length");
+    const length = "length" in bound ? bound.length : contentLength === null ? null : Number(contentLength);
+    if (!reader || signal.aborted || response.status !== 200 || response.headers.has("content-range")
+      || (length !== null && (!Number.isSafeInteger(length) || length <= 0 || length > limit))
+      || (contentLength !== null && contentLength !== String(length))
+      || /^(?:W\/)?"exp-/.test(response.headers.get("etag") ?? "")
+      || (response.headers.get("content-encoding") ?? "identity").toLowerCase() !== "identity"
+      || response.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== mimeType) {
+      throw new ImageStorageError("IMAGE_STORAGE_UNAVAILABLE");
+    }
+    const target = length === null ? null : Buffer.alloc(length);
+    const chunks: Uint8Array[] = [];
+    let offset = 0;
+    while (!signal.aborted) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      if (value.byteLength > (length ?? limit) - offset) throw new ImageStorageError("IMAGE_STORAGE_UNAVAILABLE");
+      if (target) target.set(value, offset);
+      else if (value.byteLength) chunks.push(value);
+      offset += value.byteLength;
+    }
+    const bytes = target ?? Buffer.concat(chunks, offset);
+    if (signal.aborted || (length !== null && offset !== length)
+      || ("sha256" in bound && createHash("sha256").update(bytes).digest("hex") !== bound.sha256)
+      || detectManagedImageMime(bytes) !== mimeType) throw new ImageStorageError("IMAGE_STORAGE_UNAVAILABLE");
+    return bytes;
+  } catch {
+    // Do not surface a transport error containing a private link.
+    throw new ImageStorageError("IMAGE_STORAGE_UNAVAILABLE");
+  } finally {
+    signal.removeEventListener("abort", abort);
+    await reader?.cancel().catch(() => undefined);
+    reader?.releaseLock();
+  }
+}
+
 async function readManagedImageBytes(image: ManagedImage, signal: AbortSignal): Promise<Buffer> {
   const { asset, object, location } = image;
   if (asset.state !== "AVAILABLE" || !object || object.state !== "READY" || !location) throw new ImageStorageError("IMAGE_UNAVAILABLE");
   const length = Number(object.byteLength);
   if (!Number.isSafeInteger(length) || length <= 0 || length > MAX_IMAGE_BYTES || object.sha256 !== asset.sha256) throw new ImageStorageError("IMAGE_UNAVAILABLE");
+  if (location.provider === "IMGBED") {
+    return readImgBedOriginal(location.publicBaseUrl + "/file/" + object.key, object.mimeType, signal, { length, sha256: object.sha256 });
+  }
   const environment = getEnv();
   if (location.provider === "LOCAL") {
     try { return await localStore(location, environment).read({ key: object.key, byteLength: length, sha256: object.sha256, signal }); }
@@ -304,6 +378,10 @@ export async function headManagedImage(image: ManagedImage, signal: AbortSignal)
   if (asset.state !== "AVAILABLE" || object?.state !== "READY" || !location) throw new ImageStorageError("IMAGE_UNAVAILABLE");
   const length = Number(object.byteLength);
   if (!Number.isSafeInteger(length) || length < 1 || length > MAX_IMAGE_BYTES) throw new ImageStorageError("IMAGE_UNAVAILABLE");
+  if (location.provider === "IMGBED") {
+    await readManagedImageBytes(image, signal);
+    return;
+  }
   const environment = getEnv();
   if (location.provider === "LOCAL") {
     try { await localStore(location, environment).head({ key: object.key, byteLength: length, sha256: object.sha256, signal }); }
@@ -330,7 +408,7 @@ export async function openManagedImage(image: ManagedImage, signal: AbortSignal)
       return Readable.toWeb(reader.stream) as ReadableStream<Uint8Array>;
     } catch (error) { throw imageReadFailure(error); }
   }
-  // S3's reader remains strictly bounded and verifies the complete checksum.
+  // S3 and ImgBed both verify the complete bounded body before streaming.
   const bytes = await readManagedImageBytes(image, signal);
   return new ReadableStream({ start(controller) { controller.enqueue(new Uint8Array(bytes)); controller.close(); } });
 }

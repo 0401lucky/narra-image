@@ -1,5 +1,7 @@
 # 媒体持久化契约
 
+Telegram 图床原图直传、补传及停用方式详见[图床发布与操作手册](../../../docs/telegram-image-storage.md)。远端已验证对象不计额度；原有 LOCAL/S3 写入和退休仍经过清单、租约和用量确认，历史盘点不接管图床。
+
 ## 1. 适用范围与触发条件
 
 - 适用于生成结果媒体（`GenerationImage` / `GeneratedVideo`）的持久化、存储形态标记、失败语义与历史回填，以及 Node 参考图上传的存储配置。
@@ -38,8 +40,8 @@
 
 ## 4. 失败语义
 
-- `ResultPersistError` 保持 `RESULT_PERSIST_FAILED`（handoff 已发生，不得盲目重试上游）；v1 UNKNOWN 不自动退款，v0 保持原有兼容退款。图片容量不足属于 provider 前的确定失败，不能误归到 UNKNOWN。
-- 存储瞬时故障不做自动重试，以终态失败 + 回填/重跑补偿；运维通过 attempt ledger 的 `providerRequestId` 协调。
+- `ResultPersistError` 保持 `RESULT_PERSIST_FAILED`（handoff 已发生，不得盲目重试上游）；v1 UNKNOWN 不自动退款，v0 保持原有兼容退款。普通受管理模式容量不足在 provider 前确定失败；已配置图床时，上传失败后才可能遇到本地兜底额度不足，仍按 provider handoff 已发生的持久化失败处理。
+- 存储瞬时故障不重试上游生成。仅在已保存受管理兜底副本后，持久任务可补传该副本；未知 POST 回执只核对同一地址，不再 POST。运维通过 attempt ledger 的 `providerRequestId` 协调生成结果。
 
 | 条件 | 行为 |
 | --- | --- |

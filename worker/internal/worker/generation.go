@@ -41,6 +41,7 @@ type GeneratedImage struct {
 	MediaStorage MediaStorage
 	StorageKey   string
 	MediaAssetID string
+	ImgBedRetry  *imgBedFallback
 }
 
 type imagePayload struct {
@@ -398,6 +399,7 @@ func normalizeGeneratedImage(ctx context.Context, storage *Storage, job Generati
 			MediaStorage: persisted.MediaStorage,
 			StorageKey:   persisted.StorageKey,
 			MediaAssetID: persisted.MediaAssetID,
+			ImgBedRetry:  persisted.ImgBedRetry,
 		}, dimensions), nil
 	}
 
@@ -410,6 +412,7 @@ func generatedImageRecord(persisted PersistedMedia, dimensions *ImageDimensions)
 		MediaStorage: persisted.MediaStorage,
 		StorageKey:   persisted.StorageKey,
 		MediaAssetID: persisted.MediaAssetID,
+		ImgBedRetry:  persisted.ImgBedRetry,
 	}
 	if dimensions == nil {
 		return record

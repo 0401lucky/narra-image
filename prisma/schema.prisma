@@ -584,7 +584,7 @@ model GenerationImage {
   reviewedBy       User?          @relation("ReviewedWorks", fields: [reviewedById], references: [id], onDelete: SetNull)
   likes            WorkLike[]
   mediaAsset       ImageAsset?    @relation(fields: [mediaAssetId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  imgBedArchive    ImgBedArchive?
+  imgBedRetry      ImgBedRetry?
 
   @@index([showcaseStatus, featuredAt(sort: Desc), id(sort: Desc)])
   @@index([jobId, createdAt])
@@ -785,7 +785,7 @@ model ImageAsset {
   references     ImageReference[]
   aliases        ImageUrlAlias[]
   generationImage GenerationImage?
-  imgBedArchive  ImgBedArchive?
+  imgBedRetries   ImgBedRetry[]
   canvasImport   CanvasImportAsset?
   deleteJob      ImageMaintenanceJob? @relation("ImageAssetDeleteJob", fields: [deleteJobId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   copyReservation ImageWriteReservation? @relation("ImageAssetCopy", fields: [copyReservationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
@@ -805,13 +805,14 @@ model ImageAsset {
 model ImgBedConfig {
   scope                String   @id @default("default")
   isEnabled            Boolean  @default(false)
+  directEnabled        Boolean  @default(false)
   baseUrl              String?
   uploadTokenEncrypted String?
   createdAt            DateTime @default(now())
   updatedAt            DateTime @updatedAt
 }
 
-/// Encrypted, optional archive. Never include dataKey in API projections.
+/// Retained recovery records from the retired archive feature. Never project dataKey.
 model ImgBedArchive {
   assetId   String          @id @db.Uuid
   imageId   String          @unique
@@ -823,10 +824,48 @@ model ImgBedArchive {
   dataKey   Bytes?
   createdAt DateTime        @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(3)
   updatedAt DateTime        @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(3)
-  asset     ImageAsset      @relation(fields: [assetId], references: [id], onDelete: Cascade, onUpdate: Restrict)
-  image     GenerationImage @relation(fields: [imageId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+}
 
-  @@index([state, readyAt, assetId], map: "ImgBedArchive_ready_idx")
+model ImgBedRuntime {
+  scope           String   @id @default("default")
+  source          String
+  isEnabled       Boolean  @default(false)
+  baseUrl         String?
+  hasToken        Boolean  @default(false)
+  configUpdatedAt DateTime? @db.Timestamp(3)
+  errorCode       String?
+  updatedAt       DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(3)
+}
+
+model ImgBedProbe {
+  id              String   @id @db.Uuid
+  baseUrl         String
+  configUpdatedAt DateTime? @db.Timestamp(3)
+  state           String   @default("PENDING") @db.VarChar(16)
+  errorCode       String?
+  createdAt       DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(3)
+  updatedAt       DateTime @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(3)
+}
+
+model ImgBedRetry {
+  imageId       String          @id
+  assetId       String          @db.Uuid
+  state         String          @default("PENDING") @db.VarChar(16)
+  attempts      Int             @default(0)
+  readyAt       DateTime        @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(3)
+  lastErrorCode String?
+  origin        String?
+  fileId        String?
+  reconcileOnly Boolean         @default(false)
+  leaseToken    String?         @db.Uuid
+  leaseUntil    DateTime?       @db.Timestamptz(3)
+  createdAt     DateTime        @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(3)
+  updatedAt     DateTime        @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(3)
+  image         GenerationImage @relation(fields: [imageId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  asset         ImageAsset      @relation(fields: [assetId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+
+  @@index([state, readyAt, imageId], map: "ImgBedRetry_ready_idx")
+  @@index([assetId], map: "ImgBedRetry_asset_idx")
 }
 
 model ImageStorageLocation {

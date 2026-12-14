@@ -27,7 +27,7 @@ export default async function ImageStorageSettingsPage({
   searchParams: Promise<{ job?: string }>;
 }) {
   await requireAdminPage("/admin/settings/storage");
-  const archive = await getImgBedSettings().catch(() => null);
+  const imgbed = await getImgBedSettings().catch(() => null);
   const query = await searchParams;
   let data: StorageManagementPageData | null;
   try {
@@ -68,8 +68,8 @@ export default async function ImageStorageSettingsPage({
           description="查看受纳管图片用量，管理容量上限与保留天数，并安全预览和执行历史图片回收。"
         />
         <SettingsSubNav currentPath="/admin/settings/storage" />
-        {archive ? (
-          <ImgBedSettingsPanel initial={archive} key={archive.updatedAt ?? "deployment"} />
+        {imgbed ? (
+          <ImgBedSettingsPanel initial={imgbed} key={imgbed.updatedAt ?? "deployment"} />
         ) : (
           <Alert title="图床设置暂不可用">请确认已完成数据库升级，稍后刷新重试。</Alert>
         )}

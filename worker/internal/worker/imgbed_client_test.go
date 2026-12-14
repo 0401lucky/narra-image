@@ -7,9 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
-	"net/url"
-	"reflect"
 	"strings"
 	"testing"
 )
@@ -35,15 +34,6 @@ func imgBedResponse(status int, body []byte) *http.Response {
 	}
 }
 
-func imgBedFixture(t *testing.T, size int) []byte {
-	t.Helper()
-	blob, err := sealImgBedArchive(make([]byte, size), make([]byte, imgBedArchiveKeyBytes), "asset-must-stay-private")
-	if err != nil {
-		t.Fatal(err)
-	}
-	return blob
-}
-
 func TestImgBedTransportConfig(t *testing.T) {
 	for _, origin := range []string{imgBedTestOrigin, imgBedTestOrigin + "/", imgBedTestOrigin + ":443/"} {
 		if err := validateImgBedConfig(origin, imgBedTestToken); err != nil {
@@ -52,7 +42,8 @@ func TestImgBedTransportConfig(t *testing.T) {
 	}
 	for _, origin := range []string{"", "http://imgbed.example.com", "https://user:password@imgbed.example.com",
 		"https://localhost", "https://127.0.0.1", "https://[::1]", "https://host..example.com",
-		imgBedTestOrigin + ":80", imgBedTestOrigin + "/upload", imgBedTestOrigin + "?", imgBedTestOrigin + "#",
+		"https://img.localhost", "https://img.local", "https://img.INTERNAL", "https://img.lan",
+		"https://home.arpa", "https://img.home.arpa", "https://img.a", imgBedTestOrigin + ":80", imgBedTestOrigin + "/upload", imgBedTestOrigin + "?", imgBedTestOrigin + "#",
 		imgBedTestOrigin + "/?token=" + imgBedTestToken, imgBedTestOrigin + "/%2e%2e", imgBedTestOrigin + "//"} {
 		if err := validateImgBedConfig(origin, imgBedTestToken); err != errImgBedConfig {
 			t.Errorf("accepted invalid origin or exposed error detail")
@@ -76,178 +67,179 @@ func TestImgBedTransportRejectsBeforeSending(t *testing.T) {
 		t.Fatal("invalid request reached the network")
 		return nil, nil
 	})
-	blob := imgBedFixture(t, 99)
-	oversize := make([]byte, imgBedMaxCiphertextBytes+1)
-	copy(oversize, blob)
-	if !validImgBedEnvelope(oversize[:imgBedMaxCiphertextBytes]) {
-		t.Fatal("maximum envelope not supported")
+	dst := imgBedDestination{origin: imgBedTestOrigin, token: imgBedTestToken}
+	data := minimalPNG(8, 8)
+	id, _ := newImgBedFileID(data)
+	oversize := make([]byte, ImageMaxBytes+1)
+	copy(oversize, data)
+	if _, err := newImgBedFileID(oversize[:ImageMaxBytes]); err != nil {
+		t.Fatal("maximum original size not supported")
 	}
-	for _, bad := range [][]byte{nil, blob[:imgBedArchiveOverhead], bytes.Repeat([]byte("plaintext"), 7), oversize} {
-		if id, err := client.upload(t.Context(), imgBedTestOrigin, imgBedTestToken, bad); id != "" || err != errImgBedUpload {
-			t.Fatal("invalid envelope was accepted")
+	for _, bad := range [][]byte{nil, data[:20], []byte("GIF89a...."), oversize} {
+		if _, err := newImgBedFileID(bad); err != errImgBedUpload {
+			t.Fatal("invalid image was assigned a file ID")
+		}
+		if _, err := client.uploadOriginalFile(t.Context(), dst, id, bad); err != errImgBedUpload {
+			t.Fatal("invalid original was accepted")
+		}
+	}
+	for _, bad := range []string{"", strings.ToUpper(id), id + "?x=y", "/file/" + id, "../" + id, "https://other.example.com/" + id, strings.TrimSuffix(id, ".png") + ".jpg"} {
+		if _, err := client.uploadOriginalFile(t.Context(), dst, bad, data); err != errImgBedUpload {
+			t.Fatal("invalid file ID was accepted")
+		}
+		if _, err := client.verifyOriginal(t.Context(), dst.origin, bad, data); err != errImgBedRead {
+			t.Fatal("invalid file ID was reconciled")
 		}
 	}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if id, err := client.upload(ctx, imgBedTestOrigin, imgBedTestToken, blob); id != "" || err == nil {
+	if _, err := client.uploadOriginalFile(ctx, dst, id, data); err != errImgBedUpload {
 		t.Fatal("canceled upload was accepted")
 	}
-	if id, err := client.upload(t.Context(), imgBedTestOrigin, "", blob); id != "" || err != errImgBedConfig {
+	if _, err := client.uploadOriginalFile(t.Context(), imgBedDestination{origin: dst.origin}, id, data); err != errImgBedConfig {
 		t.Fatal("missing credential was accepted")
+	}
+	if _, err := client.readVerifiedOriginal(t.Context(), dst.origin, id, ImageMaxBytes+1, "image/png", strings.Repeat("f", 64)); err == nil {
+		t.Fatal("unsafe read size was accepted")
 	}
 }
 
-func TestImgBedTelegramUploadReadback(t *testing.T) {
-	// ImgBed handles Telegram splitting above 16 MiB. Both upstream responses use the same src.
-	for _, size := range []int{123, 16 << 20} {
-		t.Run(fmt.Sprintf("plaintext-%d", size), func(t *testing.T) {
-			blob := imgBedFixture(t, size)
-			name := fmt.Sprintf("%x.bin", sha256.Sum256(blob))
-			id := "narra/generated/" + name
-			client := newImgBedClient()
-			calls := 0
-			client.Transport = imgBedTestTransport(func(req *http.Request) (*http.Response, error) {
-				calls++
-				if req.URL.Scheme != "https" || req.URL.Host != "imgbed.example.com" || req.URL.User != nil || req.Header.Get("Cookie") != "" {
-					t.Fatal("unexpected destination or cookie")
-				}
-				switch calls {
-				case 1:
-					params := url.Values{
-						"uploadChannel": {"telegram"}, "autoRetry": {"false"}, "serverCompress": {"false"},
-						"uploadFolder": {"narra/generated"}, "uploadNameType": {"origin"},
-						"returnFormat": {"default"}, "expire": {"forever"},
-					}
-					if req.Method != "POST" || req.URL.Path != "/upload" || !reflect.DeepEqual(req.URL.Query(), params) ||
-						req.Header.Get("Authorization") != "Bearer "+imgBedTestToken || req.GetBody != nil || req.ContentLength <= int64(len(blob)) {
-						t.Fatal("unexpected upload contract or replayable request")
-					}
-					form, err := req.MultipartReader()
-					if err != nil {
-						t.Fatal(err)
-					}
-					part, err := form.NextPart()
-					if err != nil || part.FormName() != "file" || part.FileName() != name || part.Header.Get("Content-Type") != "application/octet-stream" {
-						t.Fatal("expected one opaque document")
-					}
-					digest := sha256.New()
-					n, err := io.Copy(digest, part)
-					if err != nil || int(n) != len(blob) || fmt.Sprintf("%x.bin", digest.Sum(nil)) != name {
-						t.Fatal("document changed")
-					}
-					if _, err = form.NextPart(); err != io.EOF {
-						t.Fatal("unexpected multipart data")
-					}
-					ack := fmt.Sprintf(`[{"src":"/file/%s"}]`, id)
-					if size >= 16<<20 {
-						ack = fmt.Sprintf(`[{"src":"/file/%s","publicUrl":"https://unused.example.com/other"}]`, id)
-					}
-					res := imgBedResponse(http.StatusOK, []byte(ack))
-					res.Header.Set("Set-Cookie", "secret=not-forwarded")
-					return res, nil
-				case 2:
-					if req.Method != "GET" || req.URL.RequestURI() != "/file/"+id || req.Header.Get("Authorization") != "" || req.Header.Get("Referer") != "" {
-						t.Fatal("unexpected readback URL or forwarded credentials")
-					}
-					return imgBedResponse(http.StatusOK, blob), nil
-				default:
-					t.Fatal("request replayed")
-					return nil, nil
-				}
-			})
-			got, err := client.upload(t.Context(), imgBedTestOrigin+"/", imgBedTestToken, blob)
-			if err != nil || got != id || calls != 2 {
-				t.Fatalf("archive not confirmed: %v, calls=%d", err, calls)
-			}
-		})
+func TestImgBedFailureBeforeConnectIsRetryable(t *testing.T) {
+	client := newImgBedClient()
+	client.Transport.(*http.Transport).DialContext = func(context.Context, string, string) (net.Conn, error) {
+		return nil, errors.New("dial failed " + imgBedTestToken)
+	}
+	data := minimalPNG(8, 8)
+	id, _ := newImgBedFileID(data)
+	dst := imgBedDestination{origin: imgBedTestOrigin, token: imgBedTestToken}
+	if _, err := client.uploadOriginalFile(t.Context(), dst, id, data); err != errImgBedUpload {
+		t.Fatal("preflight failure should allow a bounded retry without exposing the transport error")
 	}
 }
 
 func TestImgBedUploadErrorsNeverRetryOrLeak(t *testing.T) {
-	blob := imgBedFixture(t, 4096)
-	id := imgBedArchiveFileID(blob)
+	data := minimalPNG(8, 8)
+	id, _ := newImgBedFileID(data)
 	ack := fmt.Sprintf(`[{"src":"/file/%s"}]`, id)
-	changed := bytes.Clone(blob)
-	changed[len(changed)-1] ^= 1
 	for _, tc := range []struct {
-		name          string
-		stage, status int
-		body          []byte
+		name   string
+		status int
+		body   string
+		want   error
 	}{
-		{"connection", 1, 0, nil},
-		{"unauthorized", 1, 401, []byte(imgBedTestToken)},
-		{"redirect", 1, 302, nil},
-		{"html", 1, 200, []byte("<html>ok</html>")},
-		{"overlong-json", 1, 200, []byte(ack + strings.Repeat(" ", imgBedResponseLimit))},
-		{"unexpected-object", 1, 200, []byte(ack[1 : len(ack)-1])},
-		{"multiple", 1, 200, []byte(ack[:len(ack)-1] + ",{}]")},
-		{"expiring", 1, 200, []byte(ack[:len(ack)-2] + `,"expiresAt":123}]`)},
-		{"absolute", 1, 200, []byte(strings.Replace(ack, "/file/", "https://outside.example.com/file/", 1))},
-		{"traversal", 1, 200, []byte(strings.Replace(ack, "/file/", "/file/%2e%2e/", 1))},
-		{"collision", 1, 200, []byte(strings.Replace(ack, ".bin", "(1).bin", 1))},
-		{"read-error", 2, 0, nil},
-		{"read-redirect", 2, 302, nil},
-		{"read-denied", 2, 403, []byte(imgBedTestToken)},
-		{"partial-status", 2, 206, blob},
-		{"truncated", 2, 200, blob[:len(blob)-1]},
-		{"changed", 2, 200, changed},
-		{"extra", 2, 200, append(bytes.Clone(blob), 1)},
+		{"connection-lost", 0, "", errImgBedUncertain},
+		{"unauthorized", 401, imgBedTestToken, errImgBedUpload},
+		{"blocked", 403, imgBedTestToken, errImgBedUpload},
+		{"redirect", 302, "", errImgBedUncertain},
+		{"telegram-error", 400, "", errImgBedUncertain},
+		{"upstream-error", 500, "", errImgBedUncertain},
+		{"html", 200, "<html>ok</html>", errImgBedInvalidResponse},
+		{"overlong-json", 200, ack + strings.Repeat(" ", imgBedResponseLimit), errImgBedInvalidResponse},
+		{"unexpected-object", 200, ack[1 : len(ack)-1], errImgBedInvalidResponse},
+		{"multiple", 200, ack[:len(ack)-1] + ",{}]", errImgBedInvalidResponse},
+		{"duplicate", 200, strings.Replace(ack, `"src":`, `"src":"unexpected","src":`, 1), errImgBedInvalidResponse},
+		{"expiring", 200, ack[:len(ack)-2] + `,"expiresAt":123}]`, errImgBedInvalidResponse},
+		{"absolute", 200, strings.Replace(ack, "/file/", "https://outside.example.com/file/", 1), errImgBedInvalidResponse},
+		{"noncanonical", 200, strings.Replace(ack, "/file/", "/file/%2e%2e/", 1), errImgBedInvalidResponse},
+		{"collision", 200, strings.Replace(ack, ".png", "(1).png", 1), errImgBedInvalidResponse},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			client := newImgBedClient()
 			calls := 0
 			client.Transport = imgBedTestTransport(func(r *http.Request) (*http.Response, error) {
 				calls++
-				if calls > tc.stage {
-					t.Fatal("followed redirect or retried uncertain request")
-				}
-				if calls < tc.stage {
-					return imgBedResponse(200, []byte(ack)), nil
+				if calls > 1 || r.Method != http.MethodPost || r.GetBody != nil {
+					t.Fatal("replayable request, unexpected read or redirected origin")
 				}
 				if tc.status == 0 {
-					return nil, errors.New(imgBedTestToken + string(blob))
+					return nil, errors.New(imgBedTestToken + string(data))
 				}
-				res := imgBedResponse(tc.status, tc.body)
+				res := imgBedResponse(tc.status, []byte(tc.body))
 				res.Header.Set("Location", "https://outside.example.com/"+imgBedTestToken)
 				return res, nil
 			})
-			got, err := client.upload(t.Context(), imgBedTestOrigin, imgBedTestToken, blob)
-			if got != "" || (err != errImgBedUpload && err != errImgBedRead) || calls != tc.stage {
-				t.Fatal("failure not safely reported")
+			dst := imgBedDestination{origin: imgBedTestOrigin, token: imgBedTestToken}
+			got, err := client.uploadOriginalFile(t.Context(), dst, id, data)
+			if got.URL != "" || err != tc.want || calls != 1 {
+				t.Fatal("failure not safely classified")
 			}
 		})
 	}
 }
 
-func TestImgBedRecoveryIsBoundedAndContentAddressed(t *testing.T) {
-	blob := imgBedFixture(t, 100)
-	id := imgBedArchiveFileID(blob)
+func TestImgBedReadRejectsPartialTransformedOrMislabeledBytes(t *testing.T) {
+	data := minimalPNG(8, 8)
+	id, _ := newImgBedFileID(data)
+	digest := fmt.Sprintf("%x", sha256.Sum256(data))
+	changed := bytes.Clone(data)
+	changed[len(changed)-1] ^= 1
+	for _, tc := range []struct {
+		name       string
+		status     int
+		body       []byte
+		key, value string
+	}{
+		{"network", 0, nil, "", ""},
+		{"redirect", 302, nil, "Location", "https://unexpected.invalid"},
+		{"denied", 403, []byte(imgBedTestToken), "", ""},
+		{"partial", 206, data, "", ""},
+		{"truncated", 200, data[:len(data)-1], "", ""},
+		{"changed", 200, changed, "", ""},
+		{"extra", 200, append(bytes.Clone(data), 1), "", ""},
+		{"compressed", 200, data, "Content-Encoding", "gzip"},
+		{"range", 200, data, "Content-Range", "bytes 0-5/7"},
+		{"mislabeled", 200, data, "Content-Type", "image/jpeg"},
+		{"expiring", 200, data, "ETag", `"exp-0abc"`},
+		{"declared-other-size", 200, data, "", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			client := newImgBedClient()
+			calls := 0
+			client.Transport = imgBedTestTransport(func(r *http.Request) (*http.Response, error) {
+				calls++
+				if r.Method != http.MethodGet || r.Header.Get("Authorization") != "" || r.URL.RequestURI() != "/file/"+id {
+					t.Fatal("not a credential-free read of the expected file")
+				}
+				if tc.status == 0 {
+					return nil, errors.New(imgBedTestToken)
+				}
+				res := imgBedResponse(tc.status, tc.body)
+				res.Header.Set("Content-Type", "image/png")
+				if tc.key != "" {
+					res.Header.Set(tc.key, tc.value)
+				}
+				if tc.name == "declared-other-size" {
+					res.ContentLength = int64(len(data) - 1)
+				}
+				return res, nil
+			})
+			got, err := client.readVerifiedOriginal(t.Context(), imgBedTestOrigin, id, int64(len(data)), "image/png", digest)
+			if got != nil || (err != errImgBedRead && err != errImgBedInvalidResponse) || calls != 1 {
+				t.Fatal("invalid response not safely rejected")
+			}
+		})
+	}
+}
+
+func TestImgBedDirectRejectsChangedBytes(t *testing.T) {
+	original := minimalPNG(8, 8)
+	id, _ := newImgBedFileID(original)
 	client := newImgBedClient()
-	calls := 0
+	posts, gets := 0, 0
 	client.Transport = imgBedTestTransport(func(r *http.Request) (*http.Response, error) {
-		calls++
-		if r.Method != "GET" || r.Header.Get("Authorization") != "" {
-			t.Fatal("recovery must never authenticate or upload")
+		if r.Method == http.MethodPost {
+			posts++
+			return imgBedResponse(200, []byte(fmt.Sprintf(`[{"src":"/file/%s"}]`, id))), nil
 		}
-		return imgBedResponse(200, blob), nil
+		gets++
+		b := bytes.Clone(original)
+		b[len(b)-1] ^= 1
+		res := imgBedResponse(200, b)
+		res.Header.Set("Content-Type", "image/png")
+		return res, nil
 	})
-	for _, invalid := range []string{"", strings.ToUpper(id), id + "?token=bad", "/file/" + id, "../" + id, "https://other.example.com/" + id} {
-		if data, err := client.read(t.Context(), imgBedTestOrigin, invalid, imgBedMaxCiphertextBytes, nil); err == nil || data != nil {
-			t.Fatal("accepted invalid recovery ID")
-		}
-	}
-	if calls != 0 {
-		t.Fatal("unsafe ID triggered request")
-	}
-	n := int64(len(blob))
-	if data, err := client.read(t.Context(), imgBedTestOrigin, id, n-1, nil); err == nil || data != nil {
-		t.Fatal("recovery exceeded byte bound")
-	}
-	if data, err := client.read(t.Context(), imgBedTestOrigin, id, n, nil); err != nil || !bytes.Equal(data, blob) {
-		t.Fatal("valid archive failed recovery")
-	}
-	blob[len(blob)-1] ^= 1
-	if data, err := client.read(t.Context(), imgBedTestOrigin, id, n, nil); err == nil || data != nil {
-		t.Fatal("accepted wrong archive digest")
+	dst := imgBedDestination{origin: imgBedTestOrigin, token: imgBedTestToken}
+	if got, err := client.uploadOriginalFile(t.Context(), dst, id, original); err != errImgBedRead || got.URL != "" || posts != 1 || gets != 3 {
+		t.Fatal("changed bytes accepted or non-idempotent POST repeated")
 	}
 }

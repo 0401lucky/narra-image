@@ -14,6 +14,8 @@ import { canvasResultNodeId } from "@/lib/canvas/contracts";
 import { readCanvasRunInputs } from "@/lib/canvas/inputs";
 import { createPrivacyWork, publicWorkDetailKeys } from "./helpers/work-privacy-fixtures";
 
+const originalKey = `narra/generated/${"e".repeat(64)}.jpg`;
+const originalUrl = `https://origin.unit.invalid/file/${originalKey}`;
 const oldUrl = "https://old-r2.unit.invalid/original.png";
 const token = "a".repeat(64);
 const publicUrl = `https://app.unit.invalid/media/images/${token}`;
@@ -23,6 +25,26 @@ beforeEach(() => { mocks.aliases.mockReset().mockResolvedValue([]); });
 afterEach(() => { vi.restoreAllMocks(); });
 
 describe("managed image browser projection", () => {
+  it.each([false, true])("preserves work and featured prompt privacy with ImgBed (promoted=%s)", (promoted) => {
+    const work = createPrivacyWork({ url: originalUrl, mediaStorage: "IMGBED", storageKey: originalKey,
+      ...(promoted ? { mediaAssetId: "logical-image", mediaAsset: media("verified-remote") } : {}) });
+    const projected = promoted ? publicUrl : originalUrl;
+    const owner = serializeWork(work);
+    const detail = serializePublicWorkDetail(owner);
+    const featured = serializeFeaturedWork(work);
+    expect(owner).toMatchObject({ url: projected, availability: "available", prompt: work.job.prompt });
+    expect(detail.url).toBe(projected);
+    expect(featured.image).toBe(projected);
+    expect(featuredWorkResponseSchema.safeParse(featured).success).toBe(true);
+    for (const payload of [detail, featured]) {
+      expect(JSON.stringify(payload)).not.toContain("PRIVATE_POSITIVE_PROMPT_SENTINEL");
+      expect(JSON.stringify(payload)).not.toContain("PRIVATE_NEGATIVE_PROMPT_SENTINEL");
+      expect(JSON.stringify(payload)).not.toContain(work.job.userId);
+      expect(payload).not.toHaveProperty("storageKey");
+      expect(payload).not.toHaveProperty("mediaAsset");
+      if (promoted) expect(JSON.stringify(payload)).not.toContain(originalUrl);
+    }
+  });
   it("keeps one public URL before and after a replica switch without rewriting provenance or exposing inventory", () => {
     for (const activeObjectId of ["original-s3-object", "verified-local-object"]) {
       const work = createPrivacyWork({ url: oldUrl, mediaAssetId: "logical-image", mediaAsset: media(activeObjectId) });
@@ -89,12 +111,16 @@ describe("managed image browser projection", () => {
     });
     const findMany = vi.fn();
     const reader = { generationImage: { findMany }, canvasImportAsset: { findMany: vi.fn() } } as unknown as Parameters<typeof readCanvasRunInputs>[2];
-    for (const activeObjectId of ["old-source", "current-local"]) {
-      const original = Object.freeze({ id: "original-image", jobId: "original-job", url: oldUrl, mediaAssetId: "asset", mediaAsset: media(activeObjectId),
+    for (const { url, activeObjectId } of [
+      { url: oldUrl, activeObjectId: "old-source" }, { url: oldUrl, activeObjectId: "current-local" },
+      { url: originalUrl, activeObjectId: "verified-remote" }, { url: originalUrl, activeObjectId: null },
+    ]) {
+      const original = Object.freeze({ id: "original-image", jobId: "original-job", url,
+        mediaAssetId: activeObjectId ? "asset" : null, mediaAsset: activeObjectId ? media(activeObjectId) : null,
         job: { id: "original-job", userId: "owner", status: "SUCCEEDED" } });
       findMany.mockResolvedValue([original]);
-      expect(await readCanvasRunInputs("owner", run, reader)).toEqual({ sourceImageUrls: [publicUrl], importedAssetIds: [], knownImportedBytes: 0 });
-      expect(original.url).toBe(oldUrl);
+      expect(await readCanvasRunInputs("owner", run, reader)).toEqual({ sourceImageUrls: [activeObjectId ? publicUrl : originalUrl], importedAssetIds: [], knownImportedBytes: 0 });
+      expect(original.url).toBe(url);
     }
   });
 });

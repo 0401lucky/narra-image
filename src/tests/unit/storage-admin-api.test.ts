@@ -75,7 +75,7 @@ describe("image storage administration API", () => {
     const response = await overview();
     expect(response.status).toBe(200);
     expect(response.headers.get("Cache-Control")).toBe("no-store");
-    expect((await response.json()).data).toMatchObject({ usedBytes: "2306867200", reservedBytes: "104857600", unmanagedImageCount: "7", managedEnabled: true, writeBackend: "local" });
+    expect((await response.json()).data).toMatchObject({ usedBytes: "2306867200", reservedBytes: "104857600", localImageCount: "4", unmanagedImageCount: "7", managedEnabled: true, writeBackend: "local" });
   });
 
   it.each([

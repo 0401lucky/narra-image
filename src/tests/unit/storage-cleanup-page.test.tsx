@@ -62,7 +62,7 @@ describe("独立图片清理页", () => {
     render(await openPage());
     expect(screen.getByLabelText("本次保留天数")).toHaveValue(30);
     await user.selectOptions(screen.getByLabelText("清理范围"), "MANUAL_ALL");
-    expect(screen.getByText(/清理范围覆盖全站，不限保留天数/)).toBeInTheDocument();
+    expect(screen.getByText(/仅清理全站可回收的受管理文件，不限保留天数/)).toHaveTextContent("不会删除图床原图、待补传副本");
     expect(screen.queryByRole("button", { name: "确认清理" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "预览清理" }));
     expect(await screen.findByRole("region", { name: "清理预览" })).toHaveTextContent("文件删除后无法恢复");

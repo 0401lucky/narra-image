@@ -87,6 +87,7 @@ type ImageStorageOverview struct {
 	CleanableAssetCount  int64 `json:"cleanableAssetCount,string"`
 	CleanableObjectCount int64 `json:"cleanableObjectCount,string"`
 	ProtectedBytes       int64 `json:"protectedBytes,string"`
+	LocalImageCount      int64 `json:"localImageCount,string"`
 	UnmanagedImageCount  int64 `json:"unmanagedImageCount,string"`
 	Locations            []struct {
 		ID          string `json:"id"`

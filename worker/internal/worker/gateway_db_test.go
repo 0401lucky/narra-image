@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -185,6 +186,90 @@ SELECT "workerManaged", "clientSource", model FROM "GenerationJob" WHERE id = $1
 		insertUser("gw_input_source_owner")
 		insertAPIKey("gw_input_key", "gw_input_user")
 		testGatewayManagedInputAliasesDB(t, ctx, pool, "gw_input_user", "gw_input_key", "gw_input_source_owner")
+	})
+
+	t.Run("direct uploads bypass full output quota but keep input protection and prior reservations", func(t *testing.T) {
+		reset()
+		const owner, key = "gw_direct_user", "gw_direct_key"
+		insertUser(owner)
+		insertAPIKey(key, owner)
+		cfg := Config{AppURL: "https://gateway.example.test", ContractsV1Enabled: true, ImageStorageManagedEnabled: true,
+			ImgBedDirectEnabled: true, ImgBedBaseURL: imgBedTestOrigin, ImgBedUploadToken: imgBedTestToken}
+		direct := New(pool, cfg, nil)
+		repository := NewImageRepository(pool)
+		// Next may have pre-reserved an intent before the worker heartbeat.
+		previous := validEnv("gw_preclaim", key, owner)
+		claim, err := repository.ReserveOutputs(ctx, ImageReserveOutputsInput{OwnerID: owner, IntentKey: "output:" + previous.JobID, Count: previous.Payload.Count})
+		if err != nil {
+			t.Fatal(err)
+		}
+		before, err := repository.GetUsage(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		limit := func(value int64) {
+			t.Helper()
+			if _, err := pool.Exec(ctx, `UPDATE "ImageStoragePolicy" SET "limitBytes"=$1 WHERE scope='images'`, value); err != nil {
+				t.Fatal(err)
+			}
+		}
+		jobs := func() (count int) {
+			t.Helper()
+			if err := pool.QueryRow(ctx, `SELECT count(*) FROM "ImageMaintenanceJob"`).Scan(&count); err != nil {
+				t.Fatal(err)
+			}
+			return count
+		}
+		initialJobs := jobs()
+		t.Cleanup(func() { limit(before.Policy.LimitBytes) })
+		limit(before.UsedBytes + before.ReservedBytes)
+		env := validEnv("gw_direct_new", key, owner)
+		if job, err := direct.ensureGatewayJob(ctx, env); err != nil || job.Status != "PENDING" {
+			t.Fatalf("full local quota rejected a direct generation: %v", err)
+		}
+		if res, err := repository.GetReservationByJob(ctx, env.JobID); err != nil || res != nil {
+			t.Fatalf("direct generation allocated a local reservation: %v", err)
+		}
+		if _, err := direct.ensureGatewayJob(ctx, previous); err != nil {
+			t.Fatal(err)
+		}
+		if res, err := repository.GetReservationByJob(ctx, previous.JobID); err != nil || res == nil || res.ID != claim.ID {
+			t.Fatalf("did not bind the matching pre-reservation: %v", err)
+		}
+		env.Payload.GenerationType = "IMAGE_TO_IMAGE"
+		env.SourceImageURLs = []string{cfg.AppURL + "/media/images/" + strings.Repeat("0", 64)}
+		if _, err := direct.ensureGatewayJob(ctx, env); err != nil {
+			t.Fatalf("replay should keep the original inputs: %v", err)
+		}
+		env.JobID = "gw_direct_bad_input"
+		var invalid ImageStorageError
+		if _, err := direct.ensureGatewayJob(ctx, env); !errors.As(err, &invalid) || invalid.Code != "IMAGE_UNAVAILABLE" {
+			t.Fatalf("direct path must reject unavailable managed inputs: %v", err)
+		}
+		if after, err := repository.GetUsage(ctx); err != nil || after.ReservedBytes != before.ReservedBytes || jobs() != initialJobs {
+			t.Fatalf("direct path changed the reservation balance or scheduled cleanup: %v", err)
+		}
+		if _, err := pool.Exec(ctx, `UPDATE "GenerationJob" SET status='SUCCEEDED' WHERE id=$1`, previous.JobID); err != nil {
+			t.Fatal(err)
+		}
+		storage := Storage{cfg: cfg, imageRepository: repository}
+		if err := storage.closeFinishedImageReservation(ctx, previous.JobID); err != nil {
+			t.Fatal(err)
+		}
+		cfg.ImgBedDirectEnabled = false
+		local := validEnv("gw_local", key, owner)
+		if _, err := New(pool, cfg, nil).ensureGatewayJob(ctx, local); err != nil {
+			t.Fatal(err)
+		}
+		if res, err := repository.GetReservationByJob(ctx, local.JobID); err != nil || res == nil || res.RemainingBytes != ImageMaxBytes {
+			t.Fatalf("local output did not reserve its budget: %v", err)
+		}
+		if _, err := pool.Exec(ctx, `UPDATE "GenerationJob" SET status='SUCCEEDED' WHERE id=$1`, local.JobID); err != nil {
+			t.Fatal(err)
+		}
+		if err := storage.closeFinishedImageReservation(ctx, local.JobID); err != nil {
+			t.Fatal(err)
+		}
 	})
 
 	t.Run("wait returns succeeded result with images", func(t *testing.T) {

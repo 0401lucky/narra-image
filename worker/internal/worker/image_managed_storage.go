@@ -23,11 +23,13 @@ import (
 
 type imageOutputReservationContextKey struct{}
 type imageOutputObjectContextKey struct{}
+type imageDirectOutputContextKey struct{}
 type imageHistoricalGenerationKey struct{}
 type imageOutputObjectContext struct {
 	Reservation ImageReservation
 	Slot        int
 	OriginID    string
+	Direct      *imgBedGenerationOutput
 }
 
 type ImageReadyCapability struct {
@@ -46,6 +48,9 @@ func withImageOutputReservation(ctx context.Context, reservation ImageReservatio
 }
 
 func imageOutputContext(ctx context.Context, slot int, originID string) context.Context {
+	if direct, ok := ctx.Value(imageDirectOutputContextKey{}).(*imgBedGenerationOutput); ok {
+		return context.WithValue(ctx, imageOutputObjectContextKey{}, imageOutputObjectContext{Slot: slot, OriginID: originID, Direct: direct})
+	}
 	reservation, ok := ctx.Value(imageOutputReservationContextKey{}).(ImageReservation)
 	if !ok {
 		return ctx
@@ -208,11 +213,29 @@ func (storage *Storage) persistManagedImage(ctx context.Context, ownerID string,
 	}
 	write, output := ctx.Value(imageOutputObjectContextKey{}).(imageOutputObjectContext)
 	historicalID, historical := ctx.Value(imageHistoricalGenerationKey{}).(string)
-	if !output {
+	var fallbackJob, fallbackWorker string
+	if output && write.Direct != nil {
+		job := write.Direct.job
+		existing, lookupErr := storage.imageRepository.GetReservationByJob(ctx, job.ID)
+		if lookupErr != nil {
+			return PersistedMedia{}, lookupErr
+		}
+		if existing != nil {
+			write.Reservation, err = storage.acquireImageOutputReservation(ctx, job)
+			if err != nil {
+				return PersistedMedia{}, err
+			}
+		} else {
+			fallbackJob, fallbackWorker, write.Slot = job.ID, storage.cfg.WorkerID, 0
+		}
+	}
+	if !output || fallbackJob != "" {
 		intentKey := "input:" + randomHex(24)
 		if historical {
 			intentKey = "backfill-image:" + historicalID
 			write.OriginID = historicalID
+		} else if fallbackJob != "" {
+			intentKey = "imgbed-fallback:" + fallbackJob + ":" + write.OriginID
 		}
 		write.Reservation, err = reserveImageWithCleanup(ctx, storage.imageRepository, ownerID, intentKey, int64(len(data)),
 			func(reserveCtx context.Context) (ImageReservation, error) {
@@ -236,11 +259,15 @@ func (storage *Storage) persistManagedImage(ctx context.Context, ownerID string,
 	if historical {
 		identity := sha256.Sum256([]byte(historicalID))
 		key = fmt.Sprintf("images/backfill-%x.%s", identity, extensionFromMime(mimeType))
+	} else if fallbackJob != "" {
+		identity := sha256.Sum256([]byte(fallbackJob + ":" + write.OriginID))
+		key = fmt.Sprintf("images/fallback-%x.%s", identity, extensionFromMime(mimeType))
 	}
 	ticket, err := storage.imageRepository.BeginObject(ctx, ImageBeginObjectInput{
 		ReservationID: write.Reservation.ID, Token: write.Reservation.Token, Slot: write.Slot,
 		LocationID: location.ID, Key: key, ByteLength: int64(len(data)), MimeType: mimeType,
 		SHA256: hex.EncodeToString(digest[:]), Purpose: purpose, OriginID: write.OriginID,
+		FallbackJobID: fallbackJob, FallbackWorkerID: fallbackWorker,
 	})
 	if err != nil {
 		return PersistedMedia{}, err
@@ -431,6 +458,13 @@ func (storage *Storage) readManagedImage(ctx context.Context, image ManagedImage
 	object, location := image.Object, image.Location
 	if image.Asset.State != "AVAILABLE" || object == nil || location == nil || object.State != "READY" || object.ByteLength < 1 || object.ByteLength > ImageMaxBytes {
 		return nil, ImageStorageError{Code: "IMAGE_UNAVAILABLE"}
+	}
+	if location.Provider == "IMGBED" {
+		data, err := storage.imgBedHTTP().readVerifiedOriginal(ctx, location.PublicBaseURL, object.Key, object.ByteLength, object.MimeType, object.SHA256)
+		if err != nil {
+			return nil, ImageStorageError{Code: "IMAGE_STORAGE_UNAVAILABLE"}
+		}
+		return data, nil
 	}
 	if location.Provider == "LOCAL" {
 		identity, identityErr := NewImageLocalLocation(location.VolumeID)

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -17,6 +18,10 @@ const (
 	imgBedTestSavedToken     = "only-for-archive-test"
 	imgBedTestEncryptedToken = "AgICAgICAgICAgIC:ddzTBTvT8tQ9MQ+psCwqXnJYWOaN4xjj+17zUBlW0P/XyQdkFw=="
 )
+
+type imgBedScan func(...any) error
+
+func (f imgBedScan) Scan(dest ...any) error { return f(dest...) }
 
 type imgBedSettingsFixture struct {
 	t         *testing.T
@@ -38,32 +43,39 @@ func (f *imgBedSettingsFixture) QueryRow(ctx context.Context, sql string, args .
 		*dest[0].(*bool) = f.enabled
 		*dest[1].(*string) = f.origin
 		*dest[2].(*string) = f.encrypted
-		*dest[3].(*string) = "42"
+		*dest[3].(*time.Time) = time.Date(2026, 12, 10, 11, 23, 45, 0, time.UTC)
 		return nil
 	})
 }
 
 func TestImgBedSettingsPrecedenceAndCrypto(t *testing.T) {
 	db := &imgBedSettingsFixture{t: t, queryErr: pgx.ErrNoRows}
-	runner := imgBedArchiveRunner{db: db, cfg: Config{
+	cfg := Config{
 		ImageStorageManagedEnabled: true, AuthSecret: imgBedTestAuthSecret,
-		ImgBedArchiveEnabled: true, ImgBedBaseURL: "https://ImgBed.Example.COM:443/", ImgBedUploadToken: imgBedTestToken,
-	}}
+		ImgBedDirectEnabled: true, ImgBedBaseURL: "https://ImgBed.Example.COM:443/", ImgBedUploadToken: imgBedTestToken,
+	}
 	ctx := t.Context()
-	if dst, err := runner.destination(ctx); err != nil || dst.origin != imgBedTestOrigin || dst.token != imgBedTestToken || dst.revision != "" {
+	if dst, err := resolveImgBedDestination(ctx, db, cfg); err != nil || dst.origin != imgBedTestOrigin || dst.token != imgBedTestToken || dst.revision != "" {
 		t.Fatal("missing row did not select canonical environment fallback")
 	}
 	db.queryErr = nil
-	if dst, err := runner.destination(ctx); err != nil || dst != (imgBedDestination{}) {
+	if dst, err := resolveImgBedDestination(ctx, db, cfg); err != nil || dst != (imgBedDestination{}) {
 		t.Fatal("disabled admin setting must override enabled environment")
 	}
-	runner.cfg.imgBedEnvInvalid = true
+	cfg.imgBedEnvInvalid = true
 	db.enabled, db.origin, db.encrypted = true, imgBedTestSavedOrigin, imgBedTestEncryptedToken
-	if dst, err := runner.destination(ctx); err != nil || dst.origin != imgBedTestSavedOrigin || dst.token != imgBedTestSavedToken || dst.revision != "42" {
+	if dst, err := resolveImgBedDestination(ctx, db, cfg); err != nil || dst.origin != imgBedTestSavedOrigin || dst.token != imgBedTestSavedToken || dst.revision != "2026-12-10T11:23:45.000Z" {
 		t.Fatal("failed to use origin-bound WebCrypto settings independently of stale environment")
 	}
+	db.enabled = false
+	if dst, err := resolveImgBedDestination(ctx, db, cfg); err != nil || dst != (imgBedDestination{}) {
+		t.Fatal("saving credentials with direct storage off must never opt in")
+	}
+	if dst, err := resolveImgBedProbeDestination(ctx, db, cfg); err != nil || dst.origin != imgBedTestSavedOrigin || dst.token != imgBedTestSavedToken {
+		t.Fatal("owner-requested probe must use the saved credential and origin")
+	}
 	db.queryErr = pgx.ErrNoRows
-	if dst, err := runner.destination(ctx); err != errImgBedConfig || dst != (imgBedDestination{}) {
+	if dst, err := resolveImgBedDestination(ctx, db, cfg); err != errImgBedConfig || dst != (imgBedDestination{}) {
 		t.Fatal("invalid environment should fail closed only when no admin record exists")
 	}
 }
@@ -84,13 +96,24 @@ func TestImgBedSettingsFailClosedBeforeClaim(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			db := &imgBedSettingsFixture{t: t, enabled: true, origin: tc.origin, encrypted: tc.encrypted, queryErr: tc.queryErr}
-			runner := imgBedArchiveRunner{db: db, cfg: Config{
-				ImageStorageManagedEnabled: true, AuthSecret: imgBedTestAuthSecret, ImgBedArchiveEnabled: true,
+			cfg := Config{
+				ImageStorageManagedEnabled: true, AuthSecret: imgBedTestAuthSecret, ImgBedDirectEnabled: true,
 				ImgBedBaseURL: imgBedTestOrigin, ImgBedUploadToken: imgBedTestToken,
-			}}
-			if err := runner.process(t.Context()); err != errImgBedConfig {
+			}
+			if dst, err := resolveImgBedDestination(t.Context(), db, cfg); err != errImgBedConfig || dst != (imgBedDestination{}) {
 				t.Fatal("settings failure leaked details, used fallback, or entered the queue")
 			}
 		})
+	}
+}
+
+func TestImgBedSettingsRequireManagedStorage(t *testing.T) {
+	cfg := Config{ImgBedDirectEnabled: true, ImgBedBaseURL: imgBedTestOrigin, ImgBedUploadToken: imgBedTestToken}
+	if dst, err := resolveImgBedDestination(t.Context(), nil, cfg); err != nil || dst != (imgBedDestination{}) {
+		t.Fatal("managed storage disabled must not allow an upload")
+	}
+	cfg.ImageStorageManagedEnabled = true
+	if dst, err := resolveImgBedDestination(t.Context(), nil, cfg); err != errImgBedConfig || dst != (imgBedDestination{}) {
+		t.Fatal("unavailable database must not select environment credentials")
 	}
 }

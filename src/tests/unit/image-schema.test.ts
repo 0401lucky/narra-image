@@ -62,7 +62,7 @@ describe("managed image schema readiness", () => {
       expect(createHash("sha256").update(source).digest("hex")).toBe(migration.sha256);
       return source;
     }).join("\n");
-    const definitions = [...new Map([...sql.matchAll(/CREATE (?:OR REPLACE )?FUNCTION ((?:image|canvas)_\w+)\((.*?)\)[\s\S]*? AS \$\$([\s\S]*?)\$\$;/g)].map((match) => [match[1], match])).values()];
+    const definitions = [...new Map([...sql.matchAll(/CREATE (?:OR REPLACE )?FUNCTION ((?:image|canvas)_\w+|imgbed_promote_original)\(([\s\S]*?)\)[\s\S]*? AS \$\$([\s\S]*?)\$\$;/g)].map((match) => [match[1], match])).values()];
     const functions = inventory().filter((row) => row.kind === "function");
     expect(functions).toHaveLength(definitions.length);
     for (const [, name, args, body] of definitions) {
@@ -127,7 +127,7 @@ describe("managed image schema readiness", () => {
     await expect(repository.verifySchema()).rejects.toMatchObject({ code: "IMAGE_STORAGE_UNAVAILABLE", message: "图片存储暂不可用" });
   });
 
-  it.each([["table", "CanvasGcLease"], ["function", "canvas_claim_imports_v2"], ["enum", "CanvasPutOutcome"]])("requires the dependent Canvas %s %s without a Canvas runtime", async (kind, name) => {
+  it.each([["function", "imgbed_promote_original"], ["table", "ImgBedRetry"], ["table", "CanvasGcLease"], ["function", "canvas_claim_imports_v2"], ["enum", "CanvasPutOutcome"]])("requires the dependent Canvas %s %s without a Canvas runtime", async (kind, name) => {
     const rows = inventory();
     expect(rows.some((row) => row.kind === kind && row.name === name)).toBe(true);
     const incomplete = rows.filter((row) => row.kind !== kind || row.name !== name);

@@ -14,6 +14,7 @@
     "S3",
     "LOCAL"
   ],
+  "externalReadProviders": ["IMGBED"],
   "purposes": [
     "GENERATED",
     "REFERENCE",

@@ -49,6 +49,7 @@ type PersistedMedia struct {
 	MediaStorage MediaStorage
 	StorageKey   string
 	MediaAssetID string
+	ImgBedRetry  *imgBedFallback
 }
 
 // objectStorageClient 抽象 S3 客户端以便测试注入，生产由 *s3.Client 满足。
@@ -61,6 +62,14 @@ type Storage struct {
 	cfg             Config
 	imageRepository *ImageRepository
 	localImages     *LocalImageStore
+	imgBed          *imgBedClient
+}
+
+func (s *Storage) imgBedHTTP() imgBedClient {
+	if s.imgBed != nil {
+		return *s.imgBed
+	}
+	return newImgBedClient()
 }
 
 type SourceImage struct {
@@ -76,6 +85,7 @@ type PersistedRemoteImage struct {
 	MediaStorage MediaStorage
 	StorageKey   string
 	MediaAssetID string
+	ImgBedRetry  *imgBedFallback
 }
 
 func NewStorage(ctx context.Context, cfg Config) (*Storage, error) {
@@ -109,12 +119,8 @@ func NewStorage(ctx context.Context, cfg Config) (*Storage, error) {
 
 func (s *Storage) PersistImage(ctx context.Context, userID string, data []byte, extension string, mimeType string) (PersistedMedia, error) {
 	if s.cfg.ImageStorageManagedEnabled {
-		// Only a live generated slot may use the direct destination. References,
-		// imports and historical backfills always follow their original policy.
-		if _, output := ctx.Value(imageOutputObjectContextKey{}).(imageOutputObjectContext); output && s.cfg.ImgBedDirectEnabled {
-			if media, ok := s.persistImgBedOutput(ctx, data); ok {
-				return media, nil
-			}
+		if output, ok := ctx.Value(imageOutputObjectContextKey{}).(imageOutputObjectContext); ok && output.Direct != nil {
+			return s.persistImgBedOutput(ctx, userID, data, output)
 		}
 		// Managed admission and IO failures must retain their ledger semantics;
 		// neither legacy flag permits an unaccounted database fallback here.
@@ -196,6 +202,7 @@ func (s *Storage) PersistImageFromURL(
 		MediaStorage: persisted.MediaStorage,
 		StorageKey:   persisted.StorageKey,
 		MediaAssetID: persisted.MediaAssetID,
+		ImgBedRetry:  persisted.ImgBedRetry,
 	}, nil
 }
 

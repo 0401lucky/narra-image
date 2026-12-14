@@ -1,5 +1,7 @@
 # 受管理图片存储契约
 
+Telegram 图床原图直传、补传及停用方式详见[图床发布与操作手册](../../../docs/telegram-image-storage.md)。远端已验证对象不计额度；原有 LOCAL/S3 写入和退休仍经过清单、租约和用量确认，历史盘点不接管图床。
+
 ## 1. 适用范围与触发条件
 
 - 修改 `contracts/media/v1/`、`src/lib/storage/`、`worker/internal/worker/image_*.go`、图片提交/上传/读取或图片清单 migration 时必须读取本规范。Canvas 的账户、场景与原图根规则同时遵循 [Canvas Contracts](./canvas-contracts.md)。
@@ -41,7 +43,7 @@
 
 | 情况 | 结果 |
 | --- | --- |
-| 超额、最后额度被并发占用 | `IMAGE_QUOTA_EXCEEDED`；provider 前失败，不擅自扩大配额 |
+| 超额、最后额度被并发占用 | 普通受管理输出在 provider 前拒绝；图床原图上传已失败才申请受管理兜底额度。任何路径均不擅自扩大配额 |
 | 超过 50MiB、非法十进制数、输出张数越界 | `IMAGE_INVALID_INPUT` 或既有生成边界错误，不发布文件 |
 | 相同 intent/slot 对应不同 payload 或旧 worker token | `IMAGE_RESERVATION_CONFLICT` / `IMAGE_WRITE_CONFLICT` |
 | 新引用与删除状态竞争 | 同一 asset 锁；不可用或引用冲突，不能引用已删图片 |

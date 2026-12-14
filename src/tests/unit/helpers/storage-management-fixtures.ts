@@ -21,7 +21,7 @@ export function storageOverview(overrides: Partial<ImageManagementOverview> = {}
   return {
     policy: storagePolicy(), usedBytes: "2306867200", reservedBytes: "104857600", assetCount: "4", objectCount: "5",
     cleanableBytes: "200000000", cleanableAssetCount: "2", cleanableObjectCount: "2", protectedBytes: "2106867200",
-    unmanagedImageCount: "7", locations: [{ id: "local-v1:fixture", provider: "LOCAL", objectCount: "5", usedBytes: "2306867200" }],
+    localImageCount: "4", unmanagedImageCount: "7", locations: [{ id: "local-v1:fixture", provider: "LOCAL", objectCount: "5", usedBytes: "2306867200" }],
     recentJobs: [], managedEnabled: true, writeBackend: "local", ...overrides,
   };
 }

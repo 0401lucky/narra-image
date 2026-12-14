@@ -3,10 +3,13 @@ package worker
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"strconv"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -49,17 +52,19 @@ type ImageCloseReservationInput struct {
 	Token         string `json:"token"`
 }
 type ImageBeginObjectInput struct {
-	ReservationID string `json:"reservationId"`
-	Token         string `json:"token"`
-	Slot          int    `json:"slot"`
-	LocationID    string `json:"locationId"`
-	Key           string `json:"key"`
-	ByteLength    int64  `json:"byteLength,string"`
-	MimeType      string `json:"mimeType"`
-	SHA256        string `json:"sha256"`
-	Purpose       string `json:"purpose"`
-	OriginID      string `json:"originId,omitempty"`
-	AssetID       string `json:"assetId,omitempty"`
+	ReservationID    string `json:"reservationId"`
+	Token            string `json:"token"`
+	Slot             int    `json:"slot"`
+	LocationID       string `json:"locationId"`
+	Key              string `json:"key"`
+	ByteLength       int64  `json:"byteLength,string"`
+	MimeType         string `json:"mimeType"`
+	SHA256           string `json:"sha256"`
+	Purpose          string `json:"purpose"`
+	OriginID         string `json:"originId,omitempty"`
+	AssetID          string `json:"assetId,omitempty"`
+	FallbackJobID    string `json:"fallbackJobId,omitempty"`
+	FallbackWorkerID string `json:"fallbackWorkerId,omitempty"`
 }
 type ImageFinishObjectInput struct {
 	ObjectID   string `json:"objectId"`
@@ -268,6 +273,21 @@ func validImageAsset(asset ImageAssetRecord) bool {
 	return validState && validPurpose && imageUUIDPattern.MatchString(asset.ID) && imagePublicTokenPattern.MatchString(asset.PublicToken) && asset.OwnerID != "" && asset.ByteLength > 0 && imagePublicTokenPattern.MatchString(asset.SHA256)
 }
 func validImageObject(object ImageObjectRecord) bool {
+	if object.Provenance == "IMGBED" {
+		key := strings.TrimPrefix(object.Key, "narra/generated/")
+		digest, ext, ok := strings.Cut(key, ".")
+		return key != object.Key && ok && imagePublicTokenPattern.MatchString(digest) &&
+			((ext == "png" && object.MimeType == "image/png") ||
+				(ext == "jpg" && object.MimeType == "image/jpeg") ||
+				(ext == "webp" && object.MimeType == "image/webp")) &&
+			object.State == "READY" && !object.Accounted && !object.NeedsReconciliation &&
+			object.PutOutcome == "CONFIRMED" && object.VersionID == nil &&
+			object.SourceObservationID == nil && object.ReconciliationObservationID == nil &&
+			object.ReservationID == "" && object.WriteToken == "" && object.WriteExpiresAt == "" &&
+			imageUUIDPattern.MatchString(object.ID) && imageUUIDPattern.MatchString(object.AssetID) &&
+			object.ByteLength >= 1 && object.ByteLength <= ImageMaxBytes &&
+			imagePublicTokenPattern.MatchString(object.SHA256)
+	}
 	validState := object.State == "WRITING" || object.State == "READY" || object.State == "UNKNOWN" || object.State == "DELETING" || object.State == "DELETED"
 	validWrite := object.Provenance == "WRITE" && object.SourceObservationID == nil && imageUUIDPattern.MatchString(object.ReservationID) && imageUUIDPattern.MatchString(object.WriteToken) && object.WriteExpiresAt != "" && object.Slot >= 0 && object.Slot <= 3 && object.ByteLength <= ImageMaxBytes && (object.PutOutcome == "NOT_STARTED" || object.PutOutcome == "CONFIRMED" || object.PutOutcome == "UNKNOWN")
 	validObserved := object.Provenance == "OBSERVED" && object.SourceObservationID != nil && imageUUIDPattern.MatchString(*object.SourceObservationID) && object.ReconciliationObservationID == nil && object.ReservationID == "" && object.WriteToken == "" && object.WriteExpiresAt == "" && object.Slot == 0 && (object.PutOutcome == "NOT_APPLICABLE" || object.PutOutcome == "UNKNOWN")
@@ -311,6 +331,19 @@ func validateImageRepositoryResult(target any) error {
 			valid = validImageAsset(image.Asset)
 			if image.Asset.State == "AVAILABLE" {
 				valid = valid && image.Object != nil && image.Location != nil && image.Asset.ActiveObjectID != nil && validImageObject(*image.Object) && image.Object.State == "READY" && image.Object.AssetID == image.Asset.ID && image.Object.ID == *image.Asset.ActiveObjectID && image.Object.LocationID == image.Location.ID && image.Object.ByteLength == image.Asset.ByteLength && image.Object.SHA256 == image.Asset.SHA256
+				if valid {
+					switch image.Location.Provider {
+					case "IMGBED":
+						origin := image.Location.PublicBaseURL
+						valid = image.Object.Provenance == "IMGBED" && canonicalImgBedOrigin(origin) == origin && origin != "" &&
+							image.Location.ID == fmt.Sprintf("imgbed-v1:%x", sha256.Sum256([]byte(origin))) &&
+							image.Location.PhysicalNamespace == "imgbed:"+origin
+					case "LOCAL", "S3":
+						valid = image.Object.Provenance != "IMGBED"
+					default:
+						valid = false
+					}
+				}
 			} else {
 				valid = valid && image.Object == nil && image.Location == nil
 			}

@@ -164,6 +164,117 @@ describe("image retention on disposable PostgreSQL", () => {
   beforeAll(async () => { observer = await connection(); });
   afterAll(async () => { await Promise.allSettled([...connections].map((client) => client.end())); });
 
+  it("keeps a fallback out of cleanup and fences an old reader while promoting a verified original", async () => {
+    await rollback(async (client, repo) => {
+      const image = await seed(client, repo);
+      await expireOriginalWrites(client, [image.objectId]);
+      await enable(repo);
+      // A saved preview predating new protection cannot remove the only copy.
+      const old = await confirmed(repo, image.ownerId);
+      const lease = await executor(repo);
+      const claim = () => repo.claimMaintenance({ executorToken: lease.token, verifiedLocationIds: [image.location.id] });
+      await client.query(`INSERT INTO "ImgBedRetry" ("imageId","assetId",state)
+        VALUES ($1,$2::uuid,'FAILED')`, [image.imageId, image.assetId]);
+      expect(await claim()).toEqual([]);
+      expect((await repo.getMaintenanceJob({ jobId: old.job.id }))?.items).toContainEqual(
+        expect.objectContaining({ assetId: image.assetId, state: "SKIPPED", releasedBytes: "0" }),
+      );
+      expect((await confirmed(repo, image.ownerId)).preview.assetCount).toBe(0);
+      const original = await repo.beginRead({ url: image.url });
+      expect(original?.image.object?.id).toBe(image.objectId);
+
+      const origin = "https://test.imgbed.invalid";
+      const fileId = `narra/generated/${digest(randomUUID())}.png`;
+      await client.query(`UPDATE "ImgBedRetry" SET state='RUNNING',"leaseToken"=gen_random_uuid(),
+        "leaseUntil"=clock_timestamp()+interval '120 seconds',origin=$2,"fileId"=$3,"reconcileOnly"=true WHERE "imageId"=$1`,
+      [image.imageId, origin, fileId]);
+      const promote = (sha: string) => client.query<{ id: string }>(
+        'SELECT imgbed_promote_original($1,$2::uuid,$3::uuid,$4,$5,10,$6,\'image/png\') AS id',
+        [image.imageId, image.assetId, image.objectId, origin, fileId, sha]);
+      await client.query("SAVEPOINT wrong_digest");
+      await expect(promote("b".repeat(64))).rejects.toMatchObject({ code: "23514", message: "IMAGE_WRITE_CONFLICT" });
+      await client.query("ROLLBACK TO SAVEPOINT wrong_digest");
+      await client.query("RELEASE SAVEPOINT wrong_digest");
+      expect((await repo.getByAssetId(image.assetId))?.object?.id).toBe(image.objectId);
+
+      const { id } = (await promote("a".repeat(64))).rows[0];
+      expect((await repo.getMaintenanceJob({ jobId: id }))?.state).toBe("WAITING");
+      const promoted = await repo.beginRead({ url: image.url });
+      expect(promoted?.image).toMatchObject({
+        asset: { id: image.assetId, state: "AVAILABLE" },
+        object: { provenance: "IMGBED", accounted: false, key: fileId },
+        location: { provider: "IMGBED", publicBaseUrl: origin },
+      });
+      // A due queue entry is not enough; the source reader lease is rechecked.
+      await client.query(`UPDATE "ImageMaintenanceJob" SET "nextAttemptAt"=clock_timestamp() WHERE id=$1::uuid`, [id]);
+      expect(await claim()).toEqual([]);
+      expect((await client.query('SELECT state,accounted FROM "ImageObject" WHERE id=$1::uuid', [image.objectId])).rows)
+        .toEqual([{ state: "READY", accounted: true }]);
+      expect(await repo.getMaintenanceJob({ jobId: id })).toMatchObject({ state: "WAITING", releasedBytes: "0" });
+    });
+  }, 15000);
+
+  it("retires only the verified fallback despite policy changes, retaining token, Canvas, input and featured roots", async () => {
+    await rollback(async (client, repo) => {
+      const initial = await repo.getUsage();
+      const image = await seed(client, repo);
+      const { imageId, assetId, objectId, ownerId, jobId } = image;
+      const canvasId = randomUUID();
+      await client.query(`INSERT INTO "Canvas" (id,"ownerId","userId",title) VALUES ($1,$2::text,$2::text,'ImgBed')`, [canvasId, ownerId]);
+      const scene = canvasSceneSchema.parse({
+        schemaVersion: 1, nodes: [{ id: `result:${imageId}`, kind: "result", position: { x: 0, y: 0 }, jobId, imageId }],
+        edges: [], viewport: { x: 0, y: 0, zoom: 1 }, runBindings: [],
+      });
+      await client.query("SELECT canvas_save_snapshot($1,$2,0,$3,$4::jsonb,$5)", [ownerId, canvasId, randomUUID(), JSON.stringify(scene), digest(scene)]);
+      await client.query(`UPDATE "GenerationImage" SET "showcaseStatus"='FEATURED' WHERE id=$1`, [imageId]);
+      await repo.replaceReferences({ ownerId, kind: "JOB_INPUT", referenceKey: `job:${randomUUID()}`, assetIds: [assetId] });
+      await expireOriginalWrites(client, [objectId]);
+      const origin = "https://test.imgbed.invalid";
+      const fileId = `narra/generated/${digest(randomUUID())}.png`;
+      const url = `${origin}/file/${fileId}`;
+      await client.query(`INSERT INTO "ImgBedRetry" ("imageId","assetId",state,"leaseToken","leaseUntil",origin,"fileId","reconcileOnly")
+        VALUES ($1,$2::uuid,'RUNNING',gen_random_uuid(),clock_timestamp()+interval '120 seconds',$3,$4,true)`, [imageId, assetId, origin, fileId]);
+      const promote = async () => (await client.query<{ id: string }>(
+        'SELECT imgbed_promote_original($1,$2::uuid,$3::uuid,$4,$5,10,$6,\'image/png\') AS id',
+        [imageId, assetId, objectId, origin, fileId, "a".repeat(64)])).rows[0].id;
+      const retirementId = await promote();
+      await client.query(`UPDATE "ImgBedRetry" SET state='VERIFIED',"leaseToken"=NULL,"leaseUntil"=NULL WHERE "imageId"=$1`, [imageId]);
+      expect(await promote()).toBe(retirementId);
+      expect((await repo.getUsage()).usedBytes).toBe((BigInt(initial.usedBytes) + BigInt(10)).toString());
+      expect((await client.query(`SELECT "mediaStorage","storageKey",url,"mediaAssetId","showcaseStatus","showPromptPublic"
+        FROM "GenerationImage" WHERE id=$1`, [imageId])).rows).toEqual([{
+        mediaStorage: "IMGBED", storageKey: fileId, url, mediaAssetId: assetId, showcaseStatus: "FEATURED", showPromptPublic: false,
+      }]);
+
+      const promoted = await repo.getByToken(image.publicToken);
+      expect(promoted?.object).toMatchObject({ provenance: "IMGBED", key: fileId, accounted: false, reservationId: null });
+      const remoteId = promoted!.object!.id;
+      await expectedFailure(client, "IMAGE_WRITE_CONFLICT", () => repo.activateObject({ assetId, objectId, expectedObjectId: remoteId }));
+      // Later aliases cannot displace existing ones. All resolve the same logical asset.
+      const lateAlias = image.url.replace("retention.invalid", "RETENTION.invalid");
+      await repo.registerAlias({ assetId, url: lateAlias });
+      const policy = (await repo.getUsage()).policy;
+      await repo.updateStoragePolicy({ expectedVersion: policy.version, enabled: false, limitBytes: policy.limitBytes,
+        quotaCleanupEnabled: false, scheduleEnabled: false, retentionDays: 30, intervalSeconds: 86400 });
+      expect((await repo.listMaintenanceLocations()).map(({ id }) => id)).toEqual([image.location.id]);
+      const lease = await executor(repo);
+      const claims = await repo.claimMaintenance({ executorToken: lease.token, verifiedLocationIds: [image.location.id] });
+      expect(claims).toMatchObject([{ jobId: retirementId, mode: "SOURCE_RETIREMENT", object: { id: objectId } }]);
+      expect(await repo.finishMaintenanceObject(receipt(claims[0], "DELETED"))).toMatchObject({ accepted: true, releasedBytes: "10" });
+      expect(await repo.finishMaintenanceObject(receipt(claims[0], "MISSING"))).toMatchObject({ replayed: true, releasedBytes: "0" });
+      expect((await repo.getUsage()).usedBytes).toBe(initial.usedBytes);
+      for (const alias of [image.url, lateAlias, url]) {
+        expect((await repo.beginRead({ url: alias }))?.image.object?.id).toBe(remoteId);
+      }
+      const roots = await client.query('SELECT kind FROM "ImageReference" WHERE "assetId"=$1::uuid ORDER BY kind', [assetId]);
+      expect(roots.rows.map(({ kind }) => kind)).toEqual(["CANVAS_SAVED", "JOB_INPUT", "SHOWCASE"]);
+      await client.query('DELETE FROM "GenerationImage" WHERE id=$1', [imageId]);
+      expect((await client.query('SELECT 1 FROM "ImgBedRetry" WHERE "imageId"=$1', [imageId])).rowCount).toBe(0);
+      expect((await repo.beginRead({ publicToken: image.publicToken }))?.image.object?.id).toBe(remoteId);
+      expect((await client.query("SELECT image_cleanup_reason($1::uuid) AS reason", [assetId])).rows[0].reason).toBe("IMGBED_VERIFIED");
+    });
+  }, 15000);
+
   it("binds confirmation to its snapshot and releases exact physical bytes once", async () => {
     await rollback(async (client, repo) => {
       const initial = await repo.getUsage(); const original = await seed(client, repo); await expireOriginalWrites(client, [original.objectId]);

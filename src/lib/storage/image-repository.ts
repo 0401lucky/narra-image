@@ -64,6 +64,22 @@ export class ImageRepository {
     return this.query(Prisma.sql`SELECT image_register_location(${JSON.stringify(input)}::jsonb) AS result`, imageLocationSchema);
   }
 
+  // A split Web process may not have any ImgBed environment variables.
+  // Skip *only* the output reservation on a current, matching Worker report.
+  // This does not authorize a local write: fallback obtains its own quota.
+  hasDirectImageWriter() {
+    return this.query(Prisma.sql`SELECT EXISTS (
+      SELECT 1 FROM "ImgBedRuntime" r LEFT JOIN "ImgBedConfig" c ON c.scope = r.scope
+      WHERE r.scope = 'default' AND r."isEnabled" AND r."hasToken" AND r."errorCode" IS NULL
+        AND NULLIF(r."baseUrl",'') IS NOT NULL
+        AND r."updatedAt" > clock_timestamp() - interval '90 seconds' AND r."updatedAt" <= clock_timestamp() + interval '1 millisecond'
+        AND (
+          (c.scope IS NULL AND r.source = 'ENV' AND r."configUpdatedAt" IS NULL)
+          OR (r.source = 'DATABASE' AND c."directEnabled" AND c."updatedAt" = r."configUpdatedAt" AND c."baseUrl" = r."baseUrl")
+        )
+    ) AS result`, z.boolean());
+  }
+
   reserveOutputs(input: ImageReserveOutputsInput) {
     imageOutputBudget(input.count);
     const payload = {

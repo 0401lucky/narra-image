@@ -6,6 +6,7 @@ import { z } from "zod";
 import { canvasStorageLocationMaterialV1 } from "@/lib/canvas/contracts";
 
 import fixture from "../../../contracts/media/v1/contract.json";
+import { normalizeImgBedOrigin } from "./imgbed-settings";
 
 if (fixture.contract !== "narra.image.storage" || fixture.version !== 1) {
   throw new Error("Unsupported image storage contract");
@@ -180,14 +181,43 @@ export const imagePolicySchema = z.object({
   updatedAt: timestamp,
 }).strict();
 
+// IMGBED is a verified read target, never a write reservation, maintenance
+// deletion grant or historical copy target. Those contracts remain LOCAL/S3.
+const imgBedReadLocationSchema = imageLocationSchema.extend({
+  provider: z.literal("IMGBED"),
+  endpoint: z.null(), region: z.null(), bucket: z.null(), volumeId: z.null(), publicBaseUrl: z.string().min(1),
+}).refine(({ id, physicalNamespace, publicBaseUrl }) =>
+  normalizeImgBedOrigin(publicBaseUrl) === publicBaseUrl
+  && id === "imgbed-v1:" + createHash("sha256").update(publicBaseUrl).digest("hex")
+  && physicalNamespace === "imgbed:" + publicBaseUrl);
+export const imgBedOriginalKeySchema = z.string().regex(/^narra\/generated\/[0-9a-f]{64}\.(png|jpg|webp)(?![\s\S])/);
+const imgBedReadObjectSchema = imageObjectBaseSchema.extend({
+  provenance: z.literal("IMGBED"), state: z.literal("READY"), putOutcome: z.literal("CONFIRMED"),
+  accounted: z.literal(false), needsReconciliation: z.literal(false),
+  reservationId: z.null(), slot: z.null(), writeToken: z.null(), writeExpiresAt: z.null(),
+  sourceObservationId: z.null(), reconciliationObservationId: z.null(), versionId: z.null(),
+  deleteToken: z.null(), deleteExpiresAt: z.null(), deleteOutcome: z.literal("NOT_STARTED"), deleteAttempts: z.literal(0),
+  nextDeleteAt: z.null(), deletedAt: z.null(), lastErrorCode: z.null(),
+  mimeType: z.enum(["image/png", "image/jpeg", "image/webp"]),
+  key: imgBedOriginalKeySchema,
+}).refine(({ key, mimeType, byteLength }) =>
+  byteLength.length <= 19 && positiveBytesPattern.test(byteLength) && BigInt(byteLength) <= BigInt(MAX_IMAGE_BYTES)
+  && key.endsWith({ "image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp" }[mimeType]));
+
 export const managedImageSchema = z.object({
   asset: imageAssetSchema,
-  object: imageObjectSchema.nullable(),
-  location: imageLocationSchema.nullable(),
-}).strict().refine(({ asset, object, location }) => asset.state === "AVAILABLE"
-  ? Boolean(object && location && object.state === "READY" && object.assetId === asset.id && object.id === asset.activeObjectId
-    && object.locationId === location.id && object.byteLength === asset.byteLength && object.sha256 === asset.sha256 && object.mimeType === asset.mimeType)
-  : object === null && location === null);
+  object: z.union([imageObjectSchema, imgBedReadObjectSchema]).nullable(),
+  location: z.union([imageLocationSchema, imgBedReadLocationSchema]).nullable(),
+}).strict().refine(({ asset, object, location }) => {
+  if (asset.state !== "AVAILABLE") return object === null && location === null;
+  if (!object || !location || object.state !== "READY" || object.assetId !== asset.id || object.id !== asset.activeObjectId
+    || object.locationId !== location.id || object.byteLength !== asset.byteLength || object.sha256 !== asset.sha256
+    || object.mimeType !== asset.mimeType) return false;
+  if (location.provider === "IMGBED") {
+    return object.provenance === "IMGBED" && asset.purpose === "GENERATED" && object.physicalNamespace === location.physicalNamespace;
+  }
+  return object.provenance !== "IMGBED";
+});
 export const imageWriteTicketSchema = z.object({ asset: imageAssetSchema, object: imageWriteObjectSchema, writeGranted: z.boolean() }).strict()
   .refine(({ asset, object, writeGranted }) => asset.id === object.assetId && asset.byteLength === object.byteLength && asset.sha256 === object.sha256
     && (!writeGranted || (object.state === "WRITING" && object.putOutcome === "NOT_STARTED" && object.accounted)));

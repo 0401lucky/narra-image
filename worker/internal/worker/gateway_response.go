@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime"
 	"net/http"
 	"strings"
 	"time"
@@ -156,6 +157,9 @@ func (w *Worker) writeGatewayImages(
 
 func (w *Worker) gatewayImageToBase64(image gatewayImage) (string, error) {
 	if image.MediaAssetID == "" {
+		if image.MediaStorage == MediaStorageImgBed {
+			return w.gatewayImgBedToBase64(image)
+		}
 		return w.imageURLToBase64(image.URL)
 	}
 	if gatewayImageAvailability(image) != "available" || !imageUUIDPattern.MatchString(image.MediaAssetID) || w.storage == nil {
@@ -181,6 +185,50 @@ func (w *Worker) gatewayImageToBase64(image gatewayImage) (string, error) {
 	}
 	data, err := storage.readManagedImage(ctx, *managed)
 	if err != nil {
+		return "", errGatewayManagedImageUnavailable
+	}
+	return base64.StdEncoding.EncodeToString(data), nil
+}
+
+// The external primary has no local asset. Use its persisted file identity,
+// not the generic historic URL downloader or the current upload token.
+func (w *Worker) gatewayImgBedToBase64(image gatewayImage) (string, error) {
+	origin, fileID, ok := strings.Cut(image.URL, "/file/")
+	if !ok || origin == "" || origin != canonicalImgBedOrigin(origin) || fileID != image.StorageKey || !imgBedFileID.MatchString(fileID) {
+		return "", errGatewayManagedImageUnavailable
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	request, err := http.NewRequestWithContext(ctx, http.MethodGet, image.URL, nil)
+	if err != nil {
+		return "", errGatewayManagedImageUnavailable
+	}
+	request.Header.Set("Accept-Encoding", "identity")
+	client := newImgBedClient()
+	if w.storage != nil {
+		client = w.storage.imgBedHTTP()
+	}
+	response, err := client.Do(request)
+	if err != nil {
+		return "", errGatewayManagedImageUnavailable
+	}
+	defer response.Body.Close()
+	mimeType, _, err := mime.ParseMediaType(response.Header.Get("Content-Type"))
+	if response.StatusCode != http.StatusOK || err != nil || !imgBedIdentityResponse(response) || !validImgBedFile(fileID, mimeType) {
+		return "", errGatewayManagedImageUnavailable
+	}
+	if response.ContentLength > gatewayMaxB64ResponseImageBytes {
+		return "", errB64ResponseTooLarge
+	}
+	data, err := io.ReadAll(io.LimitReader(response.Body, gatewayMaxB64ResponseImageBytes+1))
+	if err != nil || (response.ContentLength >= 0 && int64(len(data)) != response.ContentLength) {
+		return "", errGatewayManagedImageUnavailable
+	}
+	if len(data) > gatewayMaxB64ResponseImageBytes {
+		return "", errB64ResponseTooLarge
+	}
+	actual, err := imgBedOriginalMime(data)
+	if err != nil || actual != mimeType {
 		return "", errGatewayManagedImageUnavailable
 	}
 	return base64.StdEncoding.EncodeToString(data), nil

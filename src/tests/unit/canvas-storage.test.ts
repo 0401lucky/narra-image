@@ -15,10 +15,8 @@ vi.mock("@/lib/env", () => ({ getEnv: () => ({}) }));
 import { CanvasContractError, canvasStorageLocationMaterialV1 } from "@/lib/canvas/contracts";
 import { verifyCanvasImage } from "@/lib/canvas/image-container";
 import { boundedCanvasStorageCall, canvasAssetUrl, canvasStorageLocation, createCanvasStorageAdapter, verifyCanvasStorageCapability, type CanvasStorageAdapter } from "@/lib/canvas/storage";
-import { canvasAssetRow, canvasPng, canvasPngChunk, canvasStorageTestEnv } from "./helpers/canvas-api-fixtures";
+import { canvasJpeg as jpeg, canvasWebp as webp, canvasAssetRow, canvasPng, canvasPngChunk, canvasStorageTestEnv } from "./helpers/canvas-api-fixtures";
 
-const jpeg = Buffer.from("/9j/2wBDAAYEBQYFBAYGBQYHBwYIChAKCgkJChQODwwQFxQYGBcUFhYaHSUfGhsjHBYWICwgIyYnKSopGR8tMC0oMCUoKSj/2wBDAQcHBwoIChMKChMoGhYaKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCgoKCj/wAARCAABAAEDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAf/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFQEBAQAAAAAAAAAAAAAAAAAABgj/xAAUEQEAAAAAAAAAAAAAAAAAAAAA/9oADAMBAAIRAxEAPwCdABykX//Z", "base64");
-const webp = Buffer.from("UklGRjwAAABXRUJQVlA4IDAAAADQAQCdASoBAAEAAUAmJaACdLoB+AADsAD+8ut//NgVzXPv9//S4P0uD9Lg/9KQAAA=", "base64");
 // Valid 1x1 transparent VP8L with five single-symbol Huffman codes.
 const tinyWebp = Buffer.from("UklGRhQAAABXRUJQVlA4TAgAAAAvAAAAEIiICA==", "base64");
 const paddedJpeg = Buffer.concat([jpeg.subarray(0, 2), Buffer.from([0xff]), jpeg.subarray(2)]);

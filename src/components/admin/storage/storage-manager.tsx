@@ -48,12 +48,12 @@ export function StorageManager(props: StorageManagerProps) {
           <section className="studio-card rounded-[1.8rem] p-5 md:p-6" aria-labelledby="storage-scope-title">
             <h2 id="storage-scope-title" className="flex items-center gap-2 text-lg font-semibold text-[var(--ink)]"><HardDrive aria-hidden className="size-5" />图片清单</h2>
             <dl className="mt-4 grid gap-4 text-sm sm:grid-cols-2 xl:grid-cols-4">
-              <div><dt className="text-[var(--ink-soft)]">已登记图片</dt><dd className="mt-1 font-medium">{overview.assetCount} 张</dd></div>
-              <div><dt className="text-[var(--ink-soft)]">物理文件</dt><dd className="mt-1 font-medium">{overview.objectCount} 份</dd></div>
+              <div><dt className="text-[var(--ink-soft)]">本地纳管图片</dt><dd className="mt-1 font-medium" data-testid="storage-local-images">{overview.localImageCount} 张</dd></div>
+              <div><dt className="text-[var(--ink-soft)]">计入额度的文件</dt><dd className="mt-1 font-medium">{overview.objectCount} 份</dd></div>
               <div><dt className="text-[var(--ink-soft)]">受保护空间</dt><dd className="mt-1 font-medium">{formatStorageBytes(overview.protectedBytes)}</dd></div>
               <div><dt className="text-[var(--ink-soft)]">待盘点历史图片</dt><dd className="mt-1 font-medium" data-testid="storage-unmanaged">{overview.unmanagedImageCount} 张</dd></div>
             </dl>
-            <p className="mt-4 text-sm leading-6 text-[var(--ink-soft)]">新图片存储于{overview.writeBackend === "local" ? "服务器本地" : "对象存储"}。用量包含已登记的全部副本和写入预留；待盘点图片大小尚未核实，不计入可清理空间。</p>
+            <p className="mt-4 text-sm leading-6 text-[var(--ink-soft)]">受管理存储使用{overview.writeBackend === "local" ? "服务器本地" : "对象存储"}。本地图片按实际占用额度的图片去重，同一图片的多份文件分别计量。图床原图不占额度，也不计入待盘点历史图片。</p>
             <p className="mt-1 text-xs leading-6 text-[var(--ink-soft)]">仅管理生成图片、上传参考图和画布导入图片。视频、缓存、数据库及其他服务器文件不在本页容量统计内。1 GB = 1,000,000,000 字节。</p>
             {overview.locations.length > 0 && <ul className="mt-4 flex flex-wrap gap-2" aria-label="图片存储位置">
               {overview.locations.map((location, index) => <li key={location.id} className="rounded-full bg-[var(--surface-strong)] px-3 py-1.5 text-xs text-[var(--ink-soft)]">{location.provider === "LOCAL" ? "本地" : "对象存储"} {index + 1} · {location.objectCount} 份 · {formatStorageBytes(location.usedBytes)}</li>)}
@@ -88,13 +88,13 @@ export function StorageManager(props: StorageManagerProps) {
         <p className="mt-2 text-sm leading-6 text-[var(--ink-soft)]">先预览本次范围，再确认删除。生成任务、提示词和计费记录会保留。</p>
         <div className="mt-5 grid items-end gap-4 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_auto]">
           <div><label htmlFor="storage-cleanup-mode" className="text-sm font-medium">清理范围</label><select id="storage-cleanup-mode" value={state.cleanupMode} disabled={busy} onChange={(event) => state.setCleanupMode(event.target.value as "MANUAL_AGE" | "MANUAL_ALL")} className={inputClass}><option value="MANUAL_AGE">超过指定保留天数</option><option value="MANUAL_ALL">全部可清理历史图片</option></select></div>
-          {state.cleanupMode === "MANUAL_AGE" ? <div><label htmlFor="storage-cleanup-days" className="text-sm font-medium">本次保留天数</label><input id="storage-cleanup-days" type="number" min={1} max={3650} value={state.cleanupDays} disabled={busy} onChange={(event) => state.setCleanupDays(event.target.value)} className={inputClass} /></div> : <p className="text-sm leading-6 text-[var(--ink-soft)]">清理范围覆盖全站，不限保留天数。仍会跳过正在使用、写入或处于宽限期的图片。</p>}
+          {state.cleanupMode === "MANUAL_AGE" ? <div><label htmlFor="storage-cleanup-days" className="text-sm font-medium">本次保留天数</label><input id="storage-cleanup-days" type="number" min={1} max={3650} value={state.cleanupDays} disabled={busy} onChange={(event) => state.setCleanupDays(event.target.value)} className={inputClass} /></div> : <p className="text-sm leading-6 text-[var(--ink-soft)]">仅清理全站可回收的受管理文件，不限保留天数。不会删除图床原图、待补传副本或仍受保护的图片。</p>}
           <button type="button" disabled={busy || !overview.managedEnabled || !overview.policy.enabled} onClick={state.previewCleanup} className={buttonClass}>预览清理</button>
         </div>
         {!overview.policy.enabled && <p className="mt-3 text-sm text-[var(--ink-soft)]">{props.cleanupOnly ? "图片清理策略尚未启用，仅最高管理员可启用。" : "请先保存并启用图片清理策略。"}</p>}
         {preview && <div className="mt-5 rounded-2xl border border-amber-200 bg-amber-50/70 p-5" role="region" aria-label="清理预览" data-testid="storage-preview">
           <p className="font-semibold text-[var(--ink)]">预计清理 {preview.assetCount} 张图片、{preview.objectCount} 份文件，释放 {formatStorageBytes(preview.estimatedBytes)}</p>
-          <p className="mt-2 text-sm leading-6 text-[var(--ink-soft)]">仅处理本次预览范围；确认前后新增的使用关系会再次检查并跳过。文件删除后无法恢复。</p>
+          <p className="mt-2 text-sm leading-6 text-[var(--ink-soft)]">仅处理本次预览范围；确认前后新增的使用关系会再次检查并跳过。文件删除后无法恢复。不会删除图床原图或待补传的唯一副本。</p>
           <p className="mt-1 text-xs text-[var(--ink-soft)]">预览有效期至 {storageTimestamp(preview.expiresAt)}</p>
           {preview.truncated && <p className="mt-2 text-sm text-amber-800">本次仅包含前 {IMAGE_CLEANUP_PREVIEW_LIMIT} 张可清理图片，完成后可再次预览剩余范围。</p>}
           <div className="mt-4 flex flex-wrap gap-3"><button type="button" disabled={busy || preview.objectCount === 0} onClick={state.confirmCleanup} className={cn(buttonClass, "border-transparent bg-rose-700 text-white hover:bg-rose-800")}>确认清理</button><button type="button" disabled={busy} onClick={state.clearPreview} className={buttonClass}>取消预览</button></div>

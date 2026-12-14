@@ -2,12 +2,12 @@
   "contract": "narra.image.schema",
   "version": 1,
   "storageRevision": 3,
-  "migration": "20261115180000_image_history",
-  "migrationSha256": "12459548628adecd2f1cde186c0485ebe52d3dd5e44eb5f1b44abafe7ae1eecd",
+  "migration": "20261214120000_imgbed_original",
+  "migrationSha256": "6430c70ac33eaf6bef6877b400d750aadd99ce1580ad3f82fab59c4371e6c59b",
   "bodyFingerprint": "MD5 of pg_proc.prosrc UTF-8 after CRLF-to-LF conversion only; complete body, signature, defaults and trigger attachment are required",
   "bodyLineEndings": "CRLF_TO_LF_ONLY",
   "expressionComparison": "POSTGRESQL_17_EXACT",
-  "catalogQuery": "WITH image_tables AS (\n  SELECT c.oid, c.relname, c.relkind, c.relpersistence FROM pg_catalog.pg_class AS c\n  JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace\n  WHERE n.nspname = current_schema() AND c.relname IN ('ImageStoragePolicy','ImageQuota','ImageStorageLocation','ImageWriteReservation','ImageAsset','ImageObject','ImageReference','ImageUrlAlias','ImageMaintenanceJob','ImageMaintenanceItem','ImageMaintenanceLease','ImageReplicaVerification','ImageGenerationBinding','GenerationImage','GenerationJob','LoginCoverConfig','CanvasImportAsset','CanvasGcLease','Canvas','CanvasRun','CanvasSavedAssetUse','CanvasJobAssetUse','User','Conversation','ImageHistoryJob','ImageHistoryItem','ImageObjectObservation','ImageHistoryReference','ImageHistoryHold')\n), inventory AS (\n  SELECT 'table'::text AS kind, t.relname::text AS name, jsonb_build_object('kind',t.relkind,'persistence',t.relpersistence) AS definition FROM image_tables AS t\n  UNION ALL\n  SELECT 'column', t.relname || '.' || a.attname,\n    jsonb_build_object('type',format_type(a.atttypid,a.atttypmod),'nullable',NOT a.attnotnull,'default',pg_get_expr(d.adbin,d.adrelid))\n  FROM image_tables AS t JOIN pg_catalog.pg_attribute AS a ON a.attrelid=t.oid\n  LEFT JOIN pg_catalog.pg_attrdef AS d ON d.adrelid=t.oid AND d.adnum=a.attnum\n  WHERE a.attnum>0 AND NOT a.attisdropped AND (\n    (left(t.relname,5)='Image' OR left(t.relname,6)='Canvas')\n    OR (t.relname='GenerationImage' AND a.attname IN ('id','jobId','url','mediaStorage','storageKey','mediaAssetId','showcaseStatus','createdAt'))\n    OR (t.relname='GenerationJob' AND a.attname IN ('id','userId','generationType','count','workerId','status','sourceImageUrls'))\n    OR (t.relname='LoginCoverConfig' AND a.attname IN ('scope','mode','customUrl'))\n  )\n  UNION ALL\n  SELECT 'index', c.relname, jsonb_build_object('table',t.relname,'unique',i.indisunique,'primary',i.indisprimary,'valid',i.indisvalid,'ready',i.indisready,'method',m.amname,\n    'columns',(SELECT jsonb_agg(a.attname ORDER BY k.n) FROM unnest(i.indkey) WITH ORDINALITY AS k(attnum,n) JOIN pg_catalog.pg_attribute AS a ON a.attrelid=t.oid AND a.attnum=k.attnum WHERE k.n<=i.indnkeyatts),\n    'options',to_jsonb(i.indoption::smallint[]),'expressions',pg_get_expr(i.indexprs,i.indrelid),'predicate',pg_get_expr(i.indpred,i.indrelid),'nullsNotDistinct',i.indnullsnotdistinct,'includedColumns',i.indnatts-i.indnkeyatts)\n  FROM image_tables AS t JOIN pg_catalog.pg_index AS i ON i.indrelid=t.oid\n  JOIN pg_catalog.pg_class AS c ON c.oid=i.indexrelid JOIN pg_catalog.pg_am AS m ON m.oid=c.relam\n  WHERE (left(t.relname,5)='Image' OR left(t.relname,6)='Canvas') OR c.relname IN ('GenerationImage_mediaAssetId_key','CanvasImportAsset_mediaAssetId_key')\n  UNION ALL\n  SELECT 'constraint', c.conname, jsonb_build_object('table',t.relname,'type',c.contype,'deferrable',c.condeferrable,'deferred',c.condeferred,'validated',c.convalidated)\n    || CASE WHEN c.contype='c' THEN jsonb_build_object('expression',pg_get_expr(c.conbin,c.conrelid)) ELSE jsonb_build_object('columns',(SELECT jsonb_agg(a.attname ORDER BY k.n) FROM unnest(c.conkey) WITH ORDINALITY AS k(attnum,n) JOIN pg_catalog.pg_attribute AS a ON a.attrelid=t.oid AND a.attnum=k.attnum)) END\n    || CASE WHEN c.contype='f' THEN jsonb_build_object('referenceTable',r.relname,'referenceCurrentSchema',rn.nspname=current_schema(),'referenceColumns',(SELECT jsonb_agg(a.attname ORDER BY k.n) FROM unnest(c.confkey) WITH ORDINALITY AS k(attnum,n) JOIN pg_catalog.pg_attribute AS a ON a.attrelid=c.confrelid AND a.attnum=k.attnum),'deleteAction',c.confdeltype,'updateAction',c.confupdtype,'matchType',c.confmatchtype) ELSE '{}'::jsonb END\n  FROM image_tables AS t JOIN pg_catalog.pg_constraint AS c ON c.conrelid=t.oid\n  LEFT JOIN pg_catalog.pg_class AS r ON r.oid=c.confrelid LEFT JOIN pg_catalog.pg_namespace AS rn ON rn.oid=r.relnamespace WHERE c.contype IN ('p','u','f','c') AND ((left(t.relname,5)='Image' OR left(t.relname,6)='Canvas') OR c.conname IN ('GenerationImage_mediaAssetId_fkey','CanvasImportAsset_mediaAssetId_fkey'))\n  UNION ALL\n  SELECT 'function', p.proname, jsonb_build_object('arguments',COALESCE((SELECT jsonb_agg(format_type(v.type,NULL) ORDER BY v.n) FROM unnest(p.proargtypes::oid[]) WITH ORDINALITY AS v(type,n)),'[]'::jsonb),\n    'argumentNames',COALESCE(to_jsonb(p.proargnames[1:p.pronargs]),'[]'::jsonb),'defaultCount',p.pronargdefaults,'argumentDefaults',pg_get_expr(p.proargdefaults,0),\n    'returnType',format_type(p.prorettype,NULL),'returnsSet',p.proretset,'outputColumns',COALESCE((SELECT jsonb_agg(jsonb_build_object('name',p.proargnames[v.n],'type',format_type(v.type,NULL)) ORDER BY v.n) FROM unnest(p.proallargtypes) WITH ORDINALITY AS v(type,n) WHERE p.proargmodes[v.n] IN ('o','b','t')),'[]'::jsonb),\n    'language',l.lanname,'volatility',p.provolatile,'securityDefiner',p.prosecdef,'strict',p.proisstrict,'config',to_jsonb(p.proconfig),'bodyMd5',md5(replace(p.prosrc,chr(13)||chr(10),chr(10))))\n  FROM pg_catalog.pg_proc AS p JOIN pg_catalog.pg_namespace AS n ON n.oid=p.pronamespace JOIN pg_catalog.pg_language AS l ON l.oid=p.prolang\n  WHERE n.nspname=current_schema() AND (left(p.proname,6)='image_' OR left(p.proname,7)='canvas_')\n  UNION ALL\n  SELECT 'trigger', g.tgname, jsonb_build_object('table',t.relname,'function',p.proname,'functionCurrentSchema',n.nspname=current_schema(),'type',g.tgtype,'enabled',g.tgenabled,'deferrable',g.tgdeferrable,'deferred',g.tginitdeferred,'arguments',g.tgnargs,'argumentBytes',encode(g.tgargs,'hex'),'condition',pg_get_expr(g.tgqual,g.tgrelid),'columns',COALESCE((SELECT jsonb_agg(a.attname ORDER BY k.n) FROM unnest(g.tgattr::smallint[]) WITH ORDINALITY AS k(attnum,n) JOIN pg_catalog.pg_attribute AS a ON a.attrelid=t.oid AND a.attnum=k.attnum),'[]'::jsonb))\n  FROM image_tables AS t JOIN pg_catalog.pg_trigger AS g ON g.tgrelid=t.oid\n  JOIN pg_catalog.pg_proc AS p ON p.oid=g.tgfoid JOIN pg_catalog.pg_namespace AS n ON n.oid=p.pronamespace WHERE NOT g.tgisinternal AND (left(p.proname,6)='image_' OR left(p.proname,7)='canvas_')\n  UNION ALL\n  SELECT 'enum', t.typname, jsonb_build_object('labels',jsonb_agg(e.enumlabel ORDER BY e.enumsortorder))\n  FROM pg_catalog.pg_type AS t JOIN pg_catalog.pg_namespace AS n ON n.oid=t.typnamespace\n  JOIN pg_catalog.pg_enum AS e ON e.enumtypid=t.oid\n  WHERE n.nspname=current_schema() AND t.typname IN ('CanvasImportAssetState','CanvasRunState','CanvasPutOutcome','CanvasDeleteOutcome')\n  GROUP BY t.typname\n)\nSELECT COALESCE(jsonb_agg(jsonb_build_object('kind',kind,'name',name,'definition',definition) ORDER BY kind,name),'[]'::jsonb) AS result FROM inventory",
+  "catalogQuery": "WITH image_tables AS (\n  SELECT c.oid, c.relname, c.relkind, c.relpersistence FROM pg_catalog.pg_class AS c\n  JOIN pg_catalog.pg_namespace AS n ON n.oid = c.relnamespace\n  WHERE n.nspname = current_schema() AND c.relname IN ('ImageStoragePolicy','ImageQuota','ImageStorageLocation','ImageWriteReservation','ImageAsset','ImageObject','ImageReference','ImageUrlAlias','ImageMaintenanceJob','ImageMaintenanceItem','ImageMaintenanceLease','ImageReplicaVerification','ImageGenerationBinding','GenerationImage','GenerationJob','LoginCoverConfig','CanvasImportAsset','CanvasGcLease','Canvas','CanvasRun','CanvasSavedAssetUse','CanvasJobAssetUse','User','Conversation','ImageHistoryJob','ImageHistoryItem','ImageObjectObservation','ImageHistoryReference','ImageHistoryHold','ImgBedArchive','ImgBedConfig','ImgBedProbe','ImgBedRetry','ImgBedRuntime')\n), inventory AS (\n  SELECT 'table'::text AS kind, t.relname::text AS name, jsonb_build_object('kind',t.relkind,'persistence',t.relpersistence) AS definition FROM image_tables AS t\n  UNION ALL\n  SELECT 'column', t.relname || '.' || a.attname,\n    jsonb_build_object('type',format_type(a.atttypid,a.atttypmod),'nullable',NOT a.attnotnull,'default',pg_get_expr(d.adbin,d.adrelid))\n  FROM image_tables AS t JOIN pg_catalog.pg_attribute AS a ON a.attrelid=t.oid\n  LEFT JOIN pg_catalog.pg_attrdef AS d ON d.adrelid=t.oid AND d.adnum=a.attnum\n  WHERE a.attnum>0 AND NOT a.attisdropped AND (\n    (left(t.relname,5)='Image' OR left(t.relname,6)='ImgBed' OR left(t.relname,6)='Canvas')\n    OR (t.relname='GenerationImage' AND a.attname IN ('id','jobId','url','mediaStorage','storageKey','mediaAssetId','showcaseStatus','createdAt'))\n    OR (t.relname='GenerationJob' AND a.attname IN ('id','userId','generationType','count','workerId','status','sourceImageUrls'))\n    OR (t.relname='LoginCoverConfig' AND a.attname IN ('scope','mode','customUrl'))\n  )\n  UNION ALL\n  SELECT 'index', c.relname, jsonb_build_object('table',t.relname,'unique',i.indisunique,'primary',i.indisprimary,'valid',i.indisvalid,'ready',i.indisready,'method',m.amname,\n    'columns',(SELECT jsonb_agg(a.attname ORDER BY k.n) FROM unnest(i.indkey) WITH ORDINALITY AS k(attnum,n) JOIN pg_catalog.pg_attribute AS a ON a.attrelid=t.oid AND a.attnum=k.attnum WHERE k.n<=i.indnkeyatts),\n    'options',to_jsonb(i.indoption::smallint[]),'expressions',pg_get_expr(i.indexprs,i.indrelid),'predicate',pg_get_expr(i.indpred,i.indrelid),'nullsNotDistinct',i.indnullsnotdistinct,'includedColumns',i.indnatts-i.indnkeyatts)\n  FROM image_tables AS t JOIN pg_catalog.pg_index AS i ON i.indrelid=t.oid\n  JOIN pg_catalog.pg_class AS c ON c.oid=i.indexrelid JOIN pg_catalog.pg_am AS m ON m.oid=c.relam\n  WHERE (left(t.relname,5)='Image' OR left(t.relname,6)='ImgBed' OR left(t.relname,6)='Canvas') OR c.relname IN ('GenerationImage_mediaAssetId_key','CanvasImportAsset_mediaAssetId_key')\n  UNION ALL\n  SELECT 'constraint', c.conname, jsonb_build_object('table',t.relname,'type',c.contype,'deferrable',c.condeferrable,'deferred',c.condeferred,'validated',c.convalidated)\n    || CASE WHEN c.contype='c' THEN jsonb_build_object('expression',pg_get_expr(c.conbin,c.conrelid)) ELSE jsonb_build_object('columns',(SELECT jsonb_agg(a.attname ORDER BY k.n) FROM unnest(c.conkey) WITH ORDINALITY AS k(attnum,n) JOIN pg_catalog.pg_attribute AS a ON a.attrelid=t.oid AND a.attnum=k.attnum)) END\n    || CASE WHEN c.contype='f' THEN jsonb_build_object('referenceTable',r.relname,'referenceCurrentSchema',rn.nspname=current_schema(),'referenceColumns',(SELECT jsonb_agg(a.attname ORDER BY k.n) FROM unnest(c.confkey) WITH ORDINALITY AS k(attnum,n) JOIN pg_catalog.pg_attribute AS a ON a.attrelid=c.confrelid AND a.attnum=k.attnum),'deleteAction',c.confdeltype,'updateAction',c.confupdtype,'matchType',c.confmatchtype) ELSE '{}'::jsonb END\n  FROM image_tables AS t JOIN pg_catalog.pg_constraint AS c ON c.conrelid=t.oid\n  LEFT JOIN pg_catalog.pg_class AS r ON r.oid=c.confrelid LEFT JOIN pg_catalog.pg_namespace AS rn ON rn.oid=r.relnamespace WHERE c.contype IN ('p','u','f','c') AND ((left(t.relname,5)='Image' OR left(t.relname,6)='ImgBed' OR left(t.relname,6)='Canvas') OR c.conname IN ('GenerationImage_mediaAssetId_fkey','CanvasImportAsset_mediaAssetId_fkey'))\n  UNION ALL\n  SELECT 'function', p.proname, jsonb_build_object('arguments',COALESCE((SELECT jsonb_agg(format_type(v.type,NULL) ORDER BY v.n) FROM unnest(p.proargtypes::oid[]) WITH ORDINALITY AS v(type,n)),'[]'::jsonb),\n    'argumentNames',COALESCE(to_jsonb(p.proargnames[1:p.pronargs]),'[]'::jsonb),'defaultCount',p.pronargdefaults,'argumentDefaults',pg_get_expr(p.proargdefaults,0),\n    'returnType',format_type(p.prorettype,NULL),'returnsSet',p.proretset,'outputColumns',COALESCE((SELECT jsonb_agg(jsonb_build_object('name',p.proargnames[v.n],'type',format_type(v.type,NULL)) ORDER BY v.n) FROM unnest(p.proallargtypes) WITH ORDINALITY AS v(type,n) WHERE p.proargmodes[v.n] IN ('o','b','t')),'[]'::jsonb),\n    'language',l.lanname,'volatility',p.provolatile,'securityDefiner',p.prosecdef,'strict',p.proisstrict,'config',to_jsonb(p.proconfig),'bodyMd5',md5(replace(p.prosrc,chr(13)||chr(10),chr(10))))\n  FROM pg_catalog.pg_proc AS p JOIN pg_catalog.pg_namespace AS n ON n.oid=p.pronamespace JOIN pg_catalog.pg_language AS l ON l.oid=p.prolang\n  WHERE n.nspname=current_schema() AND (left(p.proname,6)='image_' OR left(p.proname,7)='canvas_' OR p.proname='imgbed_promote_original')\n  UNION ALL\n  SELECT 'trigger', g.tgname, jsonb_build_object('table',t.relname,'function',p.proname,'functionCurrentSchema',n.nspname=current_schema(),'type',g.tgtype,'enabled',g.tgenabled,'deferrable',g.tgdeferrable,'deferred',g.tginitdeferred,'arguments',g.tgnargs,'argumentBytes',encode(g.tgargs,'hex'),'condition',pg_get_expr(g.tgqual,g.tgrelid),'columns',COALESCE((SELECT jsonb_agg(a.attname ORDER BY k.n) FROM unnest(g.tgattr::smallint[]) WITH ORDINALITY AS k(attnum,n) JOIN pg_catalog.pg_attribute AS a ON a.attrelid=t.oid AND a.attnum=k.attnum),'[]'::jsonb))\n  FROM image_tables AS t JOIN pg_catalog.pg_trigger AS g ON g.tgrelid=t.oid\n  JOIN pg_catalog.pg_proc AS p ON p.oid=g.tgfoid JOIN pg_catalog.pg_namespace AS n ON n.oid=p.pronamespace WHERE NOT g.tgisinternal AND (left(p.proname,6)='image_' OR left(p.proname,7)='canvas_' OR p.proname='imgbed_promote_original')\n  UNION ALL\n  SELECT 'enum', t.typname, jsonb_build_object('labels',jsonb_agg(e.enumlabel ORDER BY e.enumsortorder))\n  FROM pg_catalog.pg_type AS t JOIN pg_catalog.pg_namespace AS n ON n.oid=t.typnamespace\n  JOIN pg_catalog.pg_enum AS e ON e.enumtypid=t.oid\n  WHERE n.nspname=current_schema() AND t.typname IN ('CanvasImportAssetState','CanvasRunState','CanvasPutOutcome','CanvasDeleteOutcome')\n  GROUP BY t.typname\n)\nSELECT COALESCE(jsonb_agg(jsonb_build_object('kind',kind,'name',name,'definition',definition) ORDER BY kind,name),'[]'::jsonb) AS result FROM inventory",
   "objects": [
     {
       "kind": "column",
@@ -2882,6 +2882,411 @@
     },
     {
       "kind": "column",
+      "name": "ImgBedArchive.assetId",
+      "definition": {
+        "type": "uuid",
+        "default": null,
+        "nullable": false
+      }
+    },
+    {
+      "kind": "column",
+      "name": "ImgBedArchive.attempts",
+      "definition": {
+        "type": "integer",
+        "default": "0",
+        "nullable": false
+      }
+    },
+    {
+      "kind": "column",
+      "name": "ImgBedArchive.baseUrl",
+      "definition": {
+        "type": "text",
+        "default": null,
+        "nullable": true
+      }
+    },
+    {
+      "kind": "column",
+      "name": "ImgBedArchive.createdAt",
+      "definition": {
+        "type": "timestamp(3) with time zone",
+        "default": "clock_timestamp()",
+        "nullable": false
+      }
+    },
+    {
+      "kind": "column",
+      "name": "ImgBedArchive.dataKey",
+      "definition": {
+        "type": "bytea",
+        "default": null,
+        "nullable": true
+      }
+    },
+    {
+      "kind": "column",
+      "name": "ImgBedArchive.fileId",
+      "definition": {
+        "type": "text",
+        "default": null,
+        "nullable": true
+      }
+    },
+    {
+      "kind": "column",
+      "name": "ImgBedArchive.imageId",
+      "definition": {
+        "type": "text",
+        "default": null,
+        "nullable": false
+      }
+    },
+    {
+      "kind": "column",
+      "name": "ImgBedArchive.readyAt",
+      "definition": {
+        "type": "timestamp(3) with time zone",
+        "default": "clock_timestamp()",
+        "nullable": false
+      }
+    },
+    {
+      "kind": "column",
+      "name": "ImgBedArchive.state",
+      "definition": {
+        "type": "character varying(16)",
+        "default": "'PENDING'::character varying",
+        "nullable": false
+      }
+    },
+    {
+      "kind": "column",
+      "name": "ImgBedArchive.updatedAt",
+      "definition": {
+        "type": "timestamp(3) with time zone",
+        "default": "clock_timestamp()",
+        "nullable": false
+      }
+    },
+    {
+      "kind": "column",
+      "name": "ImgBedConfig.baseUrl",
+      "definition": {
+        "type": "text",
+        "default": null,
+        "nullable": true
+      }
+    },
+    {
+      "kind": "column",
+      "name": "ImgBedConfig.createdAt",
+      "definition": {
+        "type": "timestamp(3) without time zone",
+        "default": "CURRENT_TIMESTAMP",
+        "nullable": false
+      }
+    },
+    {
+      "kind": "column",
+      "name": "ImgBedConfig.directEnabled",
+      "definition": {
+        "type": "boolean",
+        "default": "false",
+        "nullable": false
+      }
+    },
+    {
+      "kind": "column",
+      "name": "ImgBedConfig.isEnabled",
+      "definition": {
+        "type": "boolean",
+        "default": "false",
+        "nullable": false
+      }
+    },
+    {
+      "kind": "column",
+      "name": "ImgBedConfig.scope",
+      "definition": {
+        "type": "text",
+        "default": "'default'::text",
+        "nullable": false
+      }
+    },
+    {
+      "kind": "column",
+      "name": "ImgBedConfig.updatedAt",
+      "definition": {
+        "type": "timestamp(3) without time zone",
+        "default": null,
+        "nullable": false
+      }
+    },
+    {
+      "kind": "column",
+      "name": "ImgBedConfig.uploadTokenEncrypted",
+      "definition": {
+        "type": "text",
+        "default": null,
+        "nullable": true
+      }
+    },
+    {
+      "kind": "column",
+      "name": "ImgBedProbe.baseUrl",
+      "definition": {
+        "type": "text",
+        "default": null,
+        "nullable": false
+      }
+    },
+    {
+      "kind": "column",
+      "name": "ImgBedProbe.configUpdatedAt",
+      "definition": {
+        "type": "timestamp(3) without time zone",
+        "default": null,
+        "nullable": true
+      }
+    },
+    {
+      "kind": "column",
+      "name": "ImgBedProbe.createdAt",
+      "definition": {
+        "type": "timestamp(3) with time zone",
+        "default": "clock_timestamp()",
+        "nullable": false
+      }
+    },
+    {
+      "kind": "column",
+      "name": "ImgBedProbe.errorCode",
+      "definition": {
+        "type": "text",
+        "default": null,
+        "nullable": true
+      }
+    },
+    {
+      "kind": "column",
+      "name": "ImgBedProbe.id",
+      "definition": {
+        "type": "uuid",
+        "default": null,
+        "nullable": false
+      }
+    },
+    {
+      "kind": "column",
+      "name": "ImgBedProbe.state",
+      "definition": {
+        "type": "character varying(16)",
+        "default": "'PENDING'::character varying",
+        "nullable": false
+      }
+    },
+    {
+      "kind": "column",
+      "name": "ImgBedProbe.updatedAt",
+      "definition": {
+        "type": "timestamp(3) with time zone",
+        "default": "clock_timestamp()",
+        "nullable": false
+      }
+    },
+    {
+      "kind": "column",
+      "name": "ImgBedRetry.assetId",
+      "definition": {
+        "type": "uuid",
+        "default": null,
+        "nullable": false
+      }
+    },
+    {
+      "kind": "column",
+      "name": "ImgBedRetry.attempts",
+      "definition": {
+        "type": "integer",
+        "default": "0",
+        "nullable": false
+      }
+    },
+    {
+      "kind": "column",
+      "name": "ImgBedRetry.createdAt",
+      "definition": {
+        "type": "timestamp(3) with time zone",
+        "default": "clock_timestamp()",
+        "nullable": false
+      }
+    },
+    {
+      "kind": "column",
+      "name": "ImgBedRetry.fileId",
+      "definition": {
+        "type": "text",
+        "default": null,
+        "nullable": true
+      }
+    },
+    {
+      "kind": "column",
+      "name": "ImgBedRetry.imageId",
+      "definition": {
+        "type": "text",
+        "default": null,
+        "nullable": false
+      }
+    },
+    {
+      "kind": "column",
+      "name": "ImgBedRetry.lastErrorCode",
+      "definition": {
+        "type": "text",
+        "default": null,
+        "nullable": true
+      }
+    },
+    {
+      "kind": "column",
+      "name": "ImgBedRetry.leaseToken",
+      "definition": {
+        "type": "uuid",
+        "default": null,
+        "nullable": true
+      }
+    },
+    {
+      "kind": "column",
+      "name": "ImgBedRetry.leaseUntil",
+      "definition": {
+        "type": "timestamp(3) with time zone",
+        "default": null,
+        "nullable": true
+      }
+    },
+    {
+      "kind": "column",
+      "name": "ImgBedRetry.origin",
+      "definition": {
+        "type": "text",
+        "default": null,
+        "nullable": true
+      }
+    },
+    {
+      "kind": "column",
+      "name": "ImgBedRetry.readyAt",
+      "definition": {
+        "type": "timestamp(3) with time zone",
+        "default": "clock_timestamp()",
+        "nullable": false
+      }
+    },
+    {
+      "kind": "column",
+      "name": "ImgBedRetry.reconcileOnly",
+      "definition": {
+        "type": "boolean",
+        "default": "false",
+        "nullable": false
+      }
+    },
+    {
+      "kind": "column",
+      "name": "ImgBedRetry.state",
+      "definition": {
+        "type": "character varying(16)",
+        "default": "'PENDING'::character varying",
+        "nullable": false
+      }
+    },
+    {
+      "kind": "column",
+      "name": "ImgBedRetry.updatedAt",
+      "definition": {
+        "type": "timestamp(3) with time zone",
+        "default": "clock_timestamp()",
+        "nullable": false
+      }
+    },
+    {
+      "kind": "column",
+      "name": "ImgBedRuntime.baseUrl",
+      "definition": {
+        "type": "text",
+        "default": null,
+        "nullable": true
+      }
+    },
+    {
+      "kind": "column",
+      "name": "ImgBedRuntime.configUpdatedAt",
+      "definition": {
+        "type": "timestamp(3) without time zone",
+        "default": null,
+        "nullable": true
+      }
+    },
+    {
+      "kind": "column",
+      "name": "ImgBedRuntime.errorCode",
+      "definition": {
+        "type": "text",
+        "default": null,
+        "nullable": true
+      }
+    },
+    {
+      "kind": "column",
+      "name": "ImgBedRuntime.hasToken",
+      "definition": {
+        "type": "boolean",
+        "default": "false",
+        "nullable": false
+      }
+    },
+    {
+      "kind": "column",
+      "name": "ImgBedRuntime.isEnabled",
+      "definition": {
+        "type": "boolean",
+        "default": "false",
+        "nullable": false
+      }
+    },
+    {
+      "kind": "column",
+      "name": "ImgBedRuntime.scope",
+      "definition": {
+        "type": "text",
+        "default": "'default'::text",
+        "nullable": false
+      }
+    },
+    {
+      "kind": "column",
+      "name": "ImgBedRuntime.source",
+      "definition": {
+        "type": "text",
+        "default": null,
+        "nullable": false
+      }
+    },
+    {
+      "kind": "column",
+      "name": "ImgBedRuntime.updatedAt",
+      "definition": {
+        "type": "timestamp(3) with time zone",
+        "default": "clock_timestamp()",
+        "nullable": false
+      }
+    },
+    {
+      "kind": "column",
       "name": "LoginCoverConfig.customUrl",
       "definition": {
         "type": "text",
@@ -4723,7 +5128,7 @@
         "deferred": false,
         "validated": true,
         "deferrable": false,
-        "expression": "(accounted OR (((state)::text = 'DELETED'::text) AND (((\"putOutcome\")::text <> 'UNKNOWN'::text) OR (\"reconciliationObservationId\" IS NOT NULL)) AND (NOT \"needsReconciliation\") AND ((\"deleteOutcome\")::text = ANY ((ARRAY['DELETED'::character varying, 'MISSING'::character varying])::text[]))))"
+        "expression": "(accounted OR ((provenance)::text = 'IMGBED'::text) OR (((state)::text = 'DELETED'::text) AND (((\"putOutcome\")::text <> 'UNKNOWN'::text) OR (\"reconciliationObservationId\" IS NOT NULL)) AND (NOT \"needsReconciliation\") AND ((\"deleteOutcome\")::text = ANY ((ARRAY['DELETED'::character varying, 'MISSING'::character varying])::text[]))))"
       }
     },
     {
@@ -4895,7 +5300,7 @@
         "deferred": false,
         "validated": true,
         "deferrable": false,
-        "expression": "((((provenance)::text = 'WRITE'::text) AND (\"reservationId\" IS NOT NULL) AND (slot IS NOT NULL) AND (\"writeToken\" IS NOT NULL) AND (\"writeExpiresAt\" IS NOT NULL) AND (\"sourceObservationId\" IS NULL) AND (\"byteLength\" <= 52428800) AND ((\"putOutcome\")::text <> 'NOT_APPLICABLE'::text)) OR (((provenance)::text = 'OBSERVED'::text) AND (\"reservationId\" IS NULL) AND (slot IS NULL) AND (\"writeToken\" IS NULL) AND (\"writeExpiresAt\" IS NULL) AND (\"sourceObservationId\" IS NOT NULL) AND (\"reconciliationObservationId\" IS NULL) AND ((\"putOutcome\")::text = ANY ((ARRAY['NOT_APPLICABLE'::character varying, 'UNKNOWN'::character varying])::text[]))))"
+        "expression": "((((provenance)::text = 'WRITE'::text) AND (\"reservationId\" IS NOT NULL) AND (slot IS NOT NULL) AND (\"writeToken\" IS NOT NULL) AND (\"writeExpiresAt\" IS NOT NULL) AND (\"sourceObservationId\" IS NULL) AND (\"byteLength\" <= 52428800) AND ((\"putOutcome\")::text <> 'NOT_APPLICABLE'::text)) OR (((provenance)::text = 'OBSERVED'::text) AND (\"reservationId\" IS NULL) AND (slot IS NULL) AND (\"writeToken\" IS NULL) AND (\"writeExpiresAt\" IS NULL) AND (\"sourceObservationId\" IS NOT NULL) AND (\"reconciliationObservationId\" IS NULL) AND ((\"putOutcome\")::text = ANY ((ARRAY['NOT_APPLICABLE'::character varying, 'UNKNOWN'::character varying])::text[]))) OR (((provenance)::text = 'IMGBED'::text) AND ((state)::text = 'READY'::text) AND (NOT accounted) AND (NOT \"needsReconciliation\") AND (\"reservationId\" IS NULL) AND (slot IS NULL) AND (\"writeToken\" IS NULL) AND (\"writeExpiresAt\" IS NULL) AND (\"sourceObservationId\" IS NULL) AND (\"reconciliationObservationId\" IS NULL) AND (\"versionId\" IS NULL) AND ((\"putOutcome\")::text = 'CONFIRMED'::text) AND (\"byteLength\" <= 52428800) AND (\"deleteToken\" IS NULL) AND (\"deleteItemId\" IS NULL) AND (\"deleteExpiresAt\" IS NULL) AND ((\"deleteOutcome\")::text = 'NOT_STARTED'::text) AND (\"deleteAttempts\" = 0) AND (\"nextDeleteAt\" IS NULL) AND (\"deletedAt\" IS NULL) AND ((key)::text ~ '^narra/generated/[0-9a-f]{64}[.](png|jpg|webp)$'::text) AND ((((\"mimeType\")::text = 'image/png'::text) AND (\"right\"((key)::text, 4) = '.png'::text)) OR (((\"mimeType\")::text = 'image/jpeg'::text) AND (\"right\"((key)::text, 4) = '.jpg'::text)) OR (((\"mimeType\")::text = 'image/webp'::text) AND (\"right\"((key)::text, 5) = '.webp'::text)))))"
       }
     },
     {
@@ -4919,7 +5324,7 @@
         "deferred": false,
         "validated": true,
         "deferrable": false,
-        "expression": "(((state)::text <> 'READY'::text) OR (accounted AND (NOT \"needsReconciliation\") AND (\"byteLength\" <= 52428800) AND ((((provenance)::text = 'OBSERVED'::text) AND ((\"putOutcome\")::text = 'NOT_APPLICABLE'::text) AND (\"versionId\" IS NULL)) OR (((provenance)::text = 'WRITE'::text) AND (((\"putOutcome\")::text = 'CONFIRMED'::text) OR ((\"reconciliationObservationId\" IS NOT NULL) AND (\"versionId\" IS NULL)))))))"
+        "expression": "(((state)::text <> 'READY'::text) OR ((provenance)::text = 'IMGBED'::text) OR (accounted AND (NOT \"needsReconciliation\") AND (\"byteLength\" <= 52428800) AND ((((provenance)::text = 'OBSERVED'::text) AND ((\"putOutcome\")::text = 'NOT_APPLICABLE'::text) AND (\"versionId\" IS NULL)) OR (((provenance)::text = 'WRITE'::text) AND (((\"putOutcome\")::text = 'CONFIRMED'::text) OR ((\"reconciliationObservationId\" IS NOT NULL) AND (\"versionId\" IS NULL)))))))"
       }
     },
     {
@@ -5369,7 +5774,7 @@
         "deferred": false,
         "validated": true,
         "deferrable": false,
-        "expression": "((((provider)::text = 'LOCAL'::text) AND (endpoint IS NULL) AND (region IS NULL) AND (bucket IS NULL) AND (\"volumeId\" IS NOT NULL) AND (\"publicBaseUrl\" IS NULL) AND ((id)::text = ('local-v1:'::text || (\"volumeId\")::text)) AND ((\"physicalNamespace\")::text = ('local:'::text || (\"volumeId\")::text))) OR (((provider)::text = 'S3'::text) AND (endpoint IS NOT NULL) AND (region IS NOT NULL) AND (bucket IS NOT NULL) AND (\"volumeId\" IS NULL) AND ((endpoint)::text ~ '^https?://([a-z0-9.-]+|\\[[a-f0-9:]+\\])(:[1-9][0-9]{0,4})?$'::text) AND ((region)::text ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$'::text) AND ((bucket)::text ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$'::text) AND ((id)::text = ('s3-v1:'::text || encode(sha256(convert_to((((((('[\"'::text || (endpoint)::text) || '\",\"'::text) || (region)::text) || '\",\"'::text) || (bucket)::text) || '\"]'::text), 'UTF8'::name)), 'hex'::text))) AND ((\"physicalNamespace\")::text = ((('s3:'::text || (endpoint)::text) || '/'::text) || (bucket)::text))))"
+        "expression": "((((provider)::text = 'LOCAL'::text) AND (endpoint IS NULL) AND (region IS NULL) AND (bucket IS NULL) AND (\"volumeId\" IS NOT NULL) AND (\"publicBaseUrl\" IS NULL) AND ((id)::text = ('local-v1:'::text || (\"volumeId\")::text)) AND ((\"physicalNamespace\")::text = ('local:'::text || (\"volumeId\")::text))) OR (((provider)::text = 'S3'::text) AND (endpoint IS NOT NULL) AND (region IS NOT NULL) AND (bucket IS NOT NULL) AND (\"volumeId\" IS NULL) AND ((endpoint)::text ~ '^https?://([a-z0-9.-]+|\\[[a-f0-9:]+\\])(:[1-9][0-9]{0,4})?$'::text) AND ((region)::text ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$'::text) AND ((bucket)::text ~ '^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$'::text) AND ((id)::text = ('s3-v1:'::text || encode(sha256(convert_to((((((('[\"'::text || (endpoint)::text) || '\",\"'::text) || (region)::text) || '\",\"'::text) || (bucket)::text) || '\"]'::text), 'UTF8'::name)), 'hex'::text))) AND ((\"physicalNamespace\")::text = ((('s3:'::text || (endpoint)::text) || '/'::text) || (bucket)::text))) OR (((provider)::text = 'IMGBED'::text) AND (endpoint IS NULL) AND (region IS NULL) AND (bucket IS NULL) AND (\"volumeId\" IS NULL) AND (\"publicBaseUrl\" IS NOT NULL) AND (octet_length((\"publicBaseUrl\")::text) <= 261) AND ((\"publicBaseUrl\")::text ~ '^https://([a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?[.])+[a-z]([a-z0-9-]{0,61}[a-z0-9])?$'::text) AND ((id)::text = ('imgbed-v1:'::text || encode(sha256(convert_to((\"publicBaseUrl\")::text, 'UTF8'::name)), 'hex'::text))) AND ((\"physicalNamespace\")::text = ('imgbed:'::text || (\"publicBaseUrl\")::text))))"
       }
     },
     {
@@ -5381,7 +5786,7 @@
         "deferred": false,
         "validated": true,
         "deferrable": false,
-        "expression": "((provider)::text = ANY ((ARRAY['S3'::character varying, 'LOCAL'::character varying])::text[]))"
+        "expression": "((provider)::text = ANY ((ARRAY['S3'::character varying, 'LOCAL'::character varying, 'IMGBED'::character varying])::text[]))"
       }
     },
     {
@@ -5631,6 +6036,288 @@
         "validated": true,
         "deferrable": false,
         "expression": "((state)::text = ANY ((ARRAY['ACTIVE'::character varying, 'CLOSED'::character varying])::text[]))"
+      }
+    },
+    {
+      "kind": "constraint",
+      "name": "ImgBedArchive_pkey",
+      "definition": {
+        "type": "p",
+        "table": "ImgBedArchive",
+        "columns": [
+          "assetId"
+        ],
+        "deferred": false,
+        "validated": true,
+        "deferrable": false
+      }
+    },
+    {
+      "kind": "constraint",
+      "name": "ImgBedArchive_recovery_check",
+      "definition": {
+        "type": "c",
+        "table": "ImgBedArchive",
+        "deferred": false,
+        "validated": true,
+        "deferrable": false,
+        "expression": "((((state)::text = 'VERIFIED'::text) AND (NULLIF(\"baseUrl\", ''::text) IS NOT NULL) AND (\"fileId\" IS NOT NULL) AND (\"dataKey\" IS NOT NULL) AND (\"fileId\" ~ '^narra/generated/[0-9a-f]{64}[.]bin$'::text) AND (octet_length(\"dataKey\") = 32)) OR (((state)::text <> 'VERIFIED'::text) AND (\"baseUrl\" IS NULL) AND (\"fileId\" IS NULL) AND (\"dataKey\" IS NULL)))"
+      }
+    },
+    {
+      "kind": "constraint",
+      "name": "ImgBedArchive_state_check",
+      "definition": {
+        "type": "c",
+        "table": "ImgBedArchive",
+        "deferred": false,
+        "validated": true,
+        "deferrable": false,
+        "expression": "(((state)::text = ANY ((ARRAY['PENDING'::character varying, 'CLAIMED'::character varying, 'FAILED'::character varying, 'UNCERTAIN'::character varying, 'VERIFIED'::character varying])::text[])) AND ((attempts >= 0) AND (attempts <= 3)) AND (((state)::text = 'PENDING'::text) OR (attempts > 0)))"
+      }
+    },
+    {
+      "kind": "constraint",
+      "name": "ImgBedConfig_archive_retired_check",
+      "definition": {
+        "type": "c",
+        "table": "ImgBedConfig",
+        "deferred": false,
+        "validated": true,
+        "deferrable": false,
+        "expression": "(NOT \"isEnabled\")"
+      }
+    },
+    {
+      "kind": "constraint",
+      "name": "ImgBedConfig_direct_check",
+      "definition": {
+        "type": "c",
+        "table": "ImgBedConfig",
+        "deferred": false,
+        "validated": true,
+        "deferrable": false,
+        "expression": "((NOT \"directEnabled\") OR ((NULLIF(\"baseUrl\", ''::text) IS NOT NULL) AND (NULLIF(\"uploadTokenEncrypted\", ''::text) IS NOT NULL)))"
+      }
+    },
+    {
+      "kind": "constraint",
+      "name": "ImgBedConfig_enabled_check",
+      "definition": {
+        "type": "c",
+        "table": "ImgBedConfig",
+        "deferred": false,
+        "validated": true,
+        "deferrable": false,
+        "expression": "((NOT \"isEnabled\") OR ((NULLIF(\"baseUrl\", ''::text) IS NOT NULL) AND (NULLIF(\"uploadTokenEncrypted\", ''::text) IS NOT NULL)))"
+      }
+    },
+    {
+      "kind": "constraint",
+      "name": "ImgBedConfig_pkey",
+      "definition": {
+        "type": "p",
+        "table": "ImgBedConfig",
+        "columns": [
+          "scope"
+        ],
+        "deferred": false,
+        "validated": true,
+        "deferrable": false
+      }
+    },
+    {
+      "kind": "constraint",
+      "name": "ImgBedConfig_scope_check",
+      "definition": {
+        "type": "c",
+        "table": "ImgBedConfig",
+        "deferred": false,
+        "validated": true,
+        "deferrable": false,
+        "expression": "(scope = 'default'::text)"
+      }
+    },
+    {
+      "kind": "constraint",
+      "name": "ImgBedProbe_pkey",
+      "definition": {
+        "type": "p",
+        "table": "ImgBedProbe",
+        "columns": [
+          "id"
+        ],
+        "deferred": false,
+        "validated": true,
+        "deferrable": false
+      }
+    },
+    {
+      "kind": "constraint",
+      "name": "ImgBedProbe_state_check",
+      "definition": {
+        "type": "c",
+        "table": "ImgBedProbe",
+        "deferred": false,
+        "validated": true,
+        "deferrable": false,
+        "expression": "((state)::text = ANY ((ARRAY['PENDING'::character varying, 'RUNNING'::character varying, 'SUCCEEDED'::character varying, 'FAILED'::character varying, 'UNCERTAIN'::character varying])::text[]))"
+      }
+    },
+    {
+      "kind": "constraint",
+      "name": "ImgBedRetry_assetId_fkey",
+      "definition": {
+        "type": "f",
+        "table": "ImgBedRetry",
+        "columns": [
+          "assetId"
+        ],
+        "deferred": false,
+        "matchType": "s",
+        "validated": true,
+        "deferrable": false,
+        "deleteAction": "r",
+        "updateAction": "r",
+        "referenceTable": "ImageAsset",
+        "referenceColumns": [
+          "id"
+        ],
+        "referenceCurrentSchema": true
+      }
+    },
+    {
+      "kind": "constraint",
+      "name": "ImgBedRetry_attempts_check",
+      "definition": {
+        "type": "c",
+        "table": "ImgBedRetry",
+        "deferred": false,
+        "validated": true,
+        "deferrable": false,
+        "expression": "((attempts >= 0) AND (attempts <= 5))"
+      }
+    },
+    {
+      "kind": "constraint",
+      "name": "ImgBedRetry_check",
+      "definition": {
+        "type": "c",
+        "table": "ImgBedRetry",
+        "deferred": false,
+        "validated": true,
+        "deferrable": false,
+        "expression": "(((\"leaseToken\" IS NOT NULL) = ((state)::text = 'RUNNING'::text)) AND ((\"leaseUntil\" IS NOT NULL) = ((state)::text = 'RUNNING'::text)))"
+      }
+    },
+    {
+      "kind": "constraint",
+      "name": "ImgBedRetry_check1",
+      "definition": {
+        "type": "c",
+        "table": "ImgBedRetry",
+        "deferred": false,
+        "validated": true,
+        "deferrable": false,
+        "expression": "(\"reconcileOnly\" = ((origin IS NOT NULL) AND (\"fileId\" IS NOT NULL)))"
+      }
+    },
+    {
+      "kind": "constraint",
+      "name": "ImgBedRetry_fileId_check",
+      "definition": {
+        "type": "c",
+        "table": "ImgBedRetry",
+        "deferred": false,
+        "validated": true,
+        "deferrable": false,
+        "expression": "((\"fileId\" IS NULL) OR (\"fileId\" ~ '^narra/generated/[0-9a-f]{64}[.](png|jpg|webp)$'::text))"
+      }
+    },
+    {
+      "kind": "constraint",
+      "name": "ImgBedRetry_imageId_fkey",
+      "definition": {
+        "type": "f",
+        "table": "ImgBedRetry",
+        "columns": [
+          "imageId"
+        ],
+        "deferred": false,
+        "matchType": "s",
+        "validated": true,
+        "deferrable": false,
+        "deleteAction": "c",
+        "updateAction": "r",
+        "referenceTable": "GenerationImage",
+        "referenceColumns": [
+          "id"
+        ],
+        "referenceCurrentSchema": true
+      }
+    },
+    {
+      "kind": "constraint",
+      "name": "ImgBedRetry_pkey",
+      "definition": {
+        "type": "p",
+        "table": "ImgBedRetry",
+        "columns": [
+          "imageId"
+        ],
+        "deferred": false,
+        "validated": true,
+        "deferrable": false
+      }
+    },
+    {
+      "kind": "constraint",
+      "name": "ImgBedRetry_state_check",
+      "definition": {
+        "type": "c",
+        "table": "ImgBedRetry",
+        "deferred": false,
+        "validated": true,
+        "deferrable": false,
+        "expression": "((state)::text = ANY ((ARRAY['PENDING'::character varying, 'RUNNING'::character varying, 'UNCERTAIN'::character varying, 'FAILED'::character varying, 'VERIFIED'::character varying])::text[]))"
+      }
+    },
+    {
+      "kind": "constraint",
+      "name": "ImgBedRuntime_pkey",
+      "definition": {
+        "type": "p",
+        "table": "ImgBedRuntime",
+        "columns": [
+          "scope"
+        ],
+        "deferred": false,
+        "validated": true,
+        "deferrable": false
+      }
+    },
+    {
+      "kind": "constraint",
+      "name": "ImgBedRuntime_scope_check",
+      "definition": {
+        "type": "c",
+        "table": "ImgBedRuntime",
+        "deferred": false,
+        "validated": true,
+        "deferrable": false,
+        "expression": "(scope = 'default'::text)"
+      }
+    },
+    {
+      "kind": "constraint",
+      "name": "ImgBedRuntime_source_check",
+      "definition": {
+        "type": "c",
+        "table": "ImgBedRuntime",
+        "deferred": false,
+        "validated": true,
+        "deferrable": false,
+        "expression": "(source = ANY (ARRAY['ENV'::text, 'DATABASE'::text]))"
       }
     },
     {
@@ -6712,7 +7399,7 @@
       "definition": {
         "config": null,
         "strict": false,
-        "bodyMd5": "4896631a756c118dfcf06001be8dbcb8",
+        "bodyMd5": "45038c0cadd0f1321ccb5f4f45e21b56",
         "language": "plpgsql",
         "arguments": [],
         "returnType": "trigger",
@@ -6800,7 +7487,7 @@
       "definition": {
         "config": null,
         "strict": false,
-        "bodyMd5": "224e2b0ff651e97f806871198392dfb1",
+        "bodyMd5": "4b56ea72ae82b52c600dcf4b174a91fd",
         "language": "plpgsql",
         "arguments": [
           "jsonb"
@@ -6823,7 +7510,7 @@
       "definition": {
         "config": null,
         "strict": false,
-        "bodyMd5": "db04cd01f3d10623f8b766da39c75d5d",
+        "bodyMd5": "f2a099e06d60a8811a76213ef7c87679",
         "language": "plpgsql",
         "arguments": [
           "jsonb"
@@ -7079,7 +7766,7 @@
       "definition": {
         "config": null,
         "strict": false,
-        "bodyMd5": "2ee0f21608e9967fab327a4086202b94",
+        "bodyMd5": "62372ad5a900c643d7749318d4df2d64",
         "language": "plpgsql",
         "arguments": [
           "jsonb"
@@ -7102,7 +7789,7 @@
       "definition": {
         "config": null,
         "strict": false,
-        "bodyMd5": "4689a994f3f70ddb26ef838926156712",
+        "bodyMd5": "a06ba44493c84d517472453aab2cfd4d",
         "language": "plpgsql",
         "arguments": [
           "uuid"
@@ -7468,7 +8155,7 @@
       "definition": {
         "config": null,
         "strict": false,
-        "bodyMd5": "09ea3323f9c9ac81402c2227496ed667",
+        "bodyMd5": "6a12b899d7ca25377ea33ef0a46b1a04",
         "language": "sql",
         "arguments": [],
         "returnType": "jsonb",
@@ -7601,7 +8288,7 @@
       "definition": {
         "config": null,
         "strict": false,
-        "bodyMd5": "af83881aa7dd23f6ad2a77ef5ed583b9",
+        "bodyMd5": "ed85ee359ee6301be417c0d35f6abbfc",
         "language": "plpgsql",
         "arguments": [],
         "returnType": "trigger",
@@ -7677,7 +8364,7 @@
       "definition": {
         "config": null,
         "strict": false,
-        "bodyMd5": "557becaae24599f65d53e0a83e390bfd",
+        "bodyMd5": "5571e72fbdb1b6d9b2f6f95bdf66e37c",
         "language": "plpgsql",
         "arguments": [],
         "returnType": "trigger",
@@ -8049,6 +8736,29 @@
     },
     {
       "kind": "function",
+      "name": "image_is_imgbed_retirement",
+      "definition": {
+        "config": null,
+        "strict": false,
+        "bodyMd5": "3041b50c6001b4c4b789e917bbdaab00",
+        "language": "sql",
+        "arguments": [
+          "uuid"
+        ],
+        "returnType": "boolean",
+        "returnsSet": false,
+        "volatility": "s",
+        "defaultCount": 0,
+        "argumentNames": [
+          "p_verification"
+        ],
+        "outputColumns": [],
+        "securityDefiner": false,
+        "argumentDefaults": null
+      }
+    },
+    {
+      "kind": "function",
       "name": "image_lease_seconds",
       "definition": {
         "config": null,
@@ -8099,7 +8809,7 @@
       "definition": {
         "config": null,
         "strict": false,
-        "bodyMd5": "2f6b7a3e2b9420d93929f5e57efe116c",
+        "bodyMd5": "855b1b690d4ad7da4d002bbb2366b939",
         "language": "sql",
         "arguments": [],
         "returnType": "jsonb",
@@ -8256,7 +8966,7 @@
       "definition": {
         "config": null,
         "strict": false,
-        "bodyMd5": "cbcb10fab01963e37a3ab310a19a2956",
+        "bodyMd5": "b0ff70c4b1d71a3fb6ae9d9cfcbaaf38",
         "language": "sql",
         "arguments": [
           "\"ImageObject\""
@@ -8704,7 +9414,7 @@
       "definition": {
         "config": null,
         "strict": false,
-        "bodyMd5": "b9456f4403730964bacb5e8893823279",
+        "bodyMd5": "7f293053ec680fd2bc457085d10de5e4",
         "language": "plpgsql",
         "arguments": [
           "jsonb"
@@ -8823,7 +9533,7 @@
       "definition": {
         "config": null,
         "strict": false,
-        "bodyMd5": "4ac1495817bef77e05272817774aaecc",
+        "bodyMd5": "be81d1df6288a5329ab0eeee384a8699",
         "language": "plpgsql",
         "arguments": [
           "uuid"
@@ -8846,7 +9556,7 @@
       "definition": {
         "config": null,
         "strict": false,
-        "bodyMd5": "898230a41a29a49604575555354cf510",
+        "bodyMd5": "37e5ca259cb89d5f398dcc42cab37878",
         "language": "plpgsql",
         "arguments": [
           "jsonb"
@@ -8945,6 +9655,43 @@
         "defaultCount": 0,
         "argumentNames": [
           "p_value"
+        ],
+        "outputColumns": [],
+        "securityDefiner": false,
+        "argumentDefaults": null
+      }
+    },
+    {
+      "kind": "function",
+      "name": "imgbed_promote_original",
+      "definition": {
+        "config": null,
+        "strict": false,
+        "bodyMd5": "03d296e8c6e16c95092580637ab2634e",
+        "language": "plpgsql",
+        "arguments": [
+          "text",
+          "uuid",
+          "uuid",
+          "text",
+          "text",
+          "bigint",
+          "text",
+          "text"
+        ],
+        "returnType": "uuid",
+        "returnsSet": false,
+        "volatility": "v",
+        "defaultCount": 0,
+        "argumentNames": [
+          "p_image_id",
+          "p_asset_id",
+          "p_source_id",
+          "p_origin",
+          "p_file_id",
+          "p_byte_length",
+          "p_digest",
+          "p_mime"
         ],
         "outputColumns": [],
         "securityDefiner": false,
@@ -10798,6 +11545,206 @@
       }
     },
     {
+      "kind": "index",
+      "name": "ImgBedArchive_imageId_key",
+      "definition": {
+        "ready": true,
+        "table": "ImgBedArchive",
+        "valid": true,
+        "method": "btree",
+        "unique": true,
+        "columns": [
+          "imageId"
+        ],
+        "options": [
+          0
+        ],
+        "primary": false,
+        "predicate": null,
+        "expressions": null,
+        "includedColumns": 0,
+        "nullsNotDistinct": false
+      }
+    },
+    {
+      "kind": "index",
+      "name": "ImgBedArchive_pkey",
+      "definition": {
+        "ready": true,
+        "table": "ImgBedArchive",
+        "valid": true,
+        "method": "btree",
+        "unique": true,
+        "columns": [
+          "assetId"
+        ],
+        "options": [
+          0
+        ],
+        "primary": true,
+        "predicate": null,
+        "expressions": null,
+        "includedColumns": 0,
+        "nullsNotDistinct": false
+      }
+    },
+    {
+      "kind": "index",
+      "name": "ImgBedConfig_pkey",
+      "definition": {
+        "ready": true,
+        "table": "ImgBedConfig",
+        "valid": true,
+        "method": "btree",
+        "unique": true,
+        "columns": [
+          "scope"
+        ],
+        "options": [
+          0
+        ],
+        "primary": true,
+        "predicate": null,
+        "expressions": null,
+        "includedColumns": 0,
+        "nullsNotDistinct": false
+      }
+    },
+    {
+      "kind": "index",
+      "name": "ImgBedProbe_one_active_idx",
+      "definition": {
+        "ready": true,
+        "table": "ImgBedProbe",
+        "valid": true,
+        "method": "btree",
+        "unique": true,
+        "columns": null,
+        "options": [
+          0
+        ],
+        "primary": false,
+        "predicate": "((state)::text = ANY ((ARRAY['PENDING'::character varying, 'RUNNING'::character varying])::text[]))",
+        "expressions": "true",
+        "includedColumns": 0,
+        "nullsNotDistinct": false
+      }
+    },
+    {
+      "kind": "index",
+      "name": "ImgBedProbe_pkey",
+      "definition": {
+        "ready": true,
+        "table": "ImgBedProbe",
+        "valid": true,
+        "method": "btree",
+        "unique": true,
+        "columns": [
+          "id"
+        ],
+        "options": [
+          0
+        ],
+        "primary": true,
+        "predicate": null,
+        "expressions": null,
+        "includedColumns": 0,
+        "nullsNotDistinct": false
+      }
+    },
+    {
+      "kind": "index",
+      "name": "ImgBedRetry_asset_idx",
+      "definition": {
+        "ready": true,
+        "table": "ImgBedRetry",
+        "valid": true,
+        "method": "btree",
+        "unique": false,
+        "columns": [
+          "assetId"
+        ],
+        "options": [
+          0
+        ],
+        "primary": false,
+        "predicate": null,
+        "expressions": null,
+        "includedColumns": 0,
+        "nullsNotDistinct": false
+      }
+    },
+    {
+      "kind": "index",
+      "name": "ImgBedRetry_pkey",
+      "definition": {
+        "ready": true,
+        "table": "ImgBedRetry",
+        "valid": true,
+        "method": "btree",
+        "unique": true,
+        "columns": [
+          "imageId"
+        ],
+        "options": [
+          0
+        ],
+        "primary": true,
+        "predicate": null,
+        "expressions": null,
+        "includedColumns": 0,
+        "nullsNotDistinct": false
+      }
+    },
+    {
+      "kind": "index",
+      "name": "ImgBedRetry_ready_idx",
+      "definition": {
+        "ready": true,
+        "table": "ImgBedRetry",
+        "valid": true,
+        "method": "btree",
+        "unique": false,
+        "columns": [
+          "state",
+          "readyAt",
+          "imageId"
+        ],
+        "options": [
+          0,
+          0,
+          0
+        ],
+        "primary": false,
+        "predicate": null,
+        "expressions": null,
+        "includedColumns": 0,
+        "nullsNotDistinct": false
+      }
+    },
+    {
+      "kind": "index",
+      "name": "ImgBedRuntime_pkey",
+      "definition": {
+        "ready": true,
+        "table": "ImgBedRuntime",
+        "valid": true,
+        "method": "btree",
+        "unique": true,
+        "columns": [
+          "scope"
+        ],
+        "options": [
+          0
+        ],
+        "primary": true,
+        "predicate": null,
+        "expressions": null,
+        "includedColumns": 0,
+        "nullsNotDistinct": false
+      }
+    },
+    {
       "kind": "table",
       "name": "Canvas",
       "definition": {
@@ -11008,6 +11955,46 @@
     {
       "kind": "table",
       "name": "ImageWriteReservation",
+      "definition": {
+        "kind": "r",
+        "persistence": "p"
+      }
+    },
+    {
+      "kind": "table",
+      "name": "ImgBedArchive",
+      "definition": {
+        "kind": "r",
+        "persistence": "p"
+      }
+    },
+    {
+      "kind": "table",
+      "name": "ImgBedConfig",
+      "definition": {
+        "kind": "r",
+        "persistence": "p"
+      }
+    },
+    {
+      "kind": "table",
+      "name": "ImgBedProbe",
+      "definition": {
+        "kind": "r",
+        "persistence": "p"
+      }
+    },
+    {
+      "kind": "table",
+      "name": "ImgBedRetry",
+      "definition": {
+        "kind": "r",
+        "persistence": "p"
+      }
+    },
+    {
+      "kind": "table",
+      "name": "ImgBedRuntime",
       "definition": {
         "kind": "r",
         "persistence": "p"
@@ -12146,6 +13133,14 @@
     {
       "name": "20261115180000_image_history",
       "sha256": "12459548628adecd2f1cde186c0485ebe52d3dd5e44eb5f1b44abafe7ae1eecd"
+    },
+    {
+      "name": "20261214100000_imgbed_archive",
+      "sha256": "12363abb9faa7d32a73964f3a17fa45a289be6f24a25b9806b9ccc57dc31aad7"
+    },
+    {
+      "name": "20261214120000_imgbed_original",
+      "sha256": "6430c70ac33eaf6bef6877b400d750aadd99ce1580ad3f82fab59c4371e6c59b"
     }
   ]
 }

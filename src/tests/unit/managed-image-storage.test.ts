@@ -2,13 +2,13 @@
 
 import { createHash } from "node:crypto";
 
-const mocks = vi.hoisted(() => ({ register: vi.fn(), reserve: vi.fn(), begin: vi.fn(), finish: vi.fn(), close: vi.fn(), alias: vi.fn(), resolve: vi.fn(), getByToken: vi.fn(), schema: vi.fn(), output: vi.fn(), put: vi.fn(), read: vi.fn(), probe: vi.fn(), cleanup: vi.fn(),
+const mocks = vi.hoisted(() => ({ register: vi.fn(), reserve: vi.fn(), begin: vi.fn(), finish: vi.fn(), close: vi.fn(), alias: vi.fn(), resolve: vi.fn(), getByToken: vi.fn(), schema: vi.fn(), direct: vi.fn(), output: vi.fn(), put: vi.fn(), read: vi.fn(), probe: vi.fn(), cleanup: vi.fn(),
   env: { IMAGE_STORAGE_MANAGED_ENABLED: true, IMAGE_STORAGE_BACKEND: "local", IMAGE_STORAGE_PATH: "/unused-fixture", IMAGE_STORAGE_VOLUME_ID: "00112233-4455-4677-8899-aabbccddeeff", APP_URL: "https://images.example.test" } }));
 vi.mock("@/lib/env", () => ({ getEnv: () => mocks.env }));
 vi.mock("@/lib/storage/image-repository", () => ({ ImageRepository: class {
   registerLocation = mocks.register; reserveInput = mocks.reserve; beginObject = mocks.begin; finishObject = mocks.finish;
   closeReservation = mocks.close; registerAlias = mocks.alias; resolveUrl = mocks.resolve; verifySchema = mocks.schema; reserveOutputs = mocks.output;
-  requestQuotaCleanup = mocks.cleanup;
+  requestQuotaCleanup = mocks.cleanup; hasDirectImageWriter = mocks.direct;
   getByToken = mocks.getByToken;
 } }));
 vi.mock("@/lib/storage/local-image-store", () => ({ createLocalImageStore: () => ({ put: mocks.put, read: mocks.read, probeWritable: mocks.probe }) }));
@@ -28,7 +28,7 @@ beforeEach(() => {
   mocks.register.mockResolvedValue(location); mocks.reserve.mockResolvedValue(reservation); mocks.begin.mockResolvedValue(ticket());
   mocks.finish.mockResolvedValue({ accepted: true, asset: { state: "AVAILABLE" }, object: { state: "READY" } });
   mocks.close.mockResolvedValue(true);
-  mocks.cleanup.mockResolvedValue(null);
+  mocks.cleanup.mockResolvedValue(null); mocks.direct.mockResolvedValue(false);
   mocks.put.mockResolvedValue(undefined); mocks.probe.mockResolvedValue({ locationId: location.id, volumeId: location.volumeId });
 });
 
@@ -70,6 +70,32 @@ describe("managed physical image write boundary", () => {
     await expect(prepareManagedImageWrite({ bytes, ownerId: "owner", purpose: "REFERENCE" })).rejects.toThrow();
     expect(mocks.put).not.toHaveBeenCalled();
     expect(mocks.finish).toHaveBeenCalledWith(expect.objectContaining({ outcome: "NOT_WRITTEN" }));
+  });
+  it("skips local admission and quota cleanup for direct outputs only, even on a full volume", async () => {
+    mocks.direct.mockResolvedValue(true);
+    mocks.output.mockRejectedValue(new ImageStorageError("IMAGE_QUOTA_EXCEEDED"));
+    mocks.probe.mockRejectedValue(new Error("full"));
+    const job = { ownerId: "owner", intentKey: "job:direct", count: 4 };
+    await expect(reserveManagedImageOutputs(job)).resolves.toBeNull();
+    expect(mocks.schema).toHaveBeenCalledOnce();
+    expect(mocks.probe).not.toHaveBeenCalled();
+    expect(mocks.output).not.toHaveBeenCalled();
+    expect(mocks.cleanup).not.toHaveBeenCalled();
+    await expect(reserveManagedImageOutputs({ ...job, count: 0 })).rejects.toMatchObject({ code: "IMAGE_INVALID_INPUT" });
+    mocks.schema.mockRejectedValue(new ImageStorageError("IMAGE_STORAGE_UNAVAILABLE"));
+    await expect(reserveManagedImageOutputs(job)).rejects.toMatchObject({ code: "IMAGE_STORAGE_UNAVAILABLE" });
+    expect(mocks.direct).toHaveBeenCalledOnce();
+
+    mocks.reserve.mockRejectedValue(new ImageStorageError("IMAGE_QUOTA_EXCEEDED"));
+    await expect(prepareManagedImageWrite({ bytes, ownerId: "owner", purpose: "REFERENCE" })).rejects.toMatchObject({ code: "IMAGE_QUOTA_EXCEEDED" });
+    expect(mocks.put).not.toHaveBeenCalled();
+  });
+  it("keeps output admission when the Worker does not report a current direct writer", async () => {
+    mocks.output.mockResolvedValue(reservation);
+    const job = { ownerId: "owner", intentKey: "job:local", count: 1 };
+    await expect(reserveManagedImageOutputs(job)).resolves.toEqual(reservation);
+    expect(mocks.probe).toHaveBeenCalledOnce();
+    expect(mocks.output).toHaveBeenCalledWith(job);
   });
   it("requires runtime schema and writable volume before output quota/debit", async () => {
     mocks.probe.mockRejectedValue(new Error("not writable"));

@@ -30,6 +30,35 @@ type gatewayJob struct {
 	CreatedAt       time.Time
 }
 
+// gatewayOutputReservation runs before the reference epoch/business transaction.
+// As in processJob, invalid or disabled destinations retain managed admission.
+func (w *Worker) gatewayOutputReservation(ctx context.Context, repository *ImageRepository, env gatewayEnvelope) (*ImageReservation, error) {
+	if !w.cfg.ImageStorageManagedEnabled {
+		return nil, nil
+	}
+	budget, err := ImageOutputBudget(env.Payload.Count)
+	if err != nil {
+		return nil, err
+	}
+	ownerID, intent := env.Auth.UserID, "output:"+env.JobID
+	if dst, _ := resolveImgBedDestination(ctx, w.pool, w.cfg); dst.origin != "" {
+		// Next may already have reserved this exact intent before the worker's
+		// heartbeat or a settings change. Adopt it for normal terminal release,
+		// but never start a reservation or cleanup for a direct output.
+		var existing *ImageReservation
+		err := repository.query(ctx, `SELECT (SELECT image_reservation_json(r)
+FROM "ImageWriteReservation" r
+WHERE "ownerId"=$1 AND "intentKey"=$2 AND kind='OUTPUT' AND state='ACTIVE'
+  AND "outputJobId" IS NULL AND "leaseExpiresAt">clock_timestamp())`, &existing, true, ownerID, intent)
+		return existing, err
+	}
+	reservation, err := reserveImageWithCleanup(ctx, repository, ownerID, intent, budget,
+		func(reserveCtx context.Context) (ImageReservation, error) {
+			return repository.ReserveOutputs(reserveCtx, ImageReserveOutputsInput{OwnerID: ownerID, IntentKey: intent, Count: env.Payload.Count})
+		})
+	return &reservation, err
+}
+
 // ensureGatewayJob 以 envelope.jobId 为幂等键创建或复用 GenerationJob。
 // Next 已预扣积分并完成渠道/媒体校验，这里只落库并开放 Worker 领取，
 // 不重复扣分、不重复上传参考图。
@@ -42,24 +71,15 @@ func (w *Worker) ensureGatewayJob(ctx context.Context, env gatewayEnvelope) (gat
 		return gatewayJob{}, err
 	}
 	repository := NewImageRepository(w.pool)
-	var reservation ImageReservation
+	reservation, err := w.gatewayOutputReservation(ctx, repository, env)
+	if err != nil {
+		if existing, readErr := w.readGatewayJob(ctx, env.JobID, env.Auth.APIKeyID); readErr == nil {
+			return existing, nil
+		}
+		return gatewayJob{}, err
+	}
 	committed := false
-	if w.cfg.ImageStorageManagedEnabled {
-		var err error
-		budget, budgetErr := ImageOutputBudget(env.Payload.Count)
-		if budgetErr != nil {
-			return gatewayJob{}, budgetErr
-		}
-		reservation, err = reserveImageWithCleanup(ctx, repository, env.Auth.UserID, "output:"+env.JobID, budget,
-			func(reserveCtx context.Context) (ImageReservation, error) {
-				return repository.ReserveOutputs(reserveCtx, ImageReserveOutputsInput{OwnerID: env.Auth.UserID, IntentKey: "output:" + env.JobID, Count: env.Payload.Count})
-			})
-		if err != nil {
-			if existing, readErr := w.readGatewayJob(ctx, env.JobID, env.Auth.APIKeyID); readErr == nil {
-				return existing, nil
-			}
-			return gatewayJob{}, err
-		}
+	if reservation != nil {
 		defer func() {
 			if !committed {
 				finishCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
@@ -151,7 +171,7 @@ ON CONFLICT (id) DO NOTHING
 	if apiKeyID != env.Auth.APIKeyID {
 		return gatewayJob{}, errGatewayJobConflict
 	}
-	if w.cfg.ImageStorageManagedEnabled {
+	if reservation != nil {
 		if _, err := NewImageRepository(transaction).BindReservation(ctx, ImageBindReservationInput{
 			ReservationID: reservation.ID, Token: reservation.Token, OwnerID: env.Auth.UserID, JobID: env.JobID,
 		}); err != nil {
