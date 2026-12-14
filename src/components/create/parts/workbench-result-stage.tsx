@@ -12,7 +12,7 @@ import {
   Sparkles,
   X,
 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type RefObject } from "react";
 
 import { Alert } from "@/components/ui/alert";
 import { getGenerationSizeLabel } from "@/lib/generation/sizes";
@@ -33,6 +33,7 @@ import styles from "./workbench-result-stage.module.css";
 type WorkbenchResultStageProps = {
   record: GenerationItem | null;
   panelVisible?: boolean;
+  groupRef?: RefObject<HTMLDivElement | null>;
   cancelling?: boolean;
   retrying?: boolean;
   submissionPending?: boolean;
@@ -96,6 +97,7 @@ function getGalleryGridClass(itemCount: number) {
 export function WorkbenchResultStage({
   record,
   panelVisible = true,
+  groupRef,
   cancelling = false,
   retrying = false,
   submissionPending = false,
@@ -248,7 +250,11 @@ export function WorkbenchResultStage({
             </div>
           </div>
         ) : (
-          <div key={record.id} className={cn("grid items-start gap-4", getGalleryGridClass(total))}>
+          <div
+            key={record.id}
+            ref={pending ? undefined : groupRef}
+            className={cn("grid items-start gap-4", getGalleryGridClass(total))}
+          >
             {Array.from({ length: total }, (_, index) => {
               const image = pending ? undefined : record.images[index];
               const imageAvailable = image && isImageAvailable(image.availability);

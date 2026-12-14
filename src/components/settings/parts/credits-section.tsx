@@ -63,9 +63,9 @@ export function CreditsSection({
   }, [activities, creator, filter]);
 
   return (
-    <div className="grid gap-5">
+    <div className="grid min-w-0 grid-cols-1 gap-5">
       {/* 积分总览 + 兑换码 */}
-      <div className="grid gap-5 xl:grid-cols-2">
+      <div className="grid min-w-0 grid-cols-1 gap-5 xl:grid-cols-2">
         <div className="studio-card relative overflow-hidden rounded-[1.8rem] p-6">
           <div
             aria-hidden="true"
@@ -73,13 +73,13 @@ export function CreditsSection({
           />
           <div className="relative flex flex-col justify-between gap-5">
             <div className="flex flex-wrap items-start justify-between gap-4">
-              <div className="flex items-center gap-3.5">
+              <div className="flex min-w-0 items-center gap-3.5">
                 <div className="flex size-12 shrink-0 items-center justify-center rounded-2xl bg-[var(--accent)]/15 text-[var(--accent)]">
                   <Sparkles className="size-6" aria-hidden />
                 </div>
                 <div>
                   <p className="text-xs font-medium text-[var(--ink-soft)]">可用积分余额</p>
-                  <p className="mt-0.5 text-3xl font-bold tabular-nums tracking-tight text-[var(--accent)]">
+                  <p className="mt-0.5 text-2xl font-bold tabular-nums tracking-tight text-[var(--accent)] sm:text-3xl">
                     {credits}
                   </p>
                 </div>

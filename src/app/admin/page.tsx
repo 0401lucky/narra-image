@@ -133,7 +133,7 @@ export default async function AdminPage() {
 
   return (
     <main className="pb-16">
-      <section className="mx-auto grid max-w-7xl gap-6 px-5 pt-7 md:px-8">
+      <section className="mx-auto grid max-w-7xl grid-cols-1 gap-6 px-5 pt-7 md:px-8">
         <AdminPageHeader
           eyebrow="Overview"
           icon={LayoutDashboard}
@@ -142,7 +142,7 @@ export default async function AdminPage() {
         />
 
         {/* 4-Column Responsive Bento KPI Row */}
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4">
           {kpis.map((kpi) => {
             const Icon = kpi.icon;
             const clickable = canOpenAdminPage(admin, kpi.href);
@@ -153,15 +153,20 @@ export default async function AdminPage() {
                 className="studio-card flex flex-col justify-between p-5"
               >
                 <div className="flex items-start justify-between gap-3">
-                  <div>
+                  <div className="@container min-w-0 flex-1 wrap-anywhere">
                     <div className="text-xs font-medium text-[var(--ink-soft)] sm:text-sm">
                       {kpi.label}
                     </div>
-                    <div className="mt-2 font-mono text-3xl font-semibold tracking-tight tabular-nums text-[var(--ink)]">
+                    <div
+                      className={cn(
+                        "mt-2 font-mono text-3xl font-semibold tracking-tight tabular-nums text-[var(--ink)]",
+                        kpi.value.length > 7 && "@max-[13rem]:text-2xl @max-[10rem]:text-xl",
+                      )}
+                    >
                       {kpi.value}
                     </div>
                   </div>
-                  <span className="admin-metric-icon transition-transform group-hover:scale-105">
+                  <span className="admin-metric-icon shrink-0 transition-transform group-hover:scale-105">
                     <Icon className="size-4.5" aria-hidden />
                   </span>
                 </div>
@@ -169,7 +174,7 @@ export default async function AdminPage() {
                 <div className="mt-4 flex items-center justify-between gap-2 border-t border-[var(--line)]/60 pt-3 text-xs">
                   <span
                     className={cn(
-                      "truncate font-medium",
+                      "wrap-anywhere font-medium",
                       kpi.deltaTone === "positive" && "text-emerald-700",
                       kpi.deltaTone === "warning" && "text-[#b54722]",
                       kpi.deltaTone === "neutral" && "text-[var(--ink-soft)]",
@@ -190,18 +195,18 @@ export default async function AdminPage() {
         </div>
 
         {/* Main 2-Column Workspace: Trend + Storage on Left, Pending Queue on Right */}
-        <div className="grid gap-5 xl:grid-cols-[1.35fr_0.95fr]">
-          <div className="grid gap-5 self-start">
+        <div className="grid grid-cols-1 gap-5 xl:grid-cols-[minmax(0,1.35fr)_minmax(0,0.95fr)]">
+          <div className="grid grid-cols-1 gap-5 self-start">
             <AdminTrendChart points={data.trend} />
 
             {/* Infrastructure & Storage Health Strip */}
             {admin.isSuperAdmin && (
-              <div className="grid gap-4 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <Link
                   href="/admin/settings/channels"
                   className="studio-card admin-card-interactive flex flex-col justify-between p-5"
                 >
-                  <div className="flex items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
                     <span className="flex items-center gap-2 text-sm font-semibold text-[var(--ink)]">
                       <Server className="size-4 text-[#b54722]" aria-hidden />
                       生图渠道状态
@@ -228,7 +233,7 @@ export default async function AdminPage() {
                   href="/admin/settings/storage"
                   className="studio-card admin-card-interactive flex flex-col justify-between p-5"
                 >
-                  <div className="flex items-center justify-between gap-3">
+                  <div className="flex flex-wrap items-center justify-between gap-3">
                     <span className="flex items-center gap-2 text-sm font-semibold text-[var(--ink)]">
                       <HardDrive className="size-4 text-[#b54722]" aria-hidden />
                       图片存储水位
@@ -273,7 +278,7 @@ export default async function AdminPage() {
           </div>
 
           {/* Right Column: Actionable Queue + Quick Links */}
-          <div className="grid gap-5 self-start">
+          <div className="grid grid-cols-1 gap-5 self-start">
             <section className="studio-card p-5 md:p-6">
               <div className="flex items-center justify-between gap-2">
                 <div>
@@ -286,7 +291,7 @@ export default async function AdminPage() {
                 </div>
               </div>
 
-              <div className="mt-4 grid gap-2.5">
+              <div className="mt-4 grid grid-cols-1 gap-2.5">
                 {todoItems.map((item) => (
                   <DashboardTile
                     key={item.label}
@@ -311,11 +316,11 @@ export default async function AdminPage() {
                             aria-hidden
                           />
                         )}
-                        <span className="truncate text-sm font-medium text-[var(--ink)]">
+                        <span className="wrap-anywhere text-sm font-medium text-[var(--ink)]">
                           {item.label}
                         </span>
                       </div>
-                      <p className="mt-0.5 truncate text-xs text-[var(--ink-soft)]">
+                      <p className="mt-0.5 wrap-anywhere text-xs text-[var(--ink-soft)]">
                         {item.desc}
                       </p>
                     </div>

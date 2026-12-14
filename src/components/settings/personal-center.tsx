@@ -1,7 +1,7 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { motion } from "motion/react";
 import { MOTION_SPRING, MOTION_TRANSITION } from "@/lib/motion";
 import { formatAppDateKey } from "@/lib/timezone";
@@ -49,10 +49,21 @@ function AccountCenter({
 }: PersonalCenterProps) {
   const router = useRouter();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const tabListRef = useRef<HTMLDivElement>(null);
 
   const [activeTab, setActiveTab] = useState<SettingsTab>(
     queryNotice ? "security" : initialTab,
   );
+  // 只移动分区条，不因 URL 直达或顶部资产卡切换而滚动正文、抢走焦点。
+  useLayoutEffect(() => {
+    const list = tabListRef.current;
+    const tab = list?.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (!list || !tab || list.scrollWidth <= list.clientWidth) return;
+    const bounds = list.getBoundingClientRect();
+    const item = tab.getBoundingClientRect();
+    if (item.left < bounds.left) list.scrollLeft += item.left - bounds.left;
+    else if (item.right > bounds.right) list.scrollLeft += item.right - bounds.right;
+  }, [activeTab]);
   const [nickname, setNickname] = useState<string | null>(data.user.nickname);
   const [avatarUrl, setAvatarUrl] = useState<string | null>(data.user.avatarUrl);
   // Successful check-in/redemption responses bridge the next RSC refresh.
@@ -318,7 +329,7 @@ function AccountCenter({
   };
 
   return (
-    <div className="grid gap-6">
+    <div className="grid min-w-0 grid-cols-1 gap-6 [overflow-wrap:anywhere]">
       {/* 隐藏头像上传输入 */}
       <input
         ref={fileInputRef}
@@ -352,18 +363,19 @@ function AccountCenter({
       />
 
       {/* 左侧/顶部精致分区导航 + 右侧内容 */}
-      <div className="grid gap-6 lg:grid-cols-[248px_minmax(0,1fr)] lg:items-start">
+      <div className="grid min-w-0 grid-cols-1 gap-6 lg:grid-cols-[248px_minmax(0,1fr)] lg:items-start">
         {/* 分区导航：桌面纵向卡片，移动端横向胶囊条 */}
         <nav
           aria-label="个人中心分区"
-          className="studio-card rounded-[1.6rem] p-2 lg:sticky lg:top-24 lg:p-2.5"
+          className="studio-card min-w-0 rounded-[1.6rem] p-2 lg:sticky lg:top-24 lg:p-2.5"
         >
           <div
+            ref={tabListRef}
             role="tablist"
             aria-label="个人中心分区"
-            className="flex gap-1.5 overflow-x-auto lg:flex-col lg:gap-1"
+            className="flex gap-1.5 overflow-x-auto overscroll-x-contain lg:flex-col lg:gap-1"
           >
-            {SETTINGS_TABS.map((tab) => {
+            {SETTINGS_TABS.map((tab, index) => {
               const Icon = tab.icon;
               const isActive = activeTab === tab.id;
               return (
@@ -371,6 +383,23 @@ function AccountCenter({
                   key={tab.id}
                   type="button"
                   role="tab"
+                  tabIndex={isActive ? 0 : -1}
+                  onKeyDown={(event) => {
+                    const count = SETTINGS_TABS.length;
+                    let next: number;
+                    switch (event.key) {
+                      case "ArrowLeft":
+                      case "ArrowUp": next = (index + count - 1) % count; break;
+                      case "ArrowRight":
+                      case "ArrowDown": next = (index + 1) % count; break;
+                      case "Home": next = 0; break;
+                      case "End": next = count - 1; break;
+                      default: return;
+                    }
+                    event.preventDefault();
+                    selectTab(SETTINGS_TABS[next].id);
+                    tabListRef.current?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus({ preventScroll: true });
+                  }}
                   aria-selected={isActive}
                   aria-controls={`settings-panel-${tab.id}`}
                   onClick={() => selectTab(tab.id)}
