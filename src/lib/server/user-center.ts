@@ -6,6 +6,7 @@ import { getOAuthProvider } from "@/lib/auth/oauth-config";
 import { getCheckInSummary } from "@/lib/benefits/config";
 import { db } from "@/lib/db";
 import { serializeUser } from "@/lib/prisma-mappers";
+import { getCreatorSummary } from "@/lib/server/creator-center";
 import { getUserWorksCounts } from "@/lib/server/works";
 import type {
   SerializedCreditActivity,
@@ -34,25 +35,79 @@ function formatGenerationTypeLabel(type: GenerationType): string {
 export async function getUserCenterData(
   userId: string,
 ): Promise<SerializedUserCenterData | null> {
-  const userRecord = await db.user.findUnique({
-    where: { id: userId },
-    select: {
-      avatarUrl: true,
-      bannedAt: true,
-      createdAt: true,
-      credits: true,
-      email: true,
-      id: true,
-      nickname: true,
-      oauthProvider: true,
-      passwordHash: true,
-      role: true,
-    },
-  });
+  // Balance, income, expenses and their receipts must describe the same
+  // snapshot even if a grant/reversal commits while this page is loading.
+  const snapshot = await db.$transaction(async (tx) => {
+    const userRecord = await tx.user.findUnique({
+      where: { id: userId },
+      select: {
+        avatarUrl: true,
+        bannedAt: true,
+        createdAt: true,
+        credits: true,
+        email: true,
+        id: true,
+        nickname: true,
+        oauthProvider: true,
+        passwordHash: true,
+        role: true,
+      },
+    });
+    if (!userRecord || userRecord.bannedAt) return null;
 
-  if (!userRecord || userRecord.bannedAt) {
-    return null;
-  }
+    // Each source can occupy the entire combined top 20. Refund time, not
+    // creation time, determines which failed jobs belong in that window.
+    const newest = [{ createdAt: "desc" }, { id: "desc" }] as const;
+    const jobFields = {
+      count: true,
+      createdAt: true,
+      creditsSpent: true,
+      generationType: true,
+      id: true,
+      model: true,
+      refundAppliedAt: true,
+    } as const;
+    const [creator, totalCheckIns, spentAgg, recentCheckIns, recentRedemptions, charges, refunds] = await Promise.all([
+      getCreatorSummary(tx, userId),
+      tx.checkInRecord.count({ where: { userId } }),
+      tx.generationJob.aggregate({
+        where: { userId, refundAppliedAt: null },
+        _sum: { creditsSpent: true },
+      }),
+      tx.checkInRecord.findMany({
+        where: { userId },
+        orderBy: [...newest],
+        take: 20,
+        select: { createdAt: true, dateKey: true, id: true, rewardCredits: true },
+      }),
+      tx.redeemRedemption.findMany({
+        where: { userId },
+        orderBy: [...newest],
+        take: 20,
+        select: {
+          code: { select: { code: true, note: true } },
+          createdAt: true,
+          id: true,
+          rewardCredits: true,
+        },
+      }),
+      tx.generationJob.findMany({
+        where: { userId, creditsSpent: { gt: 0 }, refundAppliedAt: null },
+        orderBy: [...newest],
+        take: 20,
+        select: jobFields,
+      }),
+      tx.generationJob.findMany({
+        where: { userId, creditsSpent: { gt: 0 }, refundAppliedAt: { not: null } },
+        orderBy: [{ refundAppliedAt: "desc" }, { id: "desc" }],
+        take: 20,
+        select: jobFields,
+      }),
+    ]);
+    return { userRecord, creator, totalCheckIns, spentAgg, recentCheckIns, recentRedemptions, charges, refunds };
+  }, { isolationLevel: "RepeatableRead" });
+  if (!snapshot) return null;
+  const { userRecord, creator, totalCheckIns, spentAgg, recentCheckIns, recentRedemptions, charges, refunds } = snapshot;
 
   const [
     worksCounts,
@@ -62,12 +117,7 @@ export async function getUserCenterData(
     canvasesTotal,
     activeApiKeys,
     likedWorksCount,
-    totalCheckIns,
-    spentAgg,
     savedProvider,
-    recentCheckIns,
-    recentRedemptions,
-    recentJobs,
   ] = await Promise.all([
     getUserWorksCounts(userId),
     getCheckInSummary(userId),
@@ -76,11 +126,6 @@ export async function getUserCenterData(
     db.canvas.count({ where: { ownerId: userId, deletedAt: null } }),
     db.apiKey.count({ where: { userId, revokedAt: null } }),
     db.workLike.count({ where: { userId } }),
-    db.checkInRecord.count({ where: { userId } }),
-    db.generationJob.aggregate({
-      where: { userId, refundAppliedAt: null },
-      _sum: { creditsSpent: true },
-    }),
     db.savedProviderConfig.findUnique({
       where: { userId },
       select: {
@@ -92,50 +137,10 @@ export async function getUserCenterData(
         updatedAt: true,
       },
     }),
-    db.checkInRecord.findMany({
-      where: { userId },
-      orderBy: { createdAt: "desc" },
-      take: 10,
-      select: {
-        createdAt: true,
-        dateKey: true,
-        id: true,
-        rewardCredits: true,
-      },
-    }),
-    db.redeemRedemption.findMany({
-      where: { userId },
-      orderBy: { createdAt: "desc" },
-      take: 10,
-      select: {
-        code: {
-          select: {
-            code: true,
-            note: true,
-          },
-        },
-        createdAt: true,
-        id: true,
-        rewardCredits: true,
-      },
-    }),
-    db.generationJob.findMany({
-      where: { userId, creditsSpent: { gt: 0 } },
-      orderBy: { createdAt: "desc" },
-      take: 12,
-      select: {
-        count: true,
-        createdAt: true,
-        creditsSpent: true,
-        generationType: true,
-        id: true,
-        model: true,
-        refundAppliedAt: true,
-      },
-    }),
   ]);
 
   const activities: SerializedCreditActivity[] = [
+    ...(creator?.history.items ?? []),
     ...recentCheckIns.map((item) => ({
       createdAt: item.createdAt.toISOString(),
       delta: item.rewardCredits,
@@ -154,11 +159,11 @@ export async function getUserCenterData(
       kind: "redeem" as const,
       title: "兑换码到账",
     })),
-    ...recentJobs.map((job) => {
+    ...[...charges, ...refunds].map((job) => {
       const refunded = job.refundAppliedAt != null;
       const typeLabel = formatGenerationTypeLabel(job.generationType);
       return {
-        createdAt: job.createdAt.toISOString(),
+        createdAt: (job.refundAppliedAt ?? job.createdAt).toISOString(),
         delta: refunded ? 0 : -job.creditsSpent,
         detail: refunded
           ? `${job.model} · 已原路退还 ${job.creditsSpent} 积分`
@@ -176,6 +181,7 @@ export async function getUserCenterData(
 
   return {
     checkInSummary,
+    creator,
     creditActivities: activities,
     savedProvider: savedProvider
       ? {

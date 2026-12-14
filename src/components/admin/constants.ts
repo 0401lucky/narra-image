@@ -112,8 +112,8 @@ export const ADMIN_NAV_GROUPS: AdminNavGroup[] = [
       {
         href: "/admin/benefits",
         icon: Gift,
-        keywords: ["benefits", "checkin", "签到", "福利", "每日奖励"],
-        label: "签到福利",
+        keywords: ["benefits", "checkin", "签到", "福利", "每日奖励", "创作者", "发放", "里程碑", "追回"],
+        label: "积分与激励",
       },
     ],
   },
@@ -369,9 +369,9 @@ const BREADCRUMB_MAP: Array<{
   {
     match: (p) => p.startsWith("/admin/benefits"),
     trail: {
-      items: [{ href: "/admin", label: "管理台" }, { label: "签到福利" }],
+      items: [{ href: "/admin", label: "管理台" }, { label: "积分与激励" }],
       sectionCode: "BENEFITS",
-      title: "每日签到福利配置",
+      title: "积分与激励",
     },
   },
   {

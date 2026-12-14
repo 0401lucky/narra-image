@@ -182,6 +182,25 @@ export function MyWorksBoard({
     null;
   const currentZoomedWork = zoomedWork ? items.find((work) => work.id === zoomedWork.id) : null;
 
+  function applyShowcaseUpdate(updated: SerializedWork) {
+    // The refreshed first page cannot update a selected work loaded from a
+    // later page. Apply the server-confirmed showcase fields to that ID only.
+    setWorkList((current) => ({
+      ...current,
+      items: current.items.map((work) => work.id !== updated.id || work.ownerId !== updated.ownerId ? work : {
+        ...work,
+        showcaseStatus: updated.showcaseStatus,
+        showPromptPublic: updated.showPromptPublic,
+        submittedAt: updated.submittedAt,
+        featuredAt: updated.featuredAt,
+        reviewNote: updated.reviewNote,
+        reviewedAt: updated.reviewedAt,
+        reviewedById: updated.reviewedById,
+        reviewer: updated.reviewer,
+      }),
+    }));
+  }
+
   async function handleLoadMore() {
     if (!hasMore || !cursor || isLoadingMore) return;
     setLoadMoreError(null);
@@ -634,7 +653,7 @@ export function MyWorksBoard({
                 <p className="text-xs text-[var(--ink-soft)]">{shareMessage}</p>
               ) : null}
 
-              <WorkShowcaseControls work={selectedWork} />
+              <WorkShowcaseControls work={selectedWork} onWorkUpdated={applyShowcaseUpdate} />
 
               <button
                 type="button"
@@ -863,7 +882,7 @@ export function MyWorksBoard({
                   <p className="text-xs text-[var(--ink-soft)] text-center">{shareMessage}</p>
                 ) : null}
 
-                <WorkShowcaseControls work={selectedWork} />
+                <WorkShowcaseControls work={selectedWork} onWorkUpdated={applyShowcaseUpdate} />
 
                 <button
                   type="button"

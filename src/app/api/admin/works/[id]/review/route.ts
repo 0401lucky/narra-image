@@ -1,19 +1,10 @@
 import { revalidateTag } from "next/cache";
 
-import { db } from "@/lib/db";
-import { getAdminWorkById, getVideoMutationTarget, getWorkMutationTarget } from "@/lib/server/works";
 import { requireAdminRecord } from "@/lib/server/current-user";
-import { jsonAdminError, jsonError, jsonOk, parseJsonBody } from "@/lib/server/http";
-import { applyAdminWorkReview } from "@/lib/work-showcase";
+import { jsonError, jsonOk, parseJsonBody } from "@/lib/server/http";
+import { changeWorkShowcase, showcaseMutationError } from "@/lib/server/work-showcase-mutation";
+import { getAdminWorkById } from "@/lib/server/works";
 import { adminWorkReviewSchema } from "@/lib/validators";
-
-function resolveStatusCode(error: unknown) {
-  if (error instanceof Error && error.message === "当前状态不允许执行该审核操作") {
-    return 409;
-  }
-
-  return 400;
-}
 
 export async function PATCH(
   request: Request,
@@ -23,42 +14,20 @@ export async function PATCH(
     const admin = await requireAdminRecord("works.review");
     const body = adminWorkReviewSchema.parse(await parseJsonBody(request));
     const { id } = await context.params;
-
-    const isVideo = body.mediaType === "video";
-    const work = isVideo ? await getVideoMutationTarget(id) : await getWorkMutationTarget(id);
-    if (!work) {
-      return jsonError("作品不存在", 404);
-    }
-
-    const data = applyAdminWorkReview({
-      action: body.action,
-      currentFeaturedAt: work.featuredAt,
-      currentStatus: work.showcaseStatus,
-      reviewNote: body.reviewNote,
+    const updated = await changeWorkShowcase(id, body.mediaType, {
+      actor: "reviewer",
       reviewerId: admin.id,
+      action: body.action,
+      reviewNote: body.reviewNote,
     });
-
-    if (isVideo) {
-      await db.generatedVideo.update({
-        where: { id },
-        data,
-      });
-    } else {
-      await db.generationImage.update({
-        where: { id },
-        data,
-      });
-    }
+    if (!updated) return jsonError("作品不存在", 404);
 
     revalidateTag("featured-works", "max");
-
-    const updatedWork = isVideo ? null : await getAdminWorkById(id);
-
     return jsonOk({
-      work: updatedWork,
+      work: body.mediaType === "video" ? null : await getAdminWorkById(id),
       mediaType: body.mediaType,
     });
   } catch (error) {
-    return jsonAdminError(error, resolveStatusCode(error));
+    return showcaseMutationError(error);
   }
 }

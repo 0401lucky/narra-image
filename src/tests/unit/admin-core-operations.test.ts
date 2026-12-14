@@ -34,8 +34,20 @@ vi.mock("next/cache", () => ({
   revalidateTag: mockRevalidateTag,
 }));
 
+vi.mock("@/lib/benefits/creator-settlement", () => ({
+  lockIncentiveImage: vi.fn(),
+  settleImagePublication: vi.fn(),
+}));
+
 vi.mock("@/lib/db", () => ({
   db: {
+    $transaction: (run: (tx: unknown) => Promise<unknown>) => run({
+      $executeRaw: vi.fn(),
+      generationImage: {
+        findUnique: ({ where }: { where: { id: string } }) => mockGetWorkMutationTarget(where.id),
+        update: mockGenerationImageUpdate,
+      },
+    }),
     apiKey: { findMany: mockApiKeys },
     checkInRecord: { findMany: mockCheckIns },
     generationJob: { findMany: mockGenerations },
@@ -245,6 +257,8 @@ describe("Stage 2 后台核心运营接口", () => {
           return {
             featuredAt: null,
             id: "img_pending",
+            job: { userId: "author", prompt: "synthetic" },
+            showPromptPublic: true,
             showcaseStatus: "PENDING",
           };
         }

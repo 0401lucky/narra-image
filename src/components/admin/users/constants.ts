@@ -19,7 +19,7 @@ export const PERMISSION_HELP: Record<AdminPermission, string> = {
   "moderation.read": "查看拦截记录，不含风控规则配置",
   "invites.manage": "发放、导出、停用或删除邀请码",
   "redeemCodes.manage": "发行兑换码并管理积分兑换活动",
-  "benefits.manage": "设置每日签到积分，查看发放记录",
+  "benefits.manage": "配置签到与创作激励，核查流水、暂停或恢复资格；追回另需调整用户积分权限",
   "prompts.manage": "配置、同步或删除提示词来源",
   "storage.cleanup": "预览并手动清理全站可回收的历史图片，不含策略设置",
 };

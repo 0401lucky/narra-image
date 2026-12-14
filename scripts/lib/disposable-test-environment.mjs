@@ -13,7 +13,8 @@ export function assertDisposableTestDatabaseUrl(raw) {
   let url;
   try { url = new URL(raw); } catch { throw new Error("A generated disposable database URL is required"); }
   const databaseUser = /^\/worker_contracts_[a-f0-9]{16}$/.test(url.pathname) ? "worker_contracts"
-    : /^\/narra_canvas_(?:full|additive)_[a-f0-9]{16}$/.test(url.pathname) ? "narra_canvas" : null;
+    : /^\/narra_canvas_(?:full|additive)_[a-f0-9]{16}$/.test(url.pathname) ? "narra_canvas"
+      : /^\/narra_creator_test_[a-f0-9]{16}$/.test(url.pathname) ? "creator_qa" : null;
   if (url.protocol !== "postgresql:" || url.hostname !== "127.0.0.1" || !/^[1-9][0-9]*$/.test(url.port) || Number(url.port) > 65535
     || databaseUser === null || url.username !== databaseUser || !url.password || url.hash
     || url.searchParams.size !== 2 || url.searchParams.getAll("schema").length !== 1 || url.searchParams.get("schema") !== "public"
@@ -56,7 +57,7 @@ export function disposableTestEnvironment(databaseUrl, extra = {}, source = proc
 }
 
 export function createDisposablePrismaWorkspace({ prefix, parent = tmpdir(), migrationsPath = path.join(PROJECT_ROOT, "prisma/migrations") }) {
-  if (!/^narra-(?:canvas|worker)-contracts-prisma-$/.test(prefix)) throw new Error("Unsafe disposable scratch prefix");
+  if (!/^narra-(?:canvas|worker|creator)-contracts-prisma-$/.test(prefix)) throw new Error("Unsafe disposable scratch prefix");
   const safeParent = realpathSync(path.resolve(parent));
   const directory = mkdtempSync(path.join(safeParent, prefix));
   const ownerToken = randomUUID();
@@ -73,7 +74,7 @@ export function cleanupDisposablePrismaWorkspace(workspace) {
   if (!workspace) return true;
   const resolved = path.resolve(workspace.directory);
   const same = (a, b) => process.platform === "win32" ? a.toLowerCase() === b.toLowerCase() : a === b;
-  if (!same(path.dirname(resolved), workspace.safeParent) || !/^narra-(?:canvas|worker)-contracts-prisma-[A-Za-z0-9]+$/.test(path.basename(resolved))) return false;
+  if (!same(path.dirname(resolved), workspace.safeParent) || !/^narra-(?:canvas|worker|creator)-contracts-prisma-[A-Za-z0-9]+$/.test(path.basename(resolved))) return false;
   if (!existsSync(resolved)) return true;
   try {
     if (lstatSync(resolved).isSymbolicLink() || !same(realpathSync(resolved), resolved) || JSON.parse(readFileSync(path.join(resolved, "owner.json"), "utf8")).ownerToken !== workspace.ownerToken) return false;

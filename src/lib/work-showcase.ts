@@ -47,7 +47,9 @@ function normalizeReviewNote(reviewNote?: string | null) {
   return value ? value : null;
 }
 
-function assertUserActionAllowed(
+export class ShowcaseConflictError extends Error {}
+
+export function assertUserActionAllowed(
   action: UserWorkShowcaseAction,
   currentStatus: WorkShowcaseStatus,
 ) {
@@ -57,7 +59,7 @@ function assertUserActionAllowed(
     (action === "request_unfeature" && currentStatus === "FEATURED");
 
   if (!allowed) {
-    throw new Error("当前状态不允许执行该操作");
+    throw new ShowcaseConflictError("当前状态不允许执行该操作");
   }
 }
 
@@ -76,7 +78,7 @@ function assertAdminActionAllowed(
         currentStatus === "TAKEDOWN_PENDING"));
 
   if (!allowed) {
-    throw new Error("当前状态不允许执行该审核操作");
+    throw new ShowcaseConflictError("当前状态不允许执行该审核操作");
   }
 }
 

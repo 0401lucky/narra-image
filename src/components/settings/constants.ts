@@ -72,6 +72,16 @@ export const CREDIT_ACTIVITY_STYLES: Record<
     deltaClass: "text-emerald-700",
     label: "签到",
   },
+  creator_reward: {
+    badgeClass: "border-emerald-200 bg-emerald-50 text-emerald-700",
+    deltaClass: "text-emerald-700",
+    label: "创作",
+  },
+  creator_reversal: {
+    badgeClass: "border-rose-200 bg-rose-50 text-rose-700",
+    deltaClass: "text-rose-700",
+    label: "追回",
+  },
   generation: {
     badgeClass: "border-[var(--line)] bg-[var(--surface-strong)]/70 text-[var(--ink-soft)]",
     deltaClass: "text-[var(--ink)]",
@@ -88,3 +98,10 @@ export const CREDIT_ACTIVITY_STYLES: Record<
     label: "退款",
   },
 };
+
+export const ACTIVITY_FILTERS = [
+  { id: "all", label: "全部" },
+  { id: "income", label: "获取与退款" },
+  { id: "spend", label: "生成消耗" },
+  { id: "creator", label: "创作收支" },
+] as const;

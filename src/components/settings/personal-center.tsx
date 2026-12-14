@@ -37,7 +37,12 @@ function maskCodeLocally(code: string): string {
   return `${trimmed.slice(0, 4)}••••${trimmed.slice(-2)}`;
 }
 
-export function PersonalCenter({
+export function PersonalCenter(props: PersonalCenterProps) {
+  // Account changes must discard all account-local input and feedback.
+  return <AccountCenter key={props.data.user.id} {...props} />;
+}
+
+function AccountCenter({
   data,
   initialTab = "profile",
   queryNotice = null,
@@ -50,14 +55,23 @@ export function PersonalCenter({
   );
   const [nickname, setNickname] = useState<string | null>(data.user.nickname);
   const [avatarUrl, setAvatarUrl] = useState<string | null>(data.user.avatarUrl);
-  const [credits, setCredits] = useState(data.user.credits);
-  const [checkedInToday, setCheckedInToday] = useState(
-    data.checkInSummary.checkedInToday,
-  );
-  const [totalCheckIns, setTotalCheckIns] = useState(data.stats.totalCheckIns);
-  const [activities, setActivities] = useState<SerializedCreditActivity[]>(
-    data.creditActivities,
-  );
+  // Successful check-in/redemption responses bridge the next RSC refresh.
+  // They never mask a fresh receipt, or reset the tab/filter/profile draft.
+  const [pendingCreditView, setPendingCreditView] = useState<{
+    source: SerializedUserCenterData;
+    credits: number;
+    activities: SerializedCreditActivity[];
+    checkedInToday: boolean;
+    totalCheckIns: number;
+  } | null>(null);
+  const { credits, checkedInToday, totalCheckIns, activities } = pendingCreditView?.source === data
+    ? pendingCreditView
+    : {
+        credits: data.user.credits,
+        checkedInToday: data.checkInSummary.checkedInToday,
+        totalCheckIns: data.stats.totalCheckIns,
+        activities: data.creditActivities,
+      };
   const [hasPassword, setHasPassword] = useState(data.security.hasPassword);
   const [oauthProvider, setOauthProvider] = useState<string | null>(
     data.security.oauthProvider,
@@ -199,45 +213,54 @@ export function PersonalCenter({
     [router],
   );
 
-  const handleCheckInSuccess = useCallback(
-    (nextCredits: number) => {
-      setCredits(nextCredits);
-      if (!checkedInToday) {
-        setCheckedInToday(true);
-        setTotalCheckIns((count) => count + 1);
-        const now = new Date();
-        const dateKey = formatAppDateKey(now);
-        const nextActivity: SerializedCreditActivity = {
-          createdAt: now.toISOString(),
-          delta: data.checkInSummary.checkInReward,
-          detail: `签到日期 ${dateKey}`,
-          id: `checkin-local:${now.getTime()}`,
-          kind: "check_in",
-          title: "每日签到奖励",
+  const previewCreditChange = useCallback(
+    (nextCredits: number, activity: SerializedCreditActivity) => {
+      setPendingCreditView((prev) => {
+        const previous = prev?.source === data ? prev : null;
+        const checked = previous?.checkedInToday ?? data.checkInSummary.checkedInToday;
+        const checkIn = activity.kind === "check_in";
+        const rows = previous?.activities ?? data.creditActivities;
+        return {
+          source: data,
+          credits: nextCredits,
+          checkedInToday: checked || checkIn,
+          totalCheckIns: (previous?.totalCheckIns ?? data.stats.totalCheckIns) + (checkIn && !checked ? 1 : 0),
+          activities: checkIn && checked ? rows : [activity, ...rows].slice(0, 20),
         };
-        setActivities((prev) => [nextActivity, ...prev].slice(0, 20));
-      }
+      });
       router.refresh();
     },
-    [checkedInToday, data.checkInSummary.checkInReward, router],
+    [data, router],
+  );
+
+  const handleCheckInSuccess = useCallback(
+    (nextCredits: number) => {
+      const now = new Date();
+      previewCreditChange(nextCredits, {
+        createdAt: now.toISOString(),
+        delta: data.checkInSummary.checkInReward,
+        detail: `签到日期 ${formatAppDateKey(now)}`,
+        id: `checkin-local:${now.getTime()}`,
+        kind: "check_in",
+        title: "每日签到奖励",
+      });
+    },
+    [data.checkInSummary.checkInReward, previewCreditChange],
   );
 
   const handleRedeemSuccess = useCallback(
     (nextCredits: number, rewardCredits: number, code: string) => {
-      setCredits(nextCredits);
       const now = new Date();
-      const nextActivity: SerializedCreditActivity = {
+      previewCreditChange(nextCredits, {
         createdAt: now.toISOString(),
         delta: rewardCredits,
         detail: `兑换码 ${maskCodeLocally(code)}`,
         id: `redeem-local:${now.getTime()}`,
         kind: "redeem",
         title: "兑换码到账",
-      };
-      setActivities((prev) => [nextActivity, ...prev].slice(0, 20));
-      router.refresh();
+      });
     },
-    [router],
+    [previewCreditChange],
   );
 
   const handlePasswordSaved = useCallback(() => {
@@ -422,6 +445,7 @@ export function PersonalCenter({
           {activeTab === "credits" ? (
             <CreditsSection
               activities={activities}
+              creator={data.creator}
               checkedInToday={checkedInToday}
               checkInReward={data.checkInSummary.checkInReward}
               credits={credits}

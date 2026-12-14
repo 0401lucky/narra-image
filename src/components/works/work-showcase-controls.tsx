@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { createPortal } from "react-dom";
 
+import { PublicationNotice } from "./publication-notice";
 import type { SerializedWork } from "@/lib/prisma-mappers";
 import { isImageAvailable } from "@/lib/storage/image-availability";
 import {
@@ -68,17 +69,23 @@ export function WorkStatusBadge({ status }: { status: WorkShowcaseStatus }) {
 type WorkShowcaseControlsProps = {
   compact?: boolean;
   work: SerializedWork;
+  onWorkUpdated?: (updated: SerializedWork) => void;
 };
 
-export function WorkShowcaseControls({
+export function WorkShowcaseControls(props: WorkShowcaseControlsProps) {
+  return <ImageShowcaseControls key={props.work.id} {...props} />;
+}
+
+function ImageShowcaseControls({
   compact = false,
   work,
+  onWorkUpdated,
 }: WorkShowcaseControlsProps) {
   const router = useRouter();
   const [isPending, setIsPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showSubmitModal, setShowSubmitModal] = useState(false);
-  const [showPromptPublic, setShowPromptPublic] = useState(work.showPromptPublic);
+  const [showPromptPublic, setShowPromptPublic] = useState(false);
 
   async function handleAction(
     action: "request_unfeature" | "submit" | "withdraw",
@@ -99,6 +106,7 @@ export function WorkShowcaseControls({
         }),
       });
       const result = (await response.json()) as {
+        data?: { work?: SerializedWork | null };
         error?: string;
       };
 
@@ -108,7 +116,10 @@ export function WorkShowcaseControls({
       }
 
       setShowSubmitModal(false);
+      if (result.data?.work?.id === work.id) onWorkUpdated?.(result.data.work);
       router.refresh();
+    } catch {
+      setError("网络异常，请稍后重试");
     } finally {
       setIsPending(false);
     }
@@ -133,7 +144,11 @@ export function WorkShowcaseControls({
             <button
               type="button"
               disabled={isPending || !isImageAvailable(work.availability)}
-              onClick={() => setShowSubmitModal(true)}
+              onClick={() => {
+                setShowPromptPublic(false);
+                setError(null);
+                setShowSubmitModal(true);
+              }}
               className="rounded-full bg-[var(--ink)] px-4 py-2 text-sm font-medium text-white transition hover:bg-[var(--accent)] disabled:opacity-60"
             >
               {isPending ? "处理中..." : "投稿首页"}
@@ -163,16 +178,19 @@ export function WorkShowcaseControls({
           ) : null}
         </div>
 
-        {error ? <p className="text-sm text-rose-600">{error}</p> : null}
+        {error && !showSubmitModal ? <p role="alert" className="text-sm text-rose-600">{error}</p> : null}
       </div>
 
-      {showSubmitModal && isImageAvailable(work.availability) ? createPortal(
+      {showSubmitModal && work.showcaseStatus === "PRIVATE" && isImageAvailable(work.availability) ? createPortal(
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-sm"
-          onClick={() => setShowSubmitModal(false)}
+          onClick={() => { if (!isPending) setShowSubmitModal(false); }}
         >
           <div
-            className="studio-card w-full max-w-lg rounded-[1.8rem] p-6"
+            role="dialog"
+            aria-modal="true"
+            aria-label="投稿首页精选"
+            className="studio-card max-h-[calc(100dvh-2rem)] w-full max-w-lg overflow-y-auto rounded-[1.8rem] p-5 sm:p-6"
             onClick={(event) => event.stopPropagation()}
           >
             <h3 className="text-lg font-semibold text-[var(--ink)]">投稿首页精选</h3>
@@ -184,15 +202,20 @@ export function WorkShowcaseControls({
               <input
                 type="checkbox"
                 checked={showPromptPublic}
+                disabled={isPending}
                 onChange={(event) => setShowPromptPublic(event.target.checked)}
                 className="mt-0.5 rounded border-[var(--line)]"
               />
               <span>允许公开页面显示完整提示词</span>
             </label>
 
+            <PublicationNotice workId={work.id} share={showPromptPublic} />
+            {error ? <p role="alert" className="mt-3 text-sm text-rose-600">{error}</p> : null}
+
             <div className="mt-6 flex flex-wrap justify-end gap-2">
               <button
                 type="button"
+                disabled={isPending}
                 onClick={() => setShowSubmitModal(false)}
                 className="rounded-full border border-[var(--line)] px-4 py-2 text-sm text-[var(--ink-soft)]"
               >

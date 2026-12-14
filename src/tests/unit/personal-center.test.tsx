@@ -21,6 +21,7 @@ function buildCenterData(
       checkInReward: 50,
       checkedInToday: false,
     },
+    creator: null,
     creditActivities: [
       {
         createdAt: "2026-12-01T08:00:00.000Z",
@@ -258,5 +259,127 @@ describe("PersonalCenter", () => {
       expect(screen.getByText("头像仅支持 JPG、PNG、WebP 格式")).toBeInTheDocument();
     });
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("创作激励与个人中心刷新", () => {
+  function accountWithRewards() {
+    const base = buildCenterData();
+    const activities = [
+      {
+        createdAt: "2026-12-01T10:00:00.000Z",
+        delta: -2,
+        detail: "作品已删除",
+        id: "creator:reverse",
+        kind: "creator_reversal" as const,
+        title: "完整提示词共享 · 异常追回",
+      },
+      {
+        createdAt: "2026-12-01T09:30:00.000Z",
+        delta: 2,
+        detail: "作品 #fixture",
+        id: "creator:grant",
+        workId: "fixture",
+        kind: "creator_reward" as const,
+        title: "完整提示词共享",
+      },
+    ];
+    return buildCenterData({
+      creditActivities: [...activities, ...base.creditActivities],
+      creator: {
+        paused: false,
+        today: { earned: 2, reversed: 2 },
+        total: { earned: 12, reversed: 2 },
+        dailyLimit: 2,
+        contributionLimit: 3,
+        rules: [{
+          label: "完整提示词共享",
+          credits: 13,
+          description: "仅首次公开时核算",
+          todayCount: 1,
+          dailyLimit: 3,
+          workLimit: null,
+          firstPublished: null,
+          threshold: null,
+          endsAt: null,
+        }],
+        milestones: {
+          items: [{ workId: "fixture", validLikes: 7, next: { threshold: 10, credits: 16 } }],
+          next: null,
+        },
+        history: { items: activities, next: { before: activities[1].createdAt, id: "grant" } },
+      },
+    });
+  }
+
+  it("shows repriced rules separately from historic credits; filters income, reversals and original spending independently", async () => {
+    const user = userEvent.setup();
+    render(<PersonalCenter data={accountWithRewards()} initialTab="credits" />);
+    const summary = screen.getByRole("region", { name: "创作激励" });
+    expect(summary).toHaveTextContent("今日额度已用完");
+    expect(summary).toHaveTextContent("已追回 2 · 净额 10");
+    expect(summary).toHaveTextContent("13 分");
+    expect(summary).toHaveTextContent("7 / 10 个有效赞 · 16 分");
+    const latest = screen.getByText("近期积分动态").closest(".studio-card")!;
+    expect(latest).toHaveTextContent("+2");
+    expect(latest).toHaveTextContent("-2");
+    await user.click(screen.getByRole("button", { name: "获取与退款" }));
+    expect(latest).toHaveTextContent("+2");
+    expect(latest).not.toHaveTextContent("异常追回");
+    expect(latest).toHaveTextContent("每日签到奖励");
+    await user.click(screen.getByRole("button", { name: "生成消耗" }));
+    expect(latest).toHaveTextContent("文生图消耗");
+    expect(latest).not.toHaveTextContent("完整提示词共享");
+    await user.click(screen.getByRole("button", { name: "创作收支" }));
+    expect(latest).toHaveTextContent("异常追回");
+    expect(latest).not.toHaveTextContent("每日签到奖励");
+    expect(latest).not.toHaveTextContent("文生图消耗");
+  });
+
+  it("reconciles authoritative refresh after redemption, retains selected tab and does not show another account's receipts", async () => {
+    const user = userEvent.setup();
+    const first = buildCenterData();
+    const { rerender } = render(<PersonalCenter data={first} />);
+    await user.click(screen.getByRole("tab", { name: /积分与福利/ }));
+    expect(screen.queryByRole("region", { name: "创作激励" })).not.toBeInTheDocument();
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ data: { credits: 420, rewardCredits: 100 } })));
+    await user.type(screen.getByLabelText("积分兑换码"), "NARRA2026{Enter}");
+    await screen.findByText("兑换码到账");
+    const fresh = accountWithRewards();
+    fresh.user.credits = 422;
+    rerender(<PersonalCenter data={fresh} />);
+    expect(screen.getAllByText("422").length).toBeGreaterThan(0);
+    expect(screen.queryByText("420")).not.toBeInTheDocument();
+    expect(screen.queryByText("兑换码到账")).not.toBeInTheDocument();
+    expect(screen.getByRole("region", { name: "创作激励" })).toBeInTheDocument();
+    const second = buildCenterData({ user: { ...first.user, id: "second-user", credits: 32 } });
+    rerender(<PersonalCenter data={second} initialTab="credits" />);
+    expect(screen.getAllByText("32").length).toBeGreaterThan(0);
+    expect(screen.queryByText("422")).not.toBeInTheDocument();
+    expect(screen.queryByText("完整提示词共享")).not.toBeInTheDocument();
+  });
+
+  it("keeps historical income after shutdown with no promises and loads older signed entries", async () => {
+    const user = userEvent.setup();
+    const data = accountWithRewards();
+    data.creator = {
+      ...data.creator!, rules: [], dailyLimit: null, contributionLimit: null, milestones: null,
+    };
+    const fetchMock = vi.fn(async () => Response.json({ data: {
+      view: "history",
+      page: {
+        items: [{ ...data.creator!.history.items[1], id: "creator:older", title: "首件公开作品", delta: 20 }],
+        next: null,
+      },
+    } }));
+    vi.stubGlobal("fetch", fetchMock);
+    render(<PersonalCenter data={data} initialTab="credits" />);
+    expect(screen.queryByLabelText("当前生效规则")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("今日创作积分进度")).not.toBeInTheDocument();
+    await user.click(screen.getByText("创作收支明细"));
+    await user.click(screen.getByRole("button", { name: "加载更多" }));
+    expect(await screen.findByText("首件公开作品")).toBeInTheDocument();
+    expect(screen.getByText("+20")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "加载更多" })).not.toBeInTheDocument();
   });
 });
