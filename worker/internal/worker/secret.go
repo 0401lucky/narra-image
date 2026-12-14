@@ -34,6 +34,10 @@ func decryptProviderSecret(value string, secret string) (string, error) {
 		return "", err
 	}
 
+	// GCM.Open panics on malformed nonce lengths; persisted data is untrusted.
+	if len(iv) != gcm.NonceSize() {
+		return "", errors.New("渠道密钥格式无效")
+	}
 	decrypted, err := gcm.Open(nil, iv, encrypted, nil)
 	if err != nil {
 		return "", err

@@ -46,6 +46,7 @@ const routes: Record<string, Scope | Record<string, Scope>> = {
   storage: "storage.cleanup",
   "storage/cleanup": "storage.cleanup",
   "storage/cleanup/preview": "storage.cleanup",
+  "storage/imgbed": "owner",
   "storage/jobs/[id]": "storage.cleanup",
   "storage/jobs/[id]/cancel": "storage.cleanup",
   "storage/policy": "owner",

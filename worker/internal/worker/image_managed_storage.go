@@ -414,7 +414,8 @@ func (storage *Storage) readManagedImage(ctx context.Context, image ManagedImage
 	if err != nil {
 		return nil, err
 	}
-	if lease == nil {
+	if lease == nil || lease.Image.Asset.ID != image.Asset.ID ||
+		(image.Asset.Purpose != "" && lease.Image.Asset.Purpose != image.Asset.Purpose) {
 		return nil, ImageStorageError{Code: "IMAGE_UNAVAILABLE"}
 	}
 	deadline := time.Now().Add(time.Duration(ImageReadTimeoutMilliseconds) * time.Millisecond)

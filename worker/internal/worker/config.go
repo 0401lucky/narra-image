@@ -38,6 +38,10 @@ type Config struct {
 	ImageStorageBackend            string
 	ImageStoragePath               string
 	ImageStorageVolumeID           string
+	imgBedEnvInvalid               bool
+	ImgBedArchiveEnabled           bool
+	ImgBedBaseURL                  string
+	ImgBedUploadToken              string `json:"-"`
 	JobTimeout                     time.Duration
 	LogLevel                       slog.Level
 	MaxAttempts                    int
@@ -135,6 +139,21 @@ func LoadConfig() (Config, error) {
 	if err := validateManagedImagePublicURL(imageConfig); err != nil {
 		return Config{}, err
 	}
+	// Defer fallback errors until the database confirms the admin form was
+	// never saved. Stale environment settings must not prevent worker startup.
+	archiveEnabled, archiveErr := getenvStrictBool("IMGBED_ARCHIVE_ENABLED", false)
+	archiveInvalid := archiveErr != nil
+	var archiveBaseURL, archiveToken string
+	if archiveEnabled {
+		archiveBaseURL = os.Getenv("IMGBED_BASE_URL")
+		archiveToken = os.Getenv("IMGBED_UPLOAD_TOKEN")
+		if !imageManaged || validateImgBedConfig(archiveBaseURL, archiveToken) != nil {
+			archiveInvalid = true
+		}
+	}
+	if archiveInvalid {
+		archiveEnabled, archiveBaseURL, archiveToken = false, "", ""
+	}
 
 	hostname, _ := os.Hostname()
 	if hostname == "" {
@@ -165,6 +184,10 @@ func LoadConfig() (Config, error) {
 		ImageStorageBackend:            imageConfig.ImageStorageBackend,
 		ImageStoragePath:               imageConfig.ImageStoragePath,
 		ImageStorageVolumeID:           imageConfig.ImageStorageVolumeID,
+		imgBedEnvInvalid:               archiveInvalid,
+		ImgBedArchiveEnabled:           archiveEnabled,
+		ImgBedBaseURL:                  archiveBaseURL,
+		ImgBedUploadToken:              archiveToken,
 		JobTimeout:                     imageConfig.JobTimeout,
 		LogLevel:                       logLevel,
 		MaxAttempts:                    getenvInt("WORKER_MAX_ATTEMPTS", 2),

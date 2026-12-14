@@ -98,7 +98,10 @@ pnpm dev
   全站额度默认十进制 5GB，包含所有真实副本和在途预留；管理员在
   `/admin/settings/storage` 查看用量、预览/确认清理，破坏性策略默认停用。
   升级前先 drain 旧上传和 GC；持久卷准备、历史登记、迁移与恢复见
-  [图片存储运维](docs/image-storage.md)。
+  [图片存储运维](docs/image-storage.md)；可选的 [Telegram 图床加密归档](docs/imgbed-archive.md)
+  可在最高管理员的「系统设置 → 图片存储」开启，不替换当前存储。保存后台配置前的 Worker 环境变量：
+  `IMGBED_ARCHIVE_ENABLED`、`IMGBED_BASE_URL`、
+  `IMGBED_UPLOAD_TOKEN`。
 - 内容审核：`MODERATION_ENABLED`（总开关，默认关闭）、
   `MODERATION_SENSITIVE_WORDS_ENABLED`、`MODERATION_AI_ENABLED`、
   `MODERATION_BASE_URL`、`MODERATION_API_KEY`、`MODERATION_MODEL`、

@@ -266,6 +266,13 @@ func (w *Worker) Run(ctx context.Context) error {
 			)
 		}
 		close(startGC)
+		if w.cfg.ImageStorageManagedEnabled && w.pool != nil {
+			imageMaintenance.Add(1)
+			go func() {
+				defer imageMaintenance.Done()
+				w.runImgBedArchive(runtimeCtx)
+			}()
+		}
 		if w.cfg.PromptSyncEnabled && w.pool != nil {
 			go func() {
 				w.runPromptSyncScheduler(runtimeCtx, func(syncCtx context.Context) ([]PromptSyncResult, error) {
@@ -1114,6 +1121,7 @@ INSERT INTO "GenerationImage" (
 		if err != nil {
 			return err
 		}
+		w.enqueueImgBedArchive(ctx, tx, imageID, image.MediaAssetID)
 	}
 
 	if job.ProviderMode == "CUSTOM" && job.ProviderRemember {

@@ -220,6 +220,7 @@ func setRequiredConfigEnv(t *testing.T, mode RuntimeMode) {
 	t.Setenv("DATABASE_URL", "postgresql://user:pass@localhost:5432/app?schema=public")
 	t.Setenv("WORKER_RUNTIME_MODE", string(mode))
 	t.Setenv("ENABLE_DATABASE_IMAGE_STORAGE", "")
+	t.Setenv("IMGBED_ARCHIVE_ENABLED", "")
 	t.Setenv("IMAGE_STORAGE_MANAGED_ENABLED", "false")
 	t.Setenv("IMAGE_STORAGE_BACKEND", "s3")
 }

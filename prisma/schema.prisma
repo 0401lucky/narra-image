@@ -584,6 +584,7 @@ model GenerationImage {
   reviewedBy       User?          @relation("ReviewedWorks", fields: [reviewedById], references: [id], onDelete: SetNull)
   likes            WorkLike[]
   mediaAsset       ImageAsset?    @relation(fields: [mediaAssetId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  imgBedArchive    ImgBedArchive?
 
   @@index([showcaseStatus, featuredAt(sort: Desc), id(sort: Desc)])
   @@index([jobId, createdAt])
@@ -784,6 +785,7 @@ model ImageAsset {
   references     ImageReference[]
   aliases        ImageUrlAlias[]
   generationImage GenerationImage?
+  imgBedArchive  ImgBedArchive?
   canvasImport   CanvasImportAsset?
   deleteJob      ImageMaintenanceJob? @relation("ImageAssetDeleteJob", fields: [deleteJobId], references: [id], onDelete: Restrict, onUpdate: Restrict)
   copyReservation ImageWriteReservation? @relation("ImageAssetCopy", fields: [copyReservationId], references: [id], onDelete: Restrict, onUpdate: Restrict)
@@ -797,6 +799,34 @@ model ImageAsset {
   @@unique([ownerId, purpose, originId], map: "ImageAsset_origin_key")
   @@index([ownerId, createdAt], map: "ImageAsset_owner_idx")
   @@index([state, createdAt, id], map: "ImageAsset_cleanup_idx")
+}
+
+/// Missing row permits worker environment fallback. A saved disabled row overrides it.
+model ImgBedConfig {
+  scope                String   @id @default("default")
+  isEnabled            Boolean  @default(false)
+  baseUrl              String?
+  uploadTokenEncrypted String?
+  createdAt            DateTime @default(now())
+  updatedAt            DateTime @updatedAt
+}
+
+/// Encrypted, optional archive. Never include dataKey in API projections.
+model ImgBedArchive {
+  assetId   String          @id @db.Uuid
+  imageId   String          @unique
+  state     String          @default("PENDING") @db.VarChar(16)
+  attempts  Int             @default(0)
+  readyAt   DateTime        @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(3)
+  baseUrl   String?
+  fileId    String?
+  dataKey   Bytes?
+  createdAt DateTime        @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(3)
+  updatedAt DateTime        @default(dbgenerated("clock_timestamp()")) @db.Timestamptz(3)
+  asset     ImageAsset      @relation(fields: [assetId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+  image     GenerationImage @relation(fields: [imageId], references: [id], onDelete: Cascade, onUpdate: Restrict)
+
+  @@index([state, readyAt, assetId], map: "ImgBedArchive_ready_idx")
 }
 
 model ImageStorageLocation {
