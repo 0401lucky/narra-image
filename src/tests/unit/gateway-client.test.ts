@@ -52,6 +52,7 @@ import {
   forwardGenerationQuery,
   isGatewayEnabled,
   runExternalGenerationViaGateway,
+  runThroughGateway,
 } from "@/lib/generation/gateway-client";
 
 const provider = {
@@ -112,6 +113,28 @@ describe("gateway-client", () => {
 
   afterEach(() => {
     vi.unstubAllGlobals();
+  });
+
+  it("GIF 签名交接断开不查一次库就退款或重发", async () => {
+    const transport = vi.fn(async () => { throw new Error("ack lost"); });
+    vi.stubGlobal("fetch", transport);
+    const response = await runThroughGateway({
+      apiKeyId: "key_GIF", userId: "user_GIF", endpoint: "images.generations",
+      jobId: "internal_gif", creditsSpent: 30,
+      provider: { channelId: "chan", channelModels: ["model"], defaultModel: "model", providerMode: "BUILT_IN" },
+      sourceImageUrls: [],
+      payload: {
+        count: 1, generationType: "TEXT_TO_IMAGE", model: "model", prompt: "animate", moderation: "auto",
+        outputFormat: "gif", quality: "auto", size: "auto",
+        gif: { gifFrameCount: 4, gifFrameDurationMs: 150, gifBaseCreditCost: 10, gifFrameCreditCost: 5,
+          gifRequestId: "internal_gif", gifRequestHash: "a".repeat(64) },
+      },
+    });
+    expect(response.status).toBe(504);
+    await expect(response.json()).resolves.toMatchObject({ generation_id: "internal_gif" });
+    expect(transport).toHaveBeenCalledOnce();
+    expect(mockFindUnique).not.toHaveBeenCalled();
+    expect(mockIncrementUpdate).not.toHaveBeenCalled();
   });
 
   it("isGatewayEnabled 读取开关", () => {

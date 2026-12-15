@@ -4,6 +4,8 @@ import gatewayEnvelopeContract from "../../../contracts/gateway/v1/envelope.json
 import envelopeScenarios from "../../../contracts/gateway/v1/scenarios/envelope.json";
 import {
   GATEWAY_ENDPOINTS,
+  GATEWAY_GIF_ENQUEUED_HEADER,
+  GATEWAY_GIF_NOT_ENQUEUED_HEADER,
   GATEWAY_SCHEMA_VERSION,
   GATEWAY_SIGNATURE_HEADER,
 } from "@/lib/generation/gateway-contract";
@@ -82,6 +84,19 @@ describe("gateway contract v1", () => {
       expect(sample).not.toHaveProperty("provider.apiKey");
       expect(sample).not.toHaveProperty("provider.baseUrl");
     }
+  });
+
+  it("GIF 快照正反例对齐 Images 入参及扣款", () => {
+    expect(gatewayEnvelopeContract.gif.enqueuedHeader).toBe(GATEWAY_GIF_ENQUEUED_HEADER);
+    expect(gatewayEnvelopeContract.gif.notEnqueuedHeader).toBe(GATEWAY_GIF_NOT_ENQUEUED_HEADER);
+    expect(envelopeScenarios.gif.valid.map(({ endpoint }) => endpoint)).toEqual(gatewayEnvelopeContract.gif.endpoints);
+    for (const sample of envelopeScenarios.gif.valid) {
+      const gif = sample.payload.gif;
+      expect(Object.keys(gif).sort()).toEqual([...gatewayEnvelopeContract.gif.required].sort());
+      expect(gif.gifRequestId).toBe(sample.jobId);
+      expect(sample.billing.creditsSpent).toBe(gif.gifBaseCreditCost + gif.gifFrameCount * gif.gifFrameCreditCost);
+    }
+    expect(envelopeScenarios.gif.invalid.map(({ name }) => name)).toContain("foreign endpoint");
   });
 
   it("非法场景样例覆盖签名/版本/媒体/计费边界", () => {

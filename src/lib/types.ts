@@ -8,6 +8,7 @@ export { legacyGenerationSizeMap } from "@/lib/generation/sizes";
 
 export type GenerationQuality = "auto" | "low" | "medium" | "high";
 export type GenerationOutputFormat = "png" | "jpeg" | "webp";
+export type ImagesOutputFormat = GenerationOutputFormat | "gif";
 export type GenerationModeration = "auto" | "low";
 
 export type UserRole = "user" | "admin";

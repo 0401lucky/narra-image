@@ -2,16 +2,19 @@ import "server-only";
 
 import { createHmac, randomUUID } from "node:crypto";
 
+import type { Prisma } from "@prisma/client";
 import { NextResponse } from "next/server";
 
 import { calculateGenerationCost } from "@/lib/credits";
 import { db } from "@/lib/db";
+import { lockApiGif, logApiGifUncertain, prepareApiGif, resolveExternalImageProvider, type ApiGifSnapshot } from "@/lib/generation/api-gif";
+import { lockImageReferenceEpoch } from "@/lib/storage/image-reference-lock";
+import { ApiTimeoutError } from "@/lib/api-errors";
 import { getEnv } from "@/lib/env";
 import { assertApiRateLimit } from "@/lib/api-config";
 import { persistGeneratedImage } from "@/lib/storage/persist-generated-image";
 import {
   generationChannelModelSnapshot,
-  getGenerationChannelForModel,
   type ResolvedChannel,
 } from "@/lib/providers/built-in-provider";
 import {
@@ -19,11 +22,13 @@ import {
   GATEWAY_SCHEMA_VERSION,
   GATEWAY_SIGNATURE_HEADER,
   GATEWAY_API_KEY_HEADER,
+  GATEWAY_GIF_NOT_ENQUEUED_HEADER,
+  GATEWAY_GIF_ENQUEUED_HEADER,
   type GatewayEndpoint,
 } from "@/lib/generation/gateway-contract";
 import type {
   GenerationModeration,
-  GenerationOutputFormat,
+  ImagesOutputFormat,
   GenerationQuality,
   GenerationSizeToken,
 } from "@/lib/types";
@@ -66,7 +71,8 @@ type GatewayPayload = {
   negativePrompt?: string | null;
   moderation: GenerationModeration;
   outputCompression?: number | null;
-  outputFormat: GenerationOutputFormat;
+  outputFormat: ImagesOutputFormat;
+  gif?: ApiGifSnapshot;
   quality: GenerationQuality;
   seed?: number | null;
   size: GenerationSizeToken;
@@ -97,9 +103,9 @@ type RunThroughGatewayInput = {
  * 预扣积分（与 legacy runExternalGeneration 的扣费语义一致）。
  * 网关模式下由 Next 完成扣费，Go 只把 creditsSpent 写入 job 记录。
  */
-async function prechargeCredits(userId: string, cost: number) {
+async function prechargeCredits(userId: string, cost: number, writer: Pick<Prisma.TransactionClient, "user"> = db) {
   if (cost <= 0) return;
-  const charged = await db.user.updateMany({
+  const charged = await writer.user.updateMany({
     where: { credits: { gte: cost }, id: userId },
     data: { credits: { decrement: cost } },
   });
@@ -113,6 +119,21 @@ async function refundCredits(userId: string, amount: number) {
   await db.user.update({
     where: { id: userId },
     data: { credits: { increment: amount } },
+  });
+}
+
+// A refunded precharge can never be used by a late Go INSERT. If Go has
+// consumed it, this DELETE affects nothing and the Worker owns the debit.
+async function refundGatewayGif(gif: NonNullable<ReturnType<typeof prepareApiGif>>) {
+  return db.$transaction(async (tx) => {
+    const { jobId, apiKeyId, userId } = gif.identity;
+    const deleted = await tx.gatewayGifPrecharge.deleteMany({
+      where: { jobId, apiKeyId, userId, requestHash: gif.intent.gifRequestHash, credits: gif.credits },
+    });
+    if (deleted.count && gif.credits > 0) {
+      await tx.user.update({ where: { id: userId }, data: { credits: { increment: gif.credits } } });
+    }
+    return deleted.count === 1;
   });
 }
 
@@ -195,9 +216,13 @@ export async function runThroughGateway(
       },
       body,
       signal: input.signal,
+      ...(input.payload.gif ? { redirect: "error" as const } : {}),
       cache: "no-store",
     });
   } catch {
+    if (input.payload.gif) {
+      return openAiErrorResponse(504, "GENERATION_WAIT_TIMEOUT", "GIF 交接结果未知，请凭任务 ID 查询，勿重复提交", input.jobId);
+    }
     // 连接失败、网关不可用或客户端中断统一按 DB 中 job 是否存在判定退款：
     // job 已存在（最常见是长等待中客户端断连）→ 任务继续执行不取消、不退款，返回查询语义；
     // job 未创建 → 退款并返回 502。禁止在不确定状态下无条件退款。
@@ -214,7 +239,7 @@ export async function runThroughGateway(
     );
   }
 
-  if (!response.ok) {
+  if (!response.ok && !input.payload.gif) {
     // Go 明确失败：按不确定状态判定是否退款（504 超时时 job 已创建，不退款）。
     const belongs = await gatewayJobBelongsTo(input.jobId, input.apiKeyId);
     if (!belongs) {
@@ -243,10 +268,19 @@ export async function runExternalGenerationViaGateway(input: {
 
   const env = getEnv();
   const requestedModel = input.input.model?.trim() || env.BUILTIN_PROVIDER_MODEL;
-  const provider: ResolvedChannel = await getGenerationChannelForModel(requestedModel);
+  if (input.input.outputFormat === "gif" &&
+      !((input.endpoint === "images.generations" && input.input.generationType === "text_to_image") ||
+        (input.endpoint === "images.edits" && input.input.generationType === "image_to_image"))) {
+    throw new Error("GIF 仅适用于 Images 生成与编辑");
+  }
+  const provider: ResolvedChannel = await resolveExternalImageProvider({
+    input: input.input, model: requestedModel, contractsV1: env.WORKER_CONTRACTS_V1_ENABLED,
+  });
   const model = input.input.model || provider.defaultModel;
   const count = input.input.count;
-  const cost = calculateGenerationCost({
+  const jobId = gatewayJobId();
+  const gif = prepareApiGif(input.input, provider, { userId: input.user.id, apiKeyId: input.apiKeyId, jobId, model });
+  const cost = gif?.credits ?? calculateGenerationCost({
     builtInCreditCost: provider.creditCost,
     count,
     providerMode: "built_in",
@@ -255,16 +289,31 @@ export async function runExternalGenerationViaGateway(input: {
   let charged = false;
   let forwarding = false;
   let outputReservation: ImageReservation | null = null;
-  const jobId = gatewayJobId();
   try {
     outputReservation = await reserveManagedImageOutputs({ ownerId: input.user.id, intentKey: `output:${jobId}`, count });
-    await prechargeCredits(input.user.id, cost);
+    let snapshot: ApiGifSnapshot | undefined;
+    if (gif) {
+      snapshot = await db.$transaction(async (tx) => {
+        await lockImageReferenceEpoch(tx);
+        const frozen = await lockApiGif(tx, gif);
+        await prechargeCredits(input.user.id, cost, tx);
+        await tx.gatewayGifPrecharge.create({ data: {
+          jobId, apiKeyId: input.apiKeyId, userId: input.user.id, credits: cost, requestHash: frozen.gifRequestHash, model,
+        } });
+        return frozen;
+      });
+    } else {
+      await prechargeCredits(input.user.id, cost);
+    }
     charged = true;
 
     const sourceImageUrls = input.input.sourceImages?.length
       ? await uploadSourceImages(input.input.sourceImages, input.user.id)
       : [];
 
+    if (gif && input.signal?.aborted) {
+      throw new ApiTimeoutError("GIF 请求在交接前已取消", { code: "GENERATION_WAIT_TIMEOUT", jobId });
+    }
     forwarding = true;
     const response = await runThroughGateway({
       apiKeyId: input.apiKeyId,
@@ -281,6 +330,7 @@ export async function runExternalGenerationViaGateway(input: {
       sourceImageUrls,
       payload: {
         count,
+        gif: snapshot,
         generationType:
           input.input.generationType === "image_to_image"
             ? "IMAGE_TO_IMAGE"
@@ -301,7 +351,25 @@ export async function runExternalGenerationViaGateway(input: {
       },
       signal: input.signal,
     });
-    if (!response.ok && !(await gatewayJobBelongsTo(jobId, input.apiKeyId))) {
+    if (gif) {
+      const notEnqueued = response.headers.get(GATEWAY_GIF_NOT_ENQUEUED_HEADER) === jobId;
+      const enqueued = response.headers.get(GATEWAY_GIF_ENQUEUED_HEADER) === jobId;
+      if (notEnqueued && !enqueued && !response.ok) {
+        if (await refundGatewayGif(gif)) {
+          await closeManagedImageReservation(outputReservation).catch(() => undefined);
+        }
+      } else if (!enqueued) {
+        // A proxy error or old gateway's generic status is not proof of
+        // success or rejection. Keep the debit and expose the recovery ID.
+        void response.body?.cancel().catch(() => undefined);
+        logApiGifUncertain(jobId, "gateway_relay");
+        return openAiErrorResponse(504, "GENERATION_WAIT_TIMEOUT", "GIF 交接结果未知，请凭任务 ID 查询，勿重复提交", jobId);
+      }
+      const headers = new Headers(response.headers);
+      headers.delete(GATEWAY_GIF_NOT_ENQUEUED_HEADER);
+      headers.delete(GATEWAY_GIF_ENQUEUED_HEADER);
+      return new Response(response.body, { status: response.status, headers });
+    } else if (!response.ok && !(await gatewayJobBelongsTo(jobId, input.apiKeyId))) {
       await closeManagedImageReservation(outputReservation).catch(() => undefined);
     }
     return response;
@@ -309,7 +377,22 @@ export async function runExternalGenerationViaGateway(input: {
     // 预扣后、转发前失败（如参考图上传失败）需补偿退款。
     // Once forwarding starts, runThroughGateway owns compensation. A later
     // database/read failure must not refund a response it already compensated.
-    if (charged && !forwarding) {
+    if (gif && forwarding) {
+      logApiGifUncertain(jobId, "gateway_compensation");
+      throw new ApiTimeoutError("GIF 交接结果未知，请凭任务 ID 查询，勿重复提交", {
+        code: "GENERATION_WAIT_TIMEOUT", jobId,
+      });
+    }
+    if (gif) {
+      // Includes a possibly committed precharge transaction whose reply was lost.
+      // No signed envelope has been forwarded yet, so it is safe to consume it.
+      try {
+        await refundGatewayGif(gif);
+      } catch {
+        logApiGifUncertain(jobId, "gateway_compensation");
+        throw new ApiTimeoutError("GIF 预扣状态待核对，请保留任务 ID", { code: "GENERATION_WAIT_TIMEOUT", jobId });
+      }
+    } else if (charged && !forwarding) {
       await refundCredits(input.user.id, cost);
     }
     await closeManagedImageReservation(outputReservation).catch(() => undefined);

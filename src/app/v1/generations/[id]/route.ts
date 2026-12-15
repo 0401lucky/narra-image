@@ -30,12 +30,21 @@ export async function GET(
         id,
       },
       include: {
-        images: { include: imageAvailabilityInclude, orderBy: { createdAt: "asc" } },
+        images: { include: imageAvailabilityInclude, orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
       },
     });
 
     if (!job) {
-      throw new Error("生成任务不存在");
+      const pending = await db.gatewayGifPrecharge.findFirst({
+        where: { jobId: id, apiKeyId: auth.apiKey.id, userId: auth.user.id },
+      });
+      if (pending) {
+        return NextResponse.json({
+          id, created: unixSeconds(pending.createdAt), model: pending.model,
+          object: "image.generation", status: "pending", error: null, images: [],
+        });
+      }
+      return openAiError(Object.assign(new Error("生成任务不存在"), { status: 404, code: "GENERATION_NOT_FOUND" }));
     }
 
     return NextResponse.json({

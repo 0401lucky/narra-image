@@ -18,6 +18,7 @@ type GifChannel = Pick<ResolvedChannel,
 export type GifIntent = GifQuote & { userId: string; gifRequestHash: string; model: string };
 
 export class GifAdmissionError extends Error {
+  readonly status = 409;
   constructor(readonly code: "GIF_QUOTE_CHANGED" | "GIF_REQUEST_CONFLICT" = "GIF_QUOTE_CHANGED") {
     super(code === "GIF_REQUEST_CONFLICT"
       ? "此 GIF 请求已使用，请检查生成历史后重新提交"
@@ -57,7 +58,7 @@ export async function readGifReplay(
     include: { images: { include: imageAvailabilityInclude }, videos: true },
   });
   if (!job) return null;
-  if (job.gifRequestHash !== intent.gifRequestHash || job.studioHiddenAt) {
+  if (job.clientSource !== "WEB" || job.gifRequestHash !== intent.gifRequestHash || job.studioHiddenAt) {
     throw new GifAdmissionError("GIF_REQUEST_CONFLICT");
   }
   return (await projectGenerationSourceUrls([job], reader))[0];
@@ -88,10 +89,11 @@ export function getGifTariff(intent: GifIntent, channel: GifChannel | null) {
 /** Under the existing epoch lock, hold the tariff row until the debit commits.
  * No external calls while holding this lock. A concurrent edit either wins
  * first (stale quote) or takes effect for the next job. */
-export async function lockGifTariff(tx: Prisma.TransactionClient, intent: GifIntent) {
+export async function lockGifTariff(tx: Prisma.TransactionClient, intent: GifIntent, requireDefaultFrames = false) {
   const [channel] = await tx.$queryRaw<GifChannel[]>`
     SELECT id, "defaultModel", models, "creditCost", "gifModels", "gifFrameCount", "gifFrameCreditCost"
     FROM "ProviderChannel" WHERE id = ${intent.channelId} AND "isActive" FOR SHARE
   `;
+  if (requireDefaultFrames && channel?.gifFrameCount !== intent.gifQuotedFrameCount) throw new GifAdmissionError();
   return getGifTariff(intent, channel ?? null);
 }

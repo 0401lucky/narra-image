@@ -25,3 +25,13 @@ export class ApiTimeoutError extends Error {
     this.jobId = options.jobId;
   }
 }
+
+export class ApiImageResponseError extends Error {
+  readonly status = 400;
+
+  constructor(readonly jobId: string, readonly code: "GENERATION_IMAGE_B64_FAILED" | "IMAGE_UNAVAILABLE") {
+    super(code === "GENERATION_IMAGE_B64_FAILED"
+      ? "无法返回 b64_json，请用 generation_id 查询原图 URL"
+      : "生成图片暂不可用，请用 generation_id 查询");
+  }
+}

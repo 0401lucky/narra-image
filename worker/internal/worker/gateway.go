@@ -63,21 +63,22 @@ type gatewayProvider struct {
 }
 
 type gatewayPayload struct {
-	Count             int     `json:"count"`
-	GenerationType    string  `json:"generationType"`
-	Model             string  `json:"model"`
-	Prompt            string  `json:"prompt"`
-	NegativePrompt    *string `json:"negativePrompt"`
-	Moderation        string  `json:"moderation"`
-	OutputCompression *int    `json:"outputCompression"`
-	OutputFormat      string  `json:"outputFormat"`
-	Quality           string  `json:"quality"`
-	Seed              *int    `json:"seed"`
-	Size              string  `json:"size"`
-	ResponseFormat    string  `json:"responseFormat,omitempty"`
-	Stream            bool    `json:"stream,omitempty"`
-	ToolChoice        any     `json:"toolChoice"`
-	Tools             []any   `json:"tools"`
+	Gif               *gatewayGifSnapshot `json:"gif,omitempty"`
+	Count             int                 `json:"count"`
+	GenerationType    string              `json:"generationType"`
+	Model             string              `json:"model"`
+	Prompt            string              `json:"prompt"`
+	NegativePrompt    *string             `json:"negativePrompt"`
+	Moderation        string              `json:"moderation"`
+	OutputCompression *int                `json:"outputCompression"`
+	OutputFormat      string              `json:"outputFormat"`
+	Quality           string              `json:"quality"`
+	Seed              *int                `json:"seed"`
+	Size              string              `json:"size"`
+	ResponseFormat    string              `json:"responseFormat,omitempty"`
+	Stream            bool                `json:"stream,omitempty"`
+	ToolChoice        any                 `json:"toolChoice"`
+	Tools             []any               `json:"tools"`
 }
 
 func gatewaySignature(secret string, body []byte) string {
@@ -147,8 +148,8 @@ func (w *Worker) validateGatewayEnvelope(env *gatewayEnvelope) error {
 	if env.Payload.Count < 1 || env.Payload.Count > ImageMaxOutputCount {
 		return errors.New("payload.count 必须为 1 到 4")
 	}
-	if strings.EqualFold(strings.TrimSpace(env.Payload.OutputFormat), "gif") {
-		return errors.New("开放 API 暂不支持 GIF 输出")
+	if strings.EqualFold(strings.TrimSpace(env.Payload.OutputFormat), "gif") && env.Payload.OutputFormat != "gif" {
+		return errors.New("payload.outputFormat 必须为 gif")
 	}
 	if strings.TrimSpace(env.Payload.Model) == "" {
 		return errors.New("payload.model 必填")
@@ -159,7 +160,7 @@ func (w *Worker) validateGatewayEnvelope(env *gatewayEnvelope) error {
 	if env.Payload.GenerationType != "TEXT_TO_IMAGE" && env.Payload.GenerationType != "IMAGE_TO_IMAGE" {
 		return errors.New("payload.generationType 非法")
 	}
-	return nil
+	return w.validateGatewayGif(env)
 }
 
 // gatewayEndpointHandler 绑定单个内部网关端点；envelope.endpoint 必须与路径一致。
@@ -191,6 +192,9 @@ func (w *Worker) gatewayEndpointHandler(expected string) http.HandlerFunc {
 			return
 		}
 		if err := w.validateGatewayEnvelope(&env); err != nil {
+			if env.Payload.Gif != nil && gatewayGifRequestID.MatchString(env.JobID) {
+				writer.Header().Set(gatewayGifNotEnqueuedHeader, env.JobID)
+			}
 			w.logger.Warn("网关 envelope 校验失败", "event", "gateway_envelope_invalid", "endpoint", env.Endpoint, "error", err)
 			w.writeGatewayOpenAiError(writer, http.StatusBadRequest, "GATEWAY_ENVELOPE_INVALID", err.Error(), "")
 			return
@@ -201,8 +205,25 @@ func (w *Worker) gatewayEndpointHandler(expected string) http.HandlerFunc {
 
 		job, err := w.ensureGatewayJob(ctx, env)
 		if err != nil {
+			if errors.Is(err, errGatewayGifNotEnqueued) {
+				writer.Header().Set(gatewayGifNotEnqueuedHeader, env.JobID)
+				w.writeGatewayOpenAiError(writer, http.StatusConflict, "GIF_QUOTE_CHANGED", err.Error(), env.JobID)
+				return
+			}
+			if errors.Is(err, errGatewayJobConflict) {
+				if env.Payload.Gif != nil {
+					writer.Header().Set(gatewayGifNotEnqueuedHeader, env.JobID)
+					w.writeGatewayOpenAiError(writer, http.StatusConflict, "GIF_REQUEST_CONFLICT", err.Error(), env.JobID)
+				} else {
+					w.writeGatewayOpenAiError(writer, http.StatusServiceUnavailable, "GATEWAY_UNAVAILABLE", "生成网关暂不可用", env.JobID)
+				}
+				return
+			}
 			var imageError ImageStorageError
 			if errors.As(err, &imageError) {
+				if env.Payload.Gif != nil {
+					writer.Header().Set(gatewayGifNotEnqueuedHeader, env.JobID)
+				}
 				failure := imageAdmissionFailure(err)
 				status := http.StatusServiceUnavailable
 				if failure.Code == errorImageQuotaExceeded {
@@ -216,6 +237,9 @@ func (w *Worker) gatewayEndpointHandler(expected string) http.HandlerFunc {
 			return
 		}
 
+		if env.Payload.Gif != nil {
+			writer.Header().Set(gatewayGifEnqueuedHeader, env.JobID)
+		}
 		result, err := w.waitForGatewayJob(ctx, job.ID, w.cfg.GatewayWaitTimeout, w.cfg.GatewayPollInterval)
 		if err != nil {
 			if errors.Is(err, errGatewayWaitTimeout) {

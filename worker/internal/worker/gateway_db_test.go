@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -177,6 +178,144 @@ SELECT "workerManaged", "clientSource", model FROM "GenerationJob" WHERE id = $1
 		}
 		if _, err := worker.ensureGatewayJob(ctx, validEnv("gw_job_c", "gw_key_d", "gw_user_c")); !errors.Is(err, errGatewayJobConflict) {
 			t.Fatalf("expected conflict, got %v", err)
+		}
+	})
+
+	t.Run("GIF admission consumes one durable precharge and isolates replay", func(t *testing.T) {
+		reset()
+		const owner, key = "gw_gif_user", "gw_gif_key"
+		insertUser(owner)
+		insertAPIKey(key, owner)
+		insertAPIKey("gw_gif_other", owner)
+		if _, err := pool.Exec(ctx, `
+INSERT INTO "ProviderChannel" (id, name, slug, "baseUrl", "apiKeyEncrypted", "defaultModel", "gifModels", "creditCost", "gifFrameCreditCost", "updatedAt")
+VALUES ('gw_gif_channel', 'test', 'gw-gif-channel', 'https://example.test', 'unused', 'gpt-image-2', ARRAY['gpt-image-2'], 10, 5, CURRENT_TIMESTAMP)
+`); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _, _ = pool.Exec(ctx, `DELETE FROM "ProviderChannel" WHERE id='gw_gif_channel'`) })
+		makeGIF := func(id string) gatewayEnvelope {
+			env := validEnv(id, key, owner)
+			env.Provider.ChannelID = "gw_gif_channel"
+			env.Billing.CreditsSpent = 50
+			env.Payload.OutputFormat = "gif"
+			base, frame := 10, 5
+			env.Payload.Gif = &gatewayGifSnapshot{FrameCount: 8, FrameDurationMs: 100, BaseCreditCost: &base,
+				FrameCreditCost: &frame, RequestID: env.JobID, RequestHash: strings.Repeat("a", 64)}
+			return env
+		}
+		precharge := func(e gatewayEnvelope) {
+			t.Helper()
+			_, err := pool.Exec(ctx, `
+WITH debit AS (UPDATE "User" SET credits=credits-$4 WHERE id=$2 RETURNING id)
+INSERT INTO "GatewayGifPrecharge" ("jobId","userId","apiKeyId",credits,"requestHash",model)
+SELECT $1,id,$3,$4,$5,$6 FROM debit
+`, e.JobID, e.Auth.UserID, e.Auth.APIKeyID, e.Billing.CreditsSpent, e.Payload.Gif.RequestHash, e.Payload.Model)
+			if err != nil {
+				t.Fatal(err)
+			}
+		}
+		env := makeGIF("820bb647-01fe-4c05-8adb-4c2473e9e001")
+		precharge(env)
+		pending, err := worker.queryGatewayJob(ctx, env.JobID, key)
+		if err != nil || pending.Status != "PENDING" {
+			t.Fatalf("own pending debit not queryable: %+v, %v", pending, err)
+		}
+		if _, err := worker.queryGatewayJob(ctx, env.JobID, "gw_gif_other"); !errors.Is(err, errGatewayJobNotFound) {
+			t.Fatalf("pending debit visible to another key: %v", err)
+		}
+		var wg sync.WaitGroup
+		errs := make(chan error, 2)
+		for i := 0; i < 2; i++ {
+			wg.Add(1)
+			go func() { defer wg.Done(); _, err := worker.ensureGatewayJob(ctx, env); errs <- err }()
+		}
+		wg.Wait()
+		close(errs)
+		for replayErr := range errs {
+			if replayErr != nil {
+				t.Fatal(replayErr)
+			}
+		}
+
+		var frames, duration, credits, pendingCount, balance int
+		if err := pool.QueryRow(ctx, `
+SELECT "gifFrameCount", "gifFrameDurationMs", "creditsSpent",
+(SELECT count(*) FROM "GatewayGifPrecharge" WHERE "jobId"=$1),
+(SELECT credits FROM "User" WHERE id=$2)
+FROM "GenerationJob" WHERE id=$1
+`, env.JobID, owner).Scan(&frames, &duration, &credits, &pendingCount, &balance); err != nil {
+			t.Fatal(err)
+		}
+		if frames != 8 || duration != 100 || credits != 50 || pendingCount != 0 || balance != 50 {
+			t.Fatalf("wrong GIF snapshot or double debit: %d %d %d %d %d", frames, duration, credits, pendingCount, balance)
+		}
+
+		if _, err := pool.Exec(ctx, `UPDATE "ProviderChannel" SET "gifFrameCreditCost"=6 WHERE id='gw_gif_channel'`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := worker.ensureGatewayJob(ctx, env); err != nil {
+			t.Fatalf("replay used live price: %v", err)
+		}
+		conflict := env
+		conflict.Payload.Gif = new(gatewayGifSnapshot)
+		*conflict.Payload.Gif = *env.Payload.Gif
+		conflict.Payload.Gif.RequestHash = strings.Repeat("b", 64)
+		if _, err := worker.ensureGatewayJob(ctx, conflict); !errors.Is(err, errGatewayJobConflict) {
+			t.Fatalf("wrong digest accepted: %v", err)
+		}
+		conflict = env
+		conflict.Auth.APIKeyID = "gw_gif_other"
+		if _, err := worker.ensureGatewayJob(ctx, conflict); !errors.Is(err, errGatewayJobConflict) {
+			t.Fatalf("different key accepted: %v", err)
+		}
+
+		late := makeGIF("820bb647-01fe-4c05-8adb-4c2473e9e002")
+		precharge(late)
+		if _, err := worker.ensureGatewayJob(ctx, late); !errors.Is(err, errGatewayGifNotEnqueued) {
+			t.Fatalf("stale price accepted: %v", err)
+		}
+		if _, err := pool.Exec(ctx, `
+WITH removed AS (DELETE FROM "GatewayGifPrecharge" WHERE "jobId"=$1 RETURNING "userId", credits)
+UPDATE "User" u SET credits=u.credits+removed.credits FROM removed WHERE u.id=removed."userId"
+`, late.JobID); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := pool.Exec(ctx, `UPDATE "ProviderChannel" SET "gifFrameCreditCost"=5 WHERE id='gw_gif_channel'`); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := worker.ensureGatewayJob(ctx, late); !errors.Is(err, errGatewayGifNotEnqueued) {
+			t.Fatalf("late submission spent refunded debit: %v", err)
+		}
+		racing := makeGIF("820bb647-01fe-4c05-8adb-4c2473e9e003")
+		precharge(racing)
+		outcome := make(chan error, 1)
+		go func() { _, err := worker.ensureGatewayJob(ctx, racing); outcome <- err }()
+		refund, err := pool.Exec(ctx, `
+WITH removed AS (DELETE FROM "GatewayGifPrecharge" WHERE "jobId"=$1 RETURNING "userId", credits)
+UPDATE "User" u SET credits=u.credits+removed.credits FROM removed WHERE u.id=removed."userId"
+`, racing.JobID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		enqueueErr := <-outcome
+		switch refund.RowsAffected() {
+		case 1:
+			if !errors.Is(enqueueErr, errGatewayGifNotEnqueued) {
+				t.Fatalf("refunded and enqueued: %v", enqueueErr)
+			}
+		case 0:
+			if enqueueErr != nil {
+				t.Fatalf("neither charged job nor refund: %v", enqueueErr)
+			}
+		default:
+			t.Fatal("refunded more than once")
+		}
+		if _, err := pool.Exec(ctx, `DELETE FROM "ApiKey" WHERE id=$1`, key); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := worker.queryGatewayJob(ctx, env.JobID, "gw_gif_other"); !errors.Is(err, errGatewayJobNotFound) {
+			t.Fatalf("orphan GIF visible to other key: %v", err)
 		}
 	})
 

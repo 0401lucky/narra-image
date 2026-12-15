@@ -140,7 +140,7 @@ SELECT i.id, i.url, i.width, i.height,
        ELSE 'available' END,
   a.id, a."publicToken", COALESCE(i."mediaStorage", ''), COALESCE(i."storageKey", '')
 FROM "GenerationImage" i LEFT JOIN "ImageAsset" a ON a.id=i."mediaAssetId"
-WHERE i."jobId"=$1 ORDER BY i."createdAt" ASC
+WHERE i."jobId"=$1 ORDER BY i."createdAt" ASC, i.id ASC
 `, jobID)
 	if err != nil {
 		return nil, err

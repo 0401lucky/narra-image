@@ -5,6 +5,8 @@
 export const GATEWAY_SCHEMA_VERSION = 1;
 export const GATEWAY_SIGNATURE_HEADER = "X-Gateway-Signature";
 export const GATEWAY_API_KEY_HEADER = "X-Gateway-Api-Key";
+export const GATEWAY_GIF_ENQUEUED_HEADER = "X-Gateway-Gif-Enqueued";
+export const GATEWAY_GIF_NOT_ENQUEUED_HEADER = "X-Gateway-Gif-Not-Enqueued";
 
 export type GatewayEndpoint =
   | "images.generations"
