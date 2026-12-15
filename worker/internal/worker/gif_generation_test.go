@@ -98,13 +98,15 @@ func gifProviderFixture(base string) ProviderConfig {
 }
 
 func TestGenerateAnimatedGIFTextAndEditPreserveOriginal(t *testing.T) {
-	// Four requested frames are a hint. Valid files with a different number
+	// Requested frames are a hint. Valid files with a different number
 	// of frames are stored, not rejected, re-encoded or charged a second time.
 	original := workerGIFBytes(t, 3)
 	for _, kind := range []string{"TEXT_TO_IMAGE", "IMAGE_TO_IMAGE"} {
 		t.Run(kind, func(t *testing.T) {
 			job := gifJobFixture()
 			job.GenerationType = kind
+			job.GIFFrameCount.Int32 = 8
+			job.GIFFrameDurationMs = sql.NullInt32{Int32: 200, Valid: true}
 			var posts, reads atomic.Int32
 			edit := kind == "IMAGE_TO_IMAGE"
 			if edit {
@@ -128,7 +130,7 @@ func TestGenerateAnimatedGIFTextAndEditPreserveOriginal(t *testing.T) {
 				item := map[string]any{"mime_type": "image/gif", "animated": true, "width": 999, "height": 999}
 				if edit {
 					if r.URL.Path != "/images/edits" || r.ParseMultipartForm(1024) != nil ||
-						r.FormValue("frame_count") != "4" || r.FormValue("n") != "1" ||
+						r.FormValue("frame_count") != "8" || r.FormValue("frame_duration_ms") != "200" || r.FormValue("n") != "1" ||
 						r.FormValue("output_format") != "gif" || r.FormValue("stream") != "false" ||
 						r.FormValue("output_compression") != "" || len(r.MultipartForm.File["image"]) != 1 {
 						t.Errorf("incorrect GIF edit request: %s", r.URL.Path)
@@ -137,7 +139,7 @@ func TestGenerateAnimatedGIFTextAndEditPreserveOriginal(t *testing.T) {
 				} else {
 					var fields map[string]any
 					if r.URL.Path != "/images/generations" || json.NewDecoder(r.Body).Decode(&fields) != nil ||
-						fields["frame_count"] != float64(4) || fields["n"] != float64(1) ||
+						fields["frame_count"] != float64(8) || fields["frame_duration_ms"] != float64(200) || fields["n"] != float64(1) ||
 						fields["output_format"] != "gif" || fields["stream"] != false || fields["output_compression"] != nil {
 						t.Errorf("incorrect GIF generation request: %s", r.URL.Path)
 					}
@@ -178,6 +180,7 @@ func TestGIFAdmissionPrecedesIO(t *testing.T) {
 		"compression":      func(j *GenerationJob) { j.OutputCompression.Valid = true },
 		"missing-snapshot": func(j *GenerationJob) { j.GIFFrameCount.Valid = false },
 		"invalid-snapshot": func(j *GenerationJob) { j.GIFFrameCount.Int32 = 25 },
+		"invalid-delay":    func(j *GenerationJob) { j.GIFFrameDurationMs = sql.NullInt32{Int32: 151, Valid: true} },
 	} {
 		t.Run(name, func(t *testing.T) {
 			job := gifJobFixture()

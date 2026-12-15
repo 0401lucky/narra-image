@@ -53,6 +53,8 @@ export type GenerationItem = {
   negativePrompt?: string | null;
   outputCompression?: number | null;
   outputFormat?: string;
+  gifFrameCount?: number | null;
+  gifFrameDurationMs?: number | null;
   prompt: string;
   providerChannelId?: string | null;
   providerMode: "built_in" | "custom";
@@ -109,6 +111,7 @@ export type StudioOutputFormat = GenerationOutputFormat | "gif";
 export type StudioGifQuote = {
   base: number;
   frames: number;
+  frameDurationMs: number;
   perFrame: number;
   total: number;
 };

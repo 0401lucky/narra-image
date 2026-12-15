@@ -172,17 +172,18 @@ INSERT INTO "GenerationJob" (
 INSERT INTO "GenerationJob" (
   id, "userId", "workerManaged", "contractVersion", "handoffState",
   "providerMode", "providerChannelId", model, prompt, size, count, "creditsSpent",
-  "outputFormat", "gifFrameCount", "gifBaseCreditCost", "gifFrameCreditCost",
+  "outputFormat", "gifFrameCount", "gifFrameDurationMs", "gifBaseCreditCost", "gifFrameCreditCost",
   "gifRequestId", "gifRequestHash", "updatedAt"
 ) VALUES (
   'db_gif_job', 'db_gif_user', true, 1, 'NOT_STARTED',
   'BUILT_IN', 'channel-1', 'gpt-image-2.6', 'db prompt', 'auto', 1, 30,
-  'gif', 4, 10, 5, '00000000-0000-4000-a000-000000000001', repeat('a', 64), CURRENT_TIMESTAMP
+  'gif', 4, 200, 10, 5, '00000000-0000-4000-a000-000000000001', repeat('a', 64), CURRENT_TIMESTAMP
 )`); err != nil {
 				t.Fatal(err)
 			}
 			job, claimed, err := w.claimJob(ctx)
-			if err != nil || !claimed || !job.GIFFrameCount.Valid || job.GIFFrameCount.Int32 != 4 || job.OutputFormat != "gif" {
+			if err != nil || !claimed || !job.GIFFrameCount.Valid || job.GIFFrameCount.Int32 != 4 || job.OutputFormat != "gif" ||
+				!job.GIFFrameDurationMs.Valid || job.GIFFrameDurationMs.Int32 != 200 {
 				t.Fatalf("failed to claim GIF with its quote: claimed=%v frames=%v err=%v", claimed, job.GIFFrameCount, err)
 			}
 			if err := w.markJobSubmitting(ctx, job); err != nil {

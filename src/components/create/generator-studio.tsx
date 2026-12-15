@@ -64,6 +64,7 @@ import type {
   ReferenceImage,
   SavedProviderInfo,
   StudioOutputFormat,
+  StudioGifQuote,
   StudioTurnstile,
   ViewerUser,
 } from "./types";
@@ -136,6 +137,7 @@ type CustomProviderSubmitResult = {
 };
 
 type GenerateSnapshot = {
+  gifQuote: StudioGifQuote | null;
   challenge: { token: string | null; revision: number };
   needsTurnstile: boolean;
   count: number;
@@ -272,6 +274,8 @@ function StudioWorkspace({
   const [sizeState, setSizeState] = useState<SizeControlState>(DEFAULT_SIZE_CONTROL_STATE);
   const [quality, setQuality] = useState<GenerationQuality>("auto");
   const [outputFormat, setOutputFormat] = useState<StudioOutputFormat>("png");
+  const [gifFrames, setGifFrames] = useState<number | null>(null);
+  const [gifFrameDurationMs, setGifFrameDurationMs] = useState<number | null>(null);
   const [outputCompression, setOutputCompression] = useState(100);
   const [moderation, setModeration] = useState<GenerationModeration>("auto");
   const [count, setCount] = useState(1);
@@ -419,6 +423,7 @@ function StudioWorkspace({
   const savedProviderConfigured = Boolean(savedProvider);
   const gifQuote = getStudioGifQuote(
     providerMode, selectedChannel?.id === selectedChannelId ? selectedChannel : null, model,
+    gifFrames, gifFrameDurationMs,
   );
   const isGif = outputFormat === "gif";
   const outputCount = isGif ? 1 : count;
@@ -544,6 +549,7 @@ function StudioWorkspace({
 
   function handleChannelChange(newChannelId: string) {
     setSelectedChannelId(newChannelId);
+    setGifFrames(null);
     const ch = channels.find((item) => item.id === newChannelId);
     if (ch && !ch.models.includes(model)) {
       setModel(ch.defaultModel);
@@ -621,9 +627,7 @@ function StudioWorkspace({
 
   async function submitSnapshot(snapshot: GenerateSnapshot, retryId?: string) {
     if (submitPendingRef.current) return;
-    const quote = snapshot.outputFormat === "gif" ? getStudioGifQuote(
-      snapshot.providerMode, channels.find((ch) => ch.id === snapshot.selectedChannelId), snapshot.model,
-    ) : null;
+    const quote = snapshot.gifQuote;
     if (snapshot.outputFormat === "gif" && (!quote || snapshot.count !== 1)) {
       setError(GIF_UNAVAILABLE);
       return;
@@ -639,12 +643,13 @@ function StudioWorkspace({
     setSubmission({ retryId });
     setError(null);
 
-    const gifKey = quote ? gifIntentKey(snapshot, retryId) : null;
+    const gifKey = quote ? gifIntentKey(snapshot, quote, retryId) : null;
     let submitted = false;
     try {
       const gifRequest = quote && gifKey ? {
         gifQuotedCredits: quote.total,
         gifQuotedFrameCount: quote.frames,
+        gifFrameDurationMs: quote.frameDurationMs,
         gifRequestId: unresolvedGifs.current.get(gifKey) ?? crypto.randomUUID(),
       } : null;
       if (gifRequest && gifKey) unresolvedGifs.current.set(gifKey, gifRequest.gifRequestId);
@@ -806,6 +811,7 @@ function StudioWorkspace({
       challenge: { ...challengeRef.current },
       needsTurnstile,
       count: outputCount,
+      gifQuote: isGif ? gifQuote : null,
       customProvider: customResult.payload,
       generationType: autoGenerationType,
       model: activeModel,
@@ -835,7 +841,8 @@ function StudioWorkspace({
       return;
     }
     setError(null);
-    if (target.outputFormat === "gif" && !getGifHistoryQuote(target, channels, providerMode)) {
+    const retryQuote = getGifHistoryQuote(target, channels, providerMode);
+    if (target.outputFormat === "gif" && !retryQuote) {
       setError(GIF_UNAVAILABLE);
       return;
     }
@@ -870,6 +877,7 @@ function StudioWorkspace({
       challenge: { ...challengeRef.current },
       needsTurnstile,
       count: config.count,
+      gifQuote: retryQuote,
       customProvider: customResult.payload,
       generationType: retryGenerationType,
       model: retryModel,
@@ -965,6 +973,8 @@ function StudioWorkspace({
     setSizeState(deriveSizeControlState(config.size, sizeState.alignMultiple16));
     setQuality(config.quality);
     setOutputFormat(config.outputFormat);
+    setGifFrames(generation.gifFrameCount ?? null);
+    setGifFrameDurationMs(generation.gifFrameDurationMs ?? null);
     setOutputCompression(config.outputCompression);
     setModeration(config.moderation);
     setModel(nextModel);
@@ -1222,6 +1232,8 @@ function StudioWorkspace({
               onToggleAlignMultiple16={(enabled) => setSizeState((current) => toggleAlignMultiple16(current, enabled))}
               count={outputCount}
               gifQuote={gifQuote}
+              onChangeGifFrames={setGifFrames}
+              onChangeGifFrameDurationMs={setGifFrameDurationMs}
               onChangeCount={setCount}
               unitCreditCost={unitCreditCost}
               totalCreditCost={totalCreditCost}

@@ -105,6 +105,36 @@ describe("创作台单张 GIF", () => {
     expect(submit()).toHaveTextContent("免积分");
   });
 
+  it("按渠道默认帧数展示动画，时长只影响每轮时间，改参数后独立提交", async () => {
+    const send = vi.fn<typeof fetch>().mockRejectedValue(new TypeError("offline"));
+    vi.stubGlobal("fetch", send);
+    render(studio([channel, { ...channel, id: "second", gifFrameCount: 6 }]));
+    const formats = openFormats();
+    expect(screen.queryByLabelText("GIF 目标帧数")).toBeNull();
+    fireEvent.click(formats.getByRole("button", { name: "GIF" }));
+    const frames = screen.getByLabelText("GIF 目标帧数");
+    const duration = screen.getByLabelText("GIF 每帧时长（毫秒）");
+    expect(frames).toHaveValue("4");
+    expect(duration).toHaveValue("150");
+    expect(screen.getByText("每轮约 0.6 秒")).toBeInTheDocument();
+    fireEvent.change(frames, { target: { value: "8" } });
+    expect(submit()).toHaveTextContent("50 积分");
+    fireEvent.click(submit());
+    await screen.findByText(/尚未确认 GIF 提交结果/);
+    fireEvent.change(duration, { target: { value: "250" } });
+    expect(screen.getByText("每轮约 2 秒")).toBeInTheDocument();
+    expect(screen.getByText("10 + 8 × 5 = 50 积分")).toBeInTheDocument();
+    fireEvent.click(submit());
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(2));
+    const [first, next] = send.mock.calls.map(([, init]) => JSON.parse(String(init?.body)));
+    expect(next).toMatchObject({ gifFrameDurationMs: 250, gifQuotedFrameCount: 8, gifQuotedCredits: 50 });
+    expect(next.gifRequestId).not.toBe(first.gifRequestId);
+    fireEvent.change(screen.getByLabelText("渠道"), { target: { value: "second" } });
+    expect(frames).toHaveValue("6");
+    fireEvent.click(formats.getByRole("button", { name: "PNG" }));
+    expect(screen.queryByLabelText("GIF 每帧时长（毫秒）")).toBeNull();
+  });
+
   it("文生图明确传一次请求报价；丢失回执重试沿用原 ID，确认收到后新生成有新 ID", async () => {
     const send = vi.fn<typeof fetch>()
       .mockRejectedValueOnce(new TypeError("offline"))
@@ -185,7 +215,7 @@ describe("创作台单张 GIF", () => {
     expect(first).toBeInstanceOf(FormData);
     expect(Object.fromEntries(first.entries())).toMatchObject({
       outputFormat: "gif", generationType: "image_to_image", referenceImageUrls: "/media/opaque",
-      count: "1", gifQuotedCredits: "30", gifQuotedFrameCount: "4", gifRequestId: expect.any(String),
+      count: "1", gifQuotedCredits: "30", gifQuotedFrameCount: "4", gifFrameDurationMs: "150", gifRequestId: expect.any(String),
     });
     expect(first.has("outputCompression")).toBe(false);
     page.rerender(studio([{ ...channel, gifFrameCount: 6 }], [source]));
@@ -201,15 +231,20 @@ describe("创作台单张 GIF", () => {
   it("复用与重新生成保留 GIF 格式和原渠道，按现价重新报价", async () => {
     const send = vi.fn<typeof fetch>().mockResolvedValueOnce(ok("retry"));
     vi.stubGlobal("fetch", send);
-    render(studio([off, { ...channel, gifFrameCreditCost: 8 }], [{ ...gif, status: "failed", images: [] }]));
+    render(studio([off, { ...channel, gifFrameCreditCost: 8 }], [
+      { ...gif, gifFrameCount: 6, gifFrameDurationMs: 200, status: "failed", images: [] },
+    ]));
     fireEvent.click(screen.getByRole("button", { name: "复用参数" }));
     expect(screen.getByLabelText("渠道")).toHaveValue("ch-gif");
-    expect(submit()).toHaveTextContent("42 积分");
+    expect(submit()).toHaveTextContent("58 积分");
+    expect(screen.getByLabelText("GIF 每帧时长（毫秒）")).toHaveValue("200");
     expect(openFormats().getByRole("button", { name: "GIF" })).toHaveAttribute("aria-pressed", "true");
-    fireEvent.click(screen.getAllByRole("button", { name: /重新生成 · 42 积分/ })[0]);
+    fireEvent.change(screen.getByLabelText("GIF 目标帧数"), { target: { value: "10" } });
+    fireEvent.click(screen.getAllByRole("button", { name: /重新生成 · 58 积分/ })[0]);
     await waitFor(() => expect(router.refresh).toHaveBeenCalledTimes(1));
     expect(JSON.parse(String(send.mock.calls[0][1]?.body))).toMatchObject({
-      channelId: channel.id, model: channel.defaultModel, count: 1, outputFormat: "gif", gifQuotedCredits: 42,
+      channelId: channel.id, model: channel.defaultModel, count: 1, outputFormat: "gif", gifQuotedCredits: 58,
+      gifQuotedFrameCount: 6, gifFrameDurationMs: 200,
     });
   });
 

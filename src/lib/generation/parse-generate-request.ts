@@ -118,6 +118,8 @@ export async function parseGenerateRequest(request: Request | FormData) {
       channelId: toNullableString(formData.get("channelId")),
       gifQuotedCredits: toNullableNumber(formData.get("gifQuotedCredits")),
       gifQuotedFrameCount: toNullableNumber(formData.get("gifQuotedFrameCount")),
+      gifFrameDurationMs: formData.has("gifFrameDurationMs")
+        ? toNullableNumber(formData.get("gifFrameDurationMs")) : undefined,
       gifRequestId: toNullableString(formData.get("gifRequestId")),
     }) : null;
     return {

@@ -43,7 +43,7 @@ describe("ChannelManager", () => {
     expect(toggle).not.toBeChecked();
     expect(screen.getByText("10 + 4 × 5 = 30 积分")).toBeInTheDocument();
     fireEvent.click(toggle);
-    const frames = screen.getByLabelText("GIF 目标帧数");
+    const frames = screen.getByLabelText("GIF 默认帧数");
     const extra = screen.getByLabelText("GIF 每帧加价（积分）");
     const submit = screen.getByRole("button", { name: "保存修改" });
     fireEvent.change(frames, { target: { value: "25" } });

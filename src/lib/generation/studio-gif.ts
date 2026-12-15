@@ -41,6 +41,8 @@ export async function getGifIntent(userId: string, body: StudioBody): Promise<Gi
     body.conversationId, body.replaceGenerationId, body.generationType, body.model,
     body.prompt, body.negativePrompt, body.size, body.quality, body.moderation,
     body.seed, body.aspectRatio, body.durationSeconds, body.imageUrls, files,
+    // Preserve the hash of retries from clients predating the duration option.
+    ...(body.gifQuote.gifFrameDurationMs === undefined ? [] : [body.gifQuote.gifFrameDurationMs]),
   ])).digest("hex");
   return { ...body.gifQuote, userId, model: body.model, gifRequestHash };
 }
@@ -63,17 +65,18 @@ export async function readGifReplay(
 
 export function getGifTariff(intent: GifIntent, channel: GifChannel | null) {
   if (!channel || channel.id !== intent.channelId || !channel.gifModels.includes(intent.model)
-    || !channelSupportsModel({ ...channel, model: intent.model })
-    || channel.gifFrameCount !== intent.gifQuotedFrameCount) {
+    || !channelSupportsModel({ ...channel, model: intent.model })) {
     throw new GifAdmissionError();
   }
   // The client total is a precondition, never the debit amount.
-  const credits = calculateGifCreditCost(channel);
+  const gifFrameCount = intent.gifQuotedFrameCount;
+  const credits = calculateGifCreditCost({ ...channel, gifFrameCount });
   if (credits !== intent.gifQuotedCredits) throw new GifAdmissionError();
   return {
     credits,
     snapshot: {
-      gifFrameCount: channel.gifFrameCount,
+      gifFrameCount,
+      gifFrameDurationMs: intent.gifFrameDurationMs ?? null,
       gifFrameCreditCost: channel.gifFrameCreditCost,
       gifBaseCreditCost: channel.creditCost,
       gifRequestId: intent.gifRequestId,

@@ -49,6 +49,7 @@ import type {
   ResolutionOptionValue,
   SizeControlState,
 } from "../size-controls";
+import { GIF_FRAME_DURATIONS } from "../studio-gif";
 import type {
   ChannelInfo,
   CustomProviderDraft,
@@ -109,6 +110,8 @@ type WorkbenchComposerProps = {
 
   count: number;
   gifQuote?: StudioGifQuote | null;
+  onChangeGifFrames: (value: number) => void;
+  onChangeGifFrameDurationMs: (value: number) => void;
   onChangeCount: (count: number) => void;
   unitCreditCost: number | null;
   totalCreditCost: number;
@@ -178,6 +181,8 @@ export const WorkbenchComposer = forwardRef<HTMLTextAreaElement, WorkbenchCompos
       onToggleAlignMultiple16,
       count,
       gifQuote,
+      onChangeGifFrames,
+      onChangeGifFrameDurationMs,
       onChangeCount,
       unitCreditCost,
       totalCreditCost,
@@ -860,12 +865,37 @@ export const WorkbenchComposer = forwardRef<HTMLTextAreaElement, WorkbenchCompos
         <div className="shrink-0 space-y-2.5 border-t border-[var(--line)]/80 bg-[#fffaf2]/96 px-4 py-3 backdrop-blur-md">
           {turnstileSlot && <div>{turnstileSlot}</div>}
           {gifSelected && (gifQuote ? (
-            <div role="status" aria-live="polite" className="text-xs leading-relaxed text-[var(--ink-soft)]">
-              <p className="flex flex-wrap items-baseline justify-between gap-x-2 font-semibold text-[var(--ink)]">
-                <span>GIF · 目标 {gifQuote.frames} 帧</span>
-                <span className="tabular-nums">{gifQuote.base} + {gifQuote.frames} × {gifQuote.perFrame} = {gifQuote.total} 积分</span>
-              </p>
-              <p className="text-[11px]">按目标帧数计费，实际帧数可能不同，不另扣积分。</p>
+            <div className="space-y-1.5 text-xs leading-relaxed text-[var(--ink-soft)]">
+              <div role="group" aria-label="GIF 动画" className="flex items-center gap-1.5 font-semibold text-[var(--ink)]">
+                <span className="mr-auto">动画</span>
+                <select
+                  aria-label="GIF 目标帧数"
+                  value={gifQuote.frames}
+                  onChange={(event) => onChangeGifFrames(Number(event.target.value))}
+                  className="h-9 min-w-0 cursor-pointer rounded-xl border border-[var(--line)] bg-white px-2 tabular-nums focus:border-[var(--accent)]"
+                >
+                  {Array.from({ length: 23 }, (_, i) => i + 2).map((frames) => (
+                    <option key={frames} value={frames}>{frames} 帧</option>
+                  ))}
+                </select>
+                <span aria-hidden className="font-normal text-[var(--ink-soft)]">×</span>
+                <select
+                  aria-label="GIF 每帧时长（毫秒）"
+                  value={gifQuote.frameDurationMs}
+                  onChange={(event) => onChangeGifFrameDurationMs(Number(event.target.value))}
+                  className="h-9 min-w-0 cursor-pointer rounded-xl border border-[var(--line)] bg-white px-2 tabular-nums focus:border-[var(--accent)]"
+                >
+                  {!GIF_FRAME_DURATIONS.includes(gifQuote.frameDurationMs) && (
+                    <option value={gifQuote.frameDurationMs}>{gifQuote.frameDurationMs} ms</option>
+                  )}
+                  {GIF_FRAME_DURATIONS.map((ms) => <option key={ms} value={ms}>{ms} ms</option>)}
+                </select>
+              </div>
+              <div role="status" className="flex flex-wrap justify-between gap-x-2 font-semibold tabular-nums text-[var(--ink)]">
+                <span>每轮约 {gifQuote.frames * gifQuote.frameDurationMs / 1000} 秒</span>
+                <span>{gifQuote.base} + {gifQuote.frames} × {gifQuote.perFrame} = {gifQuote.total} 积分</span>
+              </div>
+              <p className="text-[11px]">按目标帧数计费，实际帧数与时长可能不同。</p>
             </div>
           ) : <Alert variant="warning" className="px-3 py-2 text-xs">{GIF_UNAVAILABLE}</Alert>)}
           {error && (

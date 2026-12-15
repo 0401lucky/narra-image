@@ -36,13 +36,13 @@ export async function exerciseStudioGifBilling(connectionString: string) {
     const submit = (id: string, prompt = "looping landscape") => POST(new Request("https://studio.invalid/api/generate", {
       method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
         outputFormat: "gif", model, channelId, prompt,
-        gifQuotedFrameCount: 4, gifQuotedCredits: 30, gifRequestId: id,
+        gifQuotedFrameCount: 4, gifFrameDurationMs: 200, gifQuotedCredits: 30, gifRequestId: id,
       }),
     }));
     const balance = async () => (await db.user.findUniqueOrThrow({ where: { id: userId } })).credits;
     const requestId = randomUUID();
     expect((await submit(requestId)).status).toBe(409);
-    await db.providerChannel.update({ where: { id: channelId }, data: { gifModels: [model] } });
+    await db.providerChannel.update({ where: { id: channelId }, data: { gifModels: [model], gifFrameCount: 6 } });
     const responses = await Promise.all(Array.from({ length: 4 }, () => submit(requestId)));
     expect(responses.map((response) => response.status)).toEqual([200, 200, 200, 200]);
     const ids = await Promise.all(responses.map(async (response) => (await response.json()).data.generation.id));
@@ -61,7 +61,7 @@ export async function exerciseStudioGifBilling(connectionString: string) {
     expect(outcomes.reduce((sum, outcome) => sum + outcome.refundedCredits, 0)).toBe(30);
     expect(await balance()).toBe(30);
     expect(await db.generationJob.findUniqueOrThrow({ where: { id: jobId } })).toMatchObject({
-      gifFrameCount: 4, gifBaseCreditCost: 10, gifFrameCreditCost: 5, creditsSpent: 0, refundAppliedAt: expect.any(Date),
+      gifFrameCount: 4, gifFrameDurationMs: 200, gifBaseCreditCost: 10, gifFrameCreditCost: 5, creditsSpent: 0, refundAppliedAt: expect.any(Date),
     });
     await db.providerChannel.update({ where: { id: channelId }, data: { gifFrameCreditCost: 5 } });
     const competing = await Promise.all([submit(randomUUID()), submit(randomUUID())]);

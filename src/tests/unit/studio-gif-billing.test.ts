@@ -100,7 +100,8 @@ describe("studio GIF quote and admission", () => {
   it.each([
     { count: 2 }, { providerMode: "custom" }, { channelId: "__env__" }, { channelId: undefined },
     { generationType: "text_to_video" }, { generationType: "image_to_image" }, { gifRequestId: "bad" },
-    { gifQuotedCredits: undefined }, { gifQuotedFrameCount: 1 },
+    { gifQuotedCredits: undefined }, { gifQuotedFrameCount: 1 }, { gifQuotedFrameCount: 25 },
+    { gifFrameDurationMs: 49 }, { gifFrameDurationMs: 151 }, { gifFrameDurationMs: 1010 },
   ])("rejects unsupported or invalid request %o before charging", async (input) => {
     expect((await POST(json(input))).status).toBe(400);
     expect(mocks.charge).not.toHaveBeenCalled();
@@ -154,6 +155,19 @@ describe("studio GIF quote and admission", () => {
     else expect(mocks.charge).toHaveBeenCalledWith({
       where: { id: "creator", credits: { gte: total } }, data: { credits: { decrement: total } },
     });
+  });
+
+  it("charges selected frames at the locked rate and binds duration to the replay key", async () => {
+    const selected = { gifQuotedFrameCount: 8, gifQuotedCredits: 50, gifFrameDurationMs: 250 };
+    mocks.auth.mockResolvedValue({ id: "creator", credits: 50 });
+    expect((await POST(json(selected))).status).toBe(200);
+    expect(mocks.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({
+      creditsSpent: 50, gifFrameCount: 8, gifFrameDurationMs: 250,
+    }) }));
+    mocks.readJob.mockResolvedValue(mocks.create.mock.results[0].value);
+    expect((await POST(json(selected))).status).toBe(200);
+    expect((await POST(json({ ...selected, gifFrameDurationMs: 200 }))).status).toBe(409);
+    expect(mocks.charge).toHaveBeenCalledOnce();
   });
 
   it("checks both balance and transactional concurrent debit", async () => {

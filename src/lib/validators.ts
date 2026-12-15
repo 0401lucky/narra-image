@@ -54,6 +54,7 @@ export const studioGifQuoteSchema = z.object({
   channelId: z.string().trim().min(1).max(256).refine((value) => value !== "__env__", "GIF 需要明确配置的内置渠道"),
   gifQuotedCredits: z.number().int().min(0).max(250000),
   gifQuotedFrameCount: gifFrameCountSchema,
+  gifFrameDurationMs: z.number().int().min(50).max(1000).multipleOf(10).optional(),
   gifRequestId: z.uuid().toLowerCase(),
 });
 export const generationModerationSchema = z.enum(["auto", "low"]).default("auto");

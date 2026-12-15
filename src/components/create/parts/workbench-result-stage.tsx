@@ -235,7 +235,7 @@ export function WorkbenchResultStage({
             {record.outputFormat === "gif" && (
               <p className="mt-2 text-xs leading-relaxed">
                 {gifRetryQuote
-                  ? `按当前 GIF 报价重新生成：目标 ${gifRetryQuote.frames} 帧，${gifRetryQuote.base} + ${gifRetryQuote.frames} × ${gifRetryQuote.perFrame} = ${gifRetryQuote.total} 积分。`
+                  ? `重新生成 GIF · ${gifRetryQuote.frames} 帧 × ${gifRetryQuote.frameDurationMs} ms，按现价 ${gifRetryQuote.base} + ${gifRetryQuote.frames} × ${gifRetryQuote.perFrame} = ${gifRetryQuote.total} 积分。`
                   : "当前无法使用原 GIF 渠道或模型，未自动切换其他格式。"}
               </p>
             )}

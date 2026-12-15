@@ -73,7 +73,7 @@ SELECT EXISTS (
 			"contractVersion", "errorCode", "nextAttemptAt", "handoffState",
 			"cancelRequestedAt", "refundAppliedAt", "attemptCount",
 			"providerChannelId", "providerModels",
-			"gifFrameCount", "gifBaseCreditCost", "gifFrameCreditCost", "gifRequestId", "gifRequestHash",
+			"gifFrameCount", "gifFrameDurationMs", "gifBaseCreditCost", "gifFrameCreditCost", "gifRequestId", "gifRequestHash",
 		},
 		"ProviderChannel": {"gifModels", "gifFrameCount", "gifFrameCreditCost"},
 		"GenerationAttempt": {
@@ -181,6 +181,7 @@ WHERE pg_type.typname = $1
 	}{
 		{"missing_unique_constraint", "GenerationJob_userId_gifRequestId_key", `SELECT to_regclass('"GenerationJob_userId_gifRequestId_key"') IS NOT NULL`},
 		{"missing_check_constraint", "GenerationJob_gif_quote_check", `SELECT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = to_regclass('"GenerationJob"') AND conname = 'GenerationJob_gif_quote_check')`},
+		{"missing_check_constraint", "GenerationJob_gif_duration_check", `SELECT EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = to_regclass('"GenerationJob"') AND conname = 'GenerationJob_gif_duration_check')`},
 		{"missing_unique_constraint", "GenerationAttempt_jobId_ordinal_key", `SELECT to_regclass('"GenerationAttempt_jobId_ordinal_key"') IS NOT NULL`},
 		{"missing_trigger", "GenerationJob_unresolved_refund_guard", `SELECT EXISTS (SELECT 1 FROM pg_trigger WHERE tgname = 'GenerationJob_unresolved_refund_guard' AND NOT tgisinternal)`},
 		{"missing_check_constraint", "GenerationJob_contract_handoff_state_check", `SELECT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'GenerationJob_contract_handoff_state_check')`},

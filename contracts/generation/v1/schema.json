@@ -16,6 +16,7 @@
       "providerChannelId": { "nullable": true },
       "providerModels": { "nullable": false, "legacyDefault": [] },
       "gifFrameCount": { "nullable": true, "minimum": 2, "maximum": 24 },
+      "gifFrameDurationMs": { "nullable": true, "minimum": 50, "maximum": 1000, "multipleOf": 10 },
       "gifBaseCreditCost": { "nullable": true },
       "gifFrameCreditCost": { "nullable": true },
       "gifRequestId": { "nullable": true, "uniqueWith": "userId" },

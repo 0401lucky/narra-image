@@ -51,6 +51,7 @@ type GenerationJob struct {
 	CreditsSpent            int
 	GenerationType          string
 	GIFFrameCount           sql.NullInt32
+	GIFFrameDurationMs      sql.NullInt32
 	HandoffState            sql.NullString
 	ID                      string
 	Model                   string
@@ -550,6 +551,7 @@ RETURNING
   job."outputFormat",
   job."outputCompression",
   job."gifFrameCount",
+  job."gifFrameDurationMs",
   job.moderation,
   job.seed,
   job."sourceImageUrls",
@@ -583,6 +585,7 @@ RETURNING
 		&job.OutputFormat,
 		&job.OutputCompression,
 		&job.GIFFrameCount,
+		&job.GIFFrameDurationMs,
 		&job.Moderation,
 		&job.Seed,
 		&job.SourceImageURLs,

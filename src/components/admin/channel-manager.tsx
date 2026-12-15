@@ -623,7 +623,7 @@ export function ChannelManager({ initialChannels }: ChannelManagerProps) {
                     </span>
                     {Boolean(ch.gifModels?.length) && ch.gifFrameCount != null && ch.gifFrameCreditCost != null && (
                       <span className="rounded-md bg-[#c85a32]/10 px-2 py-0.5 font-mono text-xs font-semibold text-[#b54722]">
-                        GIF -{calculateGifCreditCost({ creditCost: ch.creditCost, gifFrameCount: ch.gifFrameCount, gifFrameCreditCost: ch.gifFrameCreditCost })}
+                        GIF 默认 -{calculateGifCreditCost({ creditCost: ch.creditCost, gifFrameCount: ch.gifFrameCount, gifFrameCreditCost: ch.gifFrameCreditCost })}
                       </span>
                     )}
                     <span className="rounded-md bg-violet-500/10 px-2 py-0.5 font-mono text-xs font-semibold text-violet-700">
@@ -999,7 +999,7 @@ export function ChannelManager({ initialChannels }: ChannelManagerProps) {
             ) : <p className="text-xs text-[var(--ink-soft)]">请先填写默认模型或从上游目录勾选模型。</p>}
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <label className="grid min-w-0 gap-1.5 text-xs font-medium text-[var(--ink-soft)]">
-                GIF 目标帧数
+                GIF 默认帧数
                 <input
                   type="number" min={2} max={24} step={1} value={formGifFrameCount}
                   onChange={(event) => { setIsFormDirty(true); setFormGifFrameCount(event.target.value); }}
@@ -1017,7 +1017,7 @@ export function ChannelManager({ initialChannels }: ChannelManagerProps) {
             </div>
             {validGifPricing ? (
               <p role="status" className="text-xs leading-relaxed text-[var(--ink-soft)]">
-                {gifModels.length ? `已选 ${gifModels.length} 个模型` : "未启用"} · 每张 GIF：
+                {gifModels.length ? `已选 ${gifModels.length} 个模型` : "未启用"} · 默认报价{" "}
                 <span className="font-mono font-semibold text-[#b54722] tabular-nums">
                   {formCreditCost} + {gifFrameCount} × {gifFrameCreditCost} = {calculateGifCreditCost({ creditCost: formCreditCost, gifFrameCount, gifFrameCreditCost })} 积分
                 </span>

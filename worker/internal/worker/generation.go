@@ -56,6 +56,9 @@ const providerErrorBodyMaxBytes = 8 * 1024
 const generationErrorMessageMaxBytes = 2 * 1024
 
 func validateGIFJob(job GenerationJob, provider ProviderConfig) error {
+	if delay := job.GIFFrameDurationMs; delay.Valid && (delay.Int32 < 50 || delay.Int32 > 1000 || delay.Int32%10 != 0) {
+		return ContractFailure{Code: errorProviderRequestInvalid, Message: "GIF 每帧时长无效"}
+	}
 	if job.ContractVersion < 1 || job.Count != 1 || !isImageGeneration(job) ||
 		job.ProviderMode != "BUILT_IN" || !job.ProviderChannelID.Valid || provider.ChannelID == "" ||
 		job.ProviderChannelID.String != provider.ChannelID || !job.GIFFrameCount.Valid ||
@@ -190,6 +193,9 @@ func generateWithImageEdit(ctx context.Context, job GenerationJob, provider Prov
 		fields["output_format"] = job.OutputFormat
 		if job.OutputFormat == "gif" {
 			fields["frame_count"] = strconv.Itoa(int(job.GIFFrameCount.Int32))
+			if job.GIFFrameDurationMs.Valid {
+				fields["frame_duration_ms"] = strconv.Itoa(int(job.GIFFrameDurationMs.Int32))
+			}
 			fields["stream"] = "false"
 		} else if job.OutputCompression.Valid {
 			fields["output_compression"] = strconv.Itoa(int(job.OutputCompression.Int32))
@@ -532,6 +538,9 @@ func addOutputOptions(target map[string]any, job GenerationJob) {
 		target["output_format"] = job.OutputFormat
 		if job.OutputFormat == "gif" {
 			target["frame_count"] = job.GIFFrameCount.Int32
+			if job.GIFFrameDurationMs.Valid {
+				target["frame_duration_ms"] = job.GIFFrameDurationMs.Int32
+			}
 			target["stream"] = false
 		} else if job.OutputCompression.Valid {
 			target["output_compression"] = job.OutputCompression.Int32

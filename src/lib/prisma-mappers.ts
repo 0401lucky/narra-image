@@ -56,6 +56,8 @@ export type SerializedGeneration = {
   negativePrompt: string | null;
   outputCompression: number | null;
   outputFormat: string;
+  gifFrameCount?: number | null;
+  gifFrameDurationMs?: number | null;
   prompt: string;
   providerChannelId: string | null;
   providerMode: UiProviderMode;
@@ -485,6 +487,10 @@ export function serializeGeneration(
       "outputFormat" in job && typeof job.outputFormat === "string"
         ? job.outputFormat
         : "png",
+    ...(job.outputFormat === "gif" ? {
+      gifFrameCount: job.gifFrameCount,
+      gifFrameDurationMs: job.gifFrameDurationMs,
+    } : {}),
     prompt: job.prompt,
     providerChannelId:
       "providerChannelId" in job && typeof job.providerChannelId === "string"

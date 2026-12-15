@@ -204,6 +204,21 @@ CREATE INDEX "GeneratedVideo_jobId_createdAt_idx"
 CREATE INDEX "GeneratedVideo_createdAt_id_idx"
   ON "GeneratedVideo"("createdAt" DESC, "id" DESC);
 
+-- The creator-incentives migration reads image likes from the pre-worker
+-- baseline, including the nullable workId introduced with video support.
+CREATE TABLE "WorkLike" (
+  "id" TEXT PRIMARY KEY,
+  "workId" TEXT REFERENCES "GenerationImage"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+  "videoId" TEXT REFERENCES "GeneratedVideo"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+  "userId" TEXT NOT NULL REFERENCES "User"("id") ON DELETE CASCADE ON UPDATE CASCADE,
+  "createdAt" TIMESTAMP(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE ("workId", "userId"),
+  UNIQUE ("videoId", "userId")
+);
+CREATE INDEX "WorkLike_workId_idx" ON "WorkLike"("workId");
+CREATE INDEX "WorkLike_videoId_idx" ON "WorkLike"("videoId");
+CREATE INDEX "WorkLike_userId_idx" ON "WorkLike"("userId");
+
 CREATE TABLE "SavedProviderConfig" (
   "id" TEXT NOT NULL,
   "userId" TEXT NOT NULL,

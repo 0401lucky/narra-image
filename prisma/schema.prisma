@@ -584,6 +584,7 @@ model GenerationJob {
   quality                 String                  @default("auto")
   outputFormat            String                  @default("png")
   gifFrameCount           Int?
+  gifFrameDurationMs      Int?
   gifBaseCreditCost       Int?
   gifFrameCreditCost      Int?
   gifRequestId            String?
