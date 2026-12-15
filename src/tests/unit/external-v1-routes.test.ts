@@ -22,6 +22,7 @@ const {
 
 vi.mock("@/lib/db", () => ({
   db: {
+    gatewayGifPrecharge: { findFirst: vi.fn(async () => null) },
     generationJob: {
       findFirst: mockFindGeneration,
     },
@@ -70,6 +71,7 @@ import { POST as imagePost } from "@/app/v1/images/generations/route";
 import { GET as modelsGet } from "@/app/v1/models/route";
 import { POST as responsesPost } from "@/app/v1/responses/route";
 import { GET as rootModelsGet } from "@/app/models/route";
+import { POST as rootImageEditPost } from "@/app/images/edits/route";
 import { POST as rootImagePost } from "@/app/images/generations/route";
 import { POST as rootResponsesPost } from "@/app/responses/route";
 
@@ -180,6 +182,92 @@ describe("OpenAI 兼容外部 API", () => {
   afterEach(() => {
     vi.unstubAllGlobals();
     vi.unstubAllEnvs();
+  });
+
+  it.each([false, true])("GIF 生成和两种参考图编辑保留动画参数（网关 %s）", async (gateway) => {
+    mockIsGatewayEnabled.mockReturnValue(gateway);
+    const downstream = gateway ? mockRunViaGateway : mockRunExternalGeneration;
+    if (gateway) downstream.mockImplementation(async () => Response.json({ data: [], generation_id: "job_1" }));
+    const generation = await rootImagePost(jsonRequest("/images/generations", { prompt: "做动图", output_format: "gif" }));
+    expect(generation.status).toBe(200);
+    expect(downstream.mock.calls.at(-1)?.[0].input).toMatchObject({
+      outputFormat: "gif", count: 1, outputCompression: null, gifFrameCount: undefined, gifFrameDurationMs: 150,
+    });
+    const edit = await imageEditPost(jsonRequest("/v1/images/edits", {
+      prompt: "动起来", outputFormat: "gif", frame_count: 8, frame_duration_ms: 100, image: "https://example.test/in.png",
+    }));
+    expect(edit.status).toBe(200);
+    expect(downstream.mock.calls.at(-1)?.[0].input).toMatchObject({
+      gifFrameCount: 8, gifFrameDurationMs: 100, generationType: "image_to_image",
+      sourceImages: [{ fileName: "source-1.png" }],
+    });
+    const form = new FormData();
+    form.set("prompt", "动起来");
+    form.set("output_format", "gif");
+    form.set("frame_count", "8");
+    form.set("frame_duration_ms", "100");
+    form.set("image", new File([imageBytes], "test.png", { type: "image/png" }));
+    const uploaded = await rootImageEditPost(multipartRequest("/images/edits", form));
+    expect(uploaded.status).toBe(200);
+    expect(downstream.mock.calls.at(-1)?.[0].input).toMatchObject({
+      gifFrameCount: 8, gifFrameDurationMs: 100, sourceImages: [{ fileName: "test.png", data: imageBytes }],
+    });
+  });
+
+  it.each([
+    { frame_count: 1 }, { frame_count: 25 }, { frame_count: null }, { frame_count: "8" },
+    { frame_duration_ms: 40 }, { frame_duration_ms: 55 }, { frame_duration_ms: 1010 },
+    { n: 2 }, { count: 1, n: 2 }, { output_compression: null }, { outputCompression: 0 },
+    { outputFormat: "png" }, { frame_count: 2.5 }, { frame_duration_ms: "" },
+  ])("GIF 非法参数在审核或扣费前拒绝：%j", async (invalid) => {
+    const resp = await imagePost(jsonRequest("/v1/images/generations", {
+      prompt: "测试动画", output_format: "gif", ...invalid,
+    }));
+    expect(resp.status).toBe(400);
+    expect(mockRunExternalGeneration).not.toHaveBeenCalled();
+    expect(mockCheckGenerationInput).not.toHaveBeenCalled();
+  });
+
+  it.each([[2, 50], [24, 1000]])("接受 GIF 边界帧数和时长 %i / %i", async (frames, ms) => {
+    const resp = await imagePost(jsonRequest("/v1/images/generations", {
+      prompt: "测试动画", output_format: "gif", frame_count: frames, frame_duration_ms: ms,
+    }));
+    expect(resp.status).toBe(200);
+  });
+
+  it("拒绝重复 JSON 字段及 multipart 的浮点/重复字段", async () => {
+    const response = await imagePost(new Request("http://localhost/v1/images/generations", {
+      method: "POST", body: '{"prompt":"测试动画","output_format":"gif","frame_count":2,"frame_count":8}',
+    }));
+    expect(response.status).toBe(400);
+    const form = new FormData();
+    form.set("prompt", "动起来");
+    form.set("output_format", "gif");
+    form.set("frame_duration_ms", "1e2");
+    expect((await imageEditPost(multipartRequest("/v1/images/edits", form))).status).toBe(400);
+    form.set("frame_duration_ms", "100");
+    form.append("frame_duration_ms", "120");
+    expect((await imageEditPost(multipartRequest("/v1/images/edits", form))).status).toBe(400);
+    expect(mockRunExternalGeneration).not.toHaveBeenCalled();
+  });
+
+  it("静态格式拒绝动画参数, GIF 编辑缺参考图不提交", async () => {
+    const resp = await imagePost(jsonRequest("/v1/images/generations", { prompt: "测试动画", frame_count: 4 }));
+    expect(resp.status).toBe(400);
+    const edit = await imageEditPost(jsonRequest("/v1/images/edits", { prompt: "测试动画", output_format: "gif" }));
+    expect(edit.status).toBe(400);
+    expect(mockRunExternalGeneration).not.toHaveBeenCalled();
+  });
+
+  it("Base64 超限保留原成功任务 ID，查不到的任务返回 404", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(null, { headers: { "content-length": "26214401" } })));
+    const resp = await imagePost(jsonRequest("/v1/images/generations", {
+      prompt: "测试动画", output_format: "gif", response_format: "b64_json",
+    }));
+    await expect(resp.json()).resolves.toMatchObject({ generation_id: "job_1", error: { code: "GENERATION_IMAGE_B64_FAILED" } });
+    mockFindGeneration.mockResolvedValueOnce(null);
+    const result = await generationGet(jsonRequest("/v1/generations/nope", null, "GET"), { params: Promise.resolve({ id: "nope" }) });
+    expect(result.status).toBe(404);
   });
 
   it("/v1/images/generations 返回图片生成结果", async () => {

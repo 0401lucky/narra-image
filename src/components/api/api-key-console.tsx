@@ -72,6 +72,14 @@ export function ApiKeyConsole({ apiBaseUrl, apiKeys, apiConfig }: ApiKeyConsoleP
   -F "size=1024x1024"`,
     },
     {
+      title: "GIF 动图（仅启用 GIF 的模型）",
+      endpoint: "POST /v1/images/generations",
+      code: `curl -X POST ${openAiBaseUrl}/images/generations \\
+  -H "Authorization: Bearer narra_sk_xxx" \\
+  -H "Content-Type: application/json" \\
+  -d '{"model":"<已启用的模型>","prompt":"小猫眨眼，循环播放","output_format":"gif","frame_count":4,"frame_duration_ms":120}'`,
+    },
+    {
       title: "Responses",
       endpoint: "POST /v1/responses",
       code: `curl -X POST ${openAiBaseUrl}/responses \\
@@ -294,7 +302,7 @@ export function ApiKeyConsole({ apiBaseUrl, apiKeys, apiConfig }: ApiKeyConsoleP
                 <span className="font-mono text-[var(--ink)]">{openAiBaseUrl}</span>
               </p>
               <p className="mt-1 text-xs text-[var(--ink-soft)]">
-                可直接用于 OpenAI SDK 的 baseURL / base_url 配置。
+                可直接用于 OpenAI SDK 的 baseURL / base_url 配置。GIF 帧数和时长是目标值；超时请用 generation_id 查询，不要直接重发。
               </p>
             </div>
             <button
@@ -308,7 +316,7 @@ export function ApiKeyConsole({ apiBaseUrl, apiKeys, apiConfig }: ApiKeyConsoleP
           </div>
           <div className="mt-4 grid gap-3">
             {usageExamples.map((example) => (
-              <div key={example.endpoint} className="overflow-hidden rounded-2xl border border-[var(--line)]">
+              <div key={example.title} role="group" aria-label={example.title} className="overflow-hidden rounded-2xl border border-[var(--line)]">
                 <div className="flex items-center justify-between gap-3 border-b border-[var(--line)] bg-[var(--surface-strong)]/50 px-4 py-2">
                   <div>
                     <p className="text-sm font-medium text-[var(--ink)]">{example.title}</p>

@@ -210,12 +210,13 @@ export async function getGenerationChannelById(
 
 export async function getGenerationChannelForModel(
   requestedModel: string,
+  options?: { gif: true; useChannelDefault?: boolean },
 ): Promise<ResolvedChannel> {
   const channels = await db.providerChannel.findMany({
     where: { isActive: true },
     orderBy: [{ sortOrder: "asc" }, { createdAt: "asc" }, { id: "asc" }],
   });
-  if (channels.length === 0) {
+  if (channels.length === 0 && !options?.gif) {
     const fallback = envChannel();
     if (!fallback) {
       throw new GenerationContractError("PROVIDER_NOT_CONFIGURED");
@@ -230,7 +231,9 @@ export async function getGenerationChannelForModel(
     return fallback;
   }
 
-  const channel = channels.find((candidate) => channelSupportsModel({
+  const channel = channels.find((candidate) => (!options?.gif || candidate.gifModels.includes(
+    options.useChannelDefault ? candidate.defaultModel : requestedModel,
+  )) && channelSupportsModel({
     defaultModel: candidate.defaultModel,
     model: requestedModel,
     models: candidate.models,

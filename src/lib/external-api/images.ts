@@ -1,5 +1,6 @@
 import "server-only";
 
+import { ApiImageResponseError } from "@/lib/api-errors";
 import type { ImageAvailabilitySource } from "@/lib/storage/image-availability";
 import { ImageStorageError } from "@/lib/storage/image-contract";
 import { presentGenerationImage } from "@/lib/storage/image-presentation";
@@ -22,9 +23,9 @@ function readDataUrlBase64(url: string) {
 
   const isBase64 = Boolean(match[2]);
   const payload = match[3] ?? "";
-  if (isBase64) return payload.trim();
-
-  return Buffer.from(decodeURIComponent(payload), "utf8").toString("base64");
+  const bytes = isBase64 ? Buffer.from(payload, "base64") : Buffer.from(decodeURIComponent(payload), "utf8");
+  if (bytes.byteLength > MAX_B64_RESPONSE_IMAGE_BYTES) throw new Error("生成图片超过 b64_json 响应大小限制");
+  return bytes.toString("base64");
 }
 
 async function imageUrlToBase64(image: GeneratedImageForResponse) {
@@ -62,12 +63,25 @@ async function imageUrlToBase64(image: GeneratedImageForResponse) {
     throw new Error("生成图片超过 b64_json 响应大小限制");
   }
 
-  const arrayBuffer = await response.arrayBuffer();
-  if (arrayBuffer.byteLength > MAX_B64_RESPONSE_IMAGE_BYTES) {
-    throw new Error("生成图片超过 b64_json 响应大小限制");
+  if (!response.body) throw new Error("生成图片响应为空");
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let received = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      received += value.byteLength;
+      if (received > MAX_B64_RESPONSE_IMAGE_BYTES) {
+        await reader.cancel();
+        throw new Error("生成图片超过 b64_json 响应大小限制");
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
   }
-
-  return Buffer.from(arrayBuffer).toString("base64");
+  return Buffer.concat(chunks, received).toString("base64");
 }
 
 export async function formatImageGenerationData(
@@ -92,4 +106,19 @@ export async function formatImageGenerationData(
       width: image.width,
     })),
   );
+}
+
+export async function formatCompletedImageGeneration(
+  jobId: string, images: GeneratedImageForResponse[], responseFormat: ExternalImageResponseFormat,
+) {
+  try {
+    return await formatImageGenerationData(images, responseFormat);
+  } catch (error) {
+    if (images.some((image) => {
+      const presentation = presentGenerationImage(image);
+      return presentation.availability !== "available" || !presentation.url;
+    })) throw new ApiImageResponseError(jobId, "IMAGE_UNAVAILABLE");
+    if (responseFormat === "b64_json") throw new ApiImageResponseError(jobId, "GENERATION_IMAGE_B64_FAILED");
+    throw error;
+  }
 }

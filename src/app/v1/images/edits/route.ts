@@ -1,5 +1,5 @@
 import { parseExternalImageEditRequest } from "@/lib/external-api/image-edits";
-import { formatImageGenerationData } from "@/lib/external-api/images";
+import { formatCompletedImageGeneration } from "@/lib/external-api/images";
 import {
   isImageJsonKeepAliveRequest,
   openAiError,
@@ -29,27 +29,17 @@ export async function POST(request: Request) {
       return openAiError(new Error(moderation.message));
     }
 
+    const { responseFormat, ...params } = body;
+    const input = { ...params, generationType: "image_to_image" as const, sourceImages };
+
     if (isGatewayEnabled()) {
       const gatewayResponse = await runExternalGenerationViaGateway({
         apiKeyId: auth.apiKey.id,
-        input: {
-          count: body.count,
-          generationType: "image_to_image",
-          model: body.model,
-          moderation: body.moderation,
-          negativePrompt: body.negativePrompt,
-          outputCompression: body.outputCompression,
-          outputFormat: body.outputFormat,
-          prompt: body.prompt,
-          quality: body.quality,
-          seed: body.seed,
-          size: body.size,
-          sourceImages,
-        },
+        input,
         signal: request.signal,
         user: auth.user,
         endpoint: "images.edits",
-        responseFormat: body.responseFormat,
+        responseFormat,
       });
       if (isImageJsonKeepAliveRequest(request)) {
         return openAiImageJsonResponse(request, async () => gatewayResponse.json());
@@ -60,24 +50,11 @@ export async function POST(request: Request) {
     return await openAiImageJsonResponse(request, async () => {
       const job = await runExternalGeneration({
         apiKeyId: auth.apiKey.id,
-        input: {
-          count: body.count,
-          generationType: "image_to_image",
-          model: body.model,
-          moderation: body.moderation,
-          negativePrompt: body.negativePrompt,
-          outputCompression: body.outputCompression,
-          outputFormat: body.outputFormat,
-          prompt: body.prompt,
-          quality: body.quality,
-          seed: body.seed,
-          size: body.size,
-          sourceImages,
-        },
+        input,
         signal: request.signal,
         user: auth.user,
       });
-      const data = await formatImageGenerationData(job.images, body.responseFormat);
+      const data = await formatCompletedImageGeneration(job.id, job.images, responseFormat);
 
       return {
         created: unixSeconds(job.createdAt),

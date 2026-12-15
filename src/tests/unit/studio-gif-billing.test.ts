@@ -64,7 +64,7 @@ describe("studio GIF quote and admission", () => {
     mocks.reserve.mockResolvedValue(null);
     mocks.close.mockResolvedValue(undefined);
     mocks.create.mockImplementation(({ data }) => ({
-      ...data, id: "job-a", images: [], videos: [], createdAt: new Date(), updatedAt: new Date(),
+      clientSource: "WEB", ...data, id: "job-a", images: [], videos: [], createdAt: new Date(), updatedAt: new Date(),
     }));
     mocks.charge.mockResolvedValue({ count: 1 });
     mocks.transaction.mockImplementation((fn) => fn({
@@ -167,6 +167,15 @@ describe("studio GIF quote and admission", () => {
     mocks.readJob.mockResolvedValue(mocks.create.mock.results[0].value);
     expect((await POST(json(selected))).status).toBe(200);
     expect((await POST(json({ ...selected, gifFrameDurationMs: 200 }))).status).toBe(409);
+    expect(mocks.charge).toHaveBeenCalledOnce();
+  });
+
+  it("never replays a job owned by the Images API, even with the same digest", async () => {
+    expect((await POST(json())).status).toBe(200);
+    mocks.readJob.mockResolvedValue({ ...mocks.create.mock.results[0].value, clientSource: "API" });
+    const response = await POST(json());
+    expect(response.status).toBe(409);
+    expect(await response.json()).toMatchObject({ code: "GIF_REQUEST_CONFLICT" });
     expect(mocks.charge).toHaveBeenCalledOnce();
   });
 

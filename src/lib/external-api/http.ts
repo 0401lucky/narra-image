@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 
-import { ApiAuthError, ApiRateLimitError, ApiTimeoutError } from "@/lib/api-errors";
+import { ApiAuthError, ApiImageResponseError, ApiRateLimitError, ApiTimeoutError } from "@/lib/api-errors";
 import { getErrorMessage } from "@/lib/server/http";
 
 const IMAGE_JSON_KEEP_ALIVE_INTERVAL_MS = 10_000;
@@ -49,7 +49,7 @@ function openAiErrorPayload(error: unknown) {
               ? "server_error"
               : "invalid_request_error",
       },
-      ...(error instanceof ApiTimeoutError && error.jobId
+      ...((error instanceof ApiTimeoutError || error instanceof ApiImageResponseError) && error.jobId
         ? { generation_id: error.jobId }
         : {}),
     },

@@ -1,4 +1,4 @@
-import { formatImageGenerationData } from "@/lib/external-api/images";
+import { formatCompletedImageGeneration } from "@/lib/external-api/images";
 import {
   isImageJsonKeepAliveRequest,
   openAiError,
@@ -12,13 +12,13 @@ import {
 import { runExternalGeneration } from "@/lib/generation/external-api";
 import { checkGenerationInput } from "@/lib/moderation/check";
 import { requireApiUser } from "@/lib/server/api-auth";
-import { parseJsonBody } from "@/lib/server/http";
+import { parseExternalImagesJson } from "@/lib/external-api/images-json";
 import { externalImageGenerationSchema } from "@/lib/validators";
 
 export async function POST(request: Request) {
   try {
     const auth = await requireApiUser(request);
-    const body = externalImageGenerationSchema.parse(await parseJsonBody(request));
+    const body = externalImageGenerationSchema.parse(await parseExternalImagesJson(request));
 
     // 内容审核：敏感词 / AI 命中则阻断（与 WEB 相同策略，防绕过）
     const moderation = await checkGenerationInput({
@@ -30,26 +30,17 @@ export async function POST(request: Request) {
       return openAiError(new Error(moderation.message));
     }
 
+    const { responseFormat, ...params } = body;
+    const input = { ...params, generationType: "text_to_image" as const };
+
     if (isGatewayEnabled()) {
       const gatewayResponse = await runExternalGenerationViaGateway({
         apiKeyId: auth.apiKey.id,
-        input: {
-          count: body.count,
-          generationType: "text_to_image",
-          model: body.model,
-          moderation: body.moderation,
-          negativePrompt: body.negativePrompt,
-          outputCompression: body.outputCompression,
-          outputFormat: body.outputFormat,
-          prompt: body.prompt,
-          quality: body.quality,
-          seed: body.seed,
-          size: body.size,
-        },
+        input,
         signal: request.signal,
         user: auth.user,
         endpoint: "images.generations",
-        responseFormat: body.responseFormat,
+        responseFormat,
       });
       if (isImageJsonKeepAliveRequest(request)) {
         return openAiImageJsonResponse(request, async () => gatewayResponse.json());
@@ -60,23 +51,11 @@ export async function POST(request: Request) {
     return await openAiImageJsonResponse(request, async () => {
       const job = await runExternalGeneration({
         apiKeyId: auth.apiKey.id,
-        input: {
-          count: body.count,
-          generationType: "text_to_image",
-          model: body.model,
-          moderation: body.moderation,
-          negativePrompt: body.negativePrompt,
-          outputCompression: body.outputCompression,
-          outputFormat: body.outputFormat,
-          prompt: body.prompt,
-          quality: body.quality,
-          seed: body.seed,
-          size: body.size,
-        },
+        input,
         signal: request.signal,
         user: auth.user,
       });
-      const data = await formatImageGenerationData(job.images, body.responseFormat);
+      const data = await formatCompletedImageGeneration(job.id, job.images, responseFormat);
 
       return {
         created: unixSeconds(job.createdAt),

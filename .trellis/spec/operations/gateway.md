@@ -24,6 +24,7 @@
 - 签名：`HMAC-SHA256(AUTH_SECRET, rawBody)`，header `X-Gateway-Signature`（hex）。Go 常量时间比较，失败返回 401 `GATEWAY_SIGNATURE_INVALID`。
 - 防重放：`issuedAt` 超出 `GATEWAY_SIGNATURE_SKEW_SECONDS`（默认 300s）窗口拒绝。
 - envelope 不携带渠道密钥/baseUrl；Worker 领取 job 后自行从 DB 解密渠道。
+- Images GIF 必须有签名内的 `payload.gif` 计费快照（请求 ID、摘要、帧数、时长、基础价、帧价），其余端点不得携带。
 
 ## 4. 幂等与不确定状态
 
@@ -37,6 +38,7 @@
 - Go 明确失败且 job 未创建（4xx/5xx、DB 无该 jobId）→ Next 补偿退款（increment）。
 - Go 超时（504 `GENERATION_WAIT_TIMEOUT`）或连接中断且 job 已存在 → 不退款，返回“稍后查询”语义。
 - 预扣只发生在首次转发前；同一 `jobId` 的重试由 Go 幂等兜底，不重复扣费。
+- GIF 例外：Next 将扣减及 `GatewayGifPrecharge` 写入同一事务；Go 重放先核对 API 来源、用户、Key 和摘要，再校验新单价格，并在创建任务的同一事务认领记录。Next 在转发前失败或 Go 明确确认未交接时可原子认领该记录补偿。超时、断线、未知提交结果不以「暂时查无任务」退款；同一记录不能既退款又被迟到的 Go 认领。
 
 ## 6. 响应格式化
 

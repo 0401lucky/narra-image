@@ -372,3 +372,47 @@ func newNullString(value string) sql.NullString {
 func intPtr(value int) *int {
 	return &value
 }
+
+func TestGatewayGifSharedScenarios(t *testing.T) {
+	var fixtures struct {
+		Gif struct {
+			Valid   []gatewayEnvelope
+			Invalid []struct {
+				Name  string
+				Delta json.RawMessage
+			}
+		}
+	}
+	if err := readJSON(filepath.Join(gatewayContractRoot(), "scenarios", "envelope.json"), &fixtures); err != nil {
+		t.Fatal(err)
+	}
+	if len(fixtures.Gif.Valid) != 2 || len(fixtures.Gif.Invalid) < 5 {
+		t.Fatal("missing shared GIF scenarios")
+	}
+	w := New(nil, Config{ContractsV1Enabled: true}, nil)
+	for _, env := range fixtures.Gif.Valid {
+		env.IssuedAt = time.Now().UTC().Format(time.RFC3339)
+		if err := w.validateGatewayEnvelope(&env); err != nil {
+			t.Fatalf("%s: %v", env.Endpoint, err)
+		}
+	}
+	for _, bad := range fixtures.Gif.Invalid {
+		t.Run(bad.Name, func(t *testing.T) {
+			raw, err := json.Marshal(fixtures.Gif.Valid[0])
+			if err != nil {
+				t.Fatal(err)
+			}
+			var env gatewayEnvelope
+			if err := json.Unmarshal(raw, &env); err != nil {
+				t.Fatal(err)
+			}
+			if err := json.Unmarshal(bad.Delta, &env); err != nil {
+				t.Fatal(err)
+			}
+			env.IssuedAt = time.Now().UTC().Format(time.RFC3339)
+			if err := w.validateGatewayEnvelope(&env); err == nil {
+				t.Fatal("invalid GIF envelope accepted")
+			}
+		})
+	}
+}

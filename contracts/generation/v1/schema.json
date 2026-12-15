@@ -5,6 +5,8 @@
   "job": {
     "statusField": "status",
     "statusValues": ["PENDING", "PROCESSING", "SUCCEEDED", "FAILED"],
+    "gifSources": ["WEB", "API"],
+    "apiGif": { "requestIdEqualsJobId": true, "durationRequired": true, "apiKeyRequiredAtAdmission": true },
     "fields": {
       "contractVersion": { "nullable": false, "legacyDefault": 0 },
       "errorCode": { "nullable": true },

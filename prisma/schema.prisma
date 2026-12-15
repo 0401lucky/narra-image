@@ -131,6 +131,7 @@ model User {
   redeemRedemptions    RedeemRedemption[]
   conversations        Conversation[]
   apiKeys              ApiKey[]
+  gatewayGifPrecharges GatewayGifPrecharge[]
   contentReviews       ContentReview[]
   canvases             Canvas[]
   canvasImports        CanvasImportAsset[]
@@ -549,6 +550,19 @@ model ApiKey {
 
   @@index([userId])
   @@index([revokedAt])
+}
+
+model GatewayGifPrecharge {
+  jobId       String   @id
+  userId      String
+  apiKeyId    String
+  credits     Int
+  requestHash String
+  model       String
+  createdAt   DateTime @default(now())
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
 }
 
 model GenerationJob {

@@ -44,17 +44,17 @@ export const generationQualitySchema = z.enum(["auto", "low", "medium", "high"])
 const staticImageFormats = z.enum(["png", "jpeg", "webp"]);
 export const generationOutputFormatSchema = staticImageFormats.default("png");
 const gifFrameCountSchema = z.number().int().min(2).max(24);
+const gifFrameDurationSchema = z.number().int().min(50).max(1000).multipleOf(10);
 const gifFrameCreditCostSchema = z.number().int().min(0).max(10000);
 const gifModelsSchema = z.array(z.string().trim().min(1).max(256))
   .max(256).refine((models) => new Set(models).size === models.length, "GIF 模型不能重复");
 
-// The studio parser is the only consumer of this extension. Canvas and
-// external API schemas deliberately continue to use the static enum.
+// Studio and Images validate animation separately; other surfaces keep the static enum.
 export const studioGifQuoteSchema = z.object({
   channelId: z.string().trim().min(1).max(256).refine((value) => value !== "__env__", "GIF 需要明确配置的内置渠道"),
   gifQuotedCredits: z.number().int().min(0).max(250000),
   gifQuotedFrameCount: gifFrameCountSchema,
-  gifFrameDurationMs: z.number().int().min(50).max(1000).multipleOf(10).optional(),
+  gifFrameDurationMs: gifFrameDurationSchema.optional(),
   gifRequestId: z.uuid().toLowerCase(),
 });
 export const generationModerationSchema = z.enum(["auto", "low"]).default("auto");
@@ -347,6 +347,11 @@ export const apiConfigUpdateSchema = z.object({
 });
 
 export const externalImageGenerationSchema = z.object({
+  frame_count: z.number({ error: "frame_count 必须为 2–24 的整数" })
+    .int("frame_count 必须为整数").min(2, "frame_count 不能小于 2").max(24, "frame_count 不能大于 24").optional(),
+  frame_duration_ms: z.number({ error: "frame_duration_ms 必须为 50–1000 毫秒的整数" })
+    .int("frame_duration_ms 必须为整数").min(50, "frame_duration_ms 不能小于 50")
+    .max(1000, "frame_duration_ms 不能大于 1000").multipleOf(10, "frame_duration_ms 必须为 10 的倍数").optional(),
   count: z.number().int().min(1).max(4).optional(),
   model: z.string().trim().min(1).max(100).optional(),
   moderation: generationModerationSchema.optional(),
@@ -354,23 +359,38 @@ export const externalImageGenerationSchema = z.object({
   negative_prompt: z.string().trim().max(1000).optional().nullable(),
   negativePrompt: z.string().trim().max(1000).optional().nullable(),
   output_compression: generationOutputCompressionSchema,
-  output_format: generationOutputFormatSchema.optional(),
+  output_format: z.enum(["png", "jpeg", "webp", "gif"]).optional(),
   outputCompression: generationOutputCompressionSchema,
-  outputFormat: generationOutputFormatSchema.optional(),
+  outputFormat: z.enum(["png", "jpeg", "webp", "gif"]).optional(),
   prompt: z.string().trim().min(2, "提示词至少 2 个字符").max(GENERATION_PROMPT_MAX_LENGTH),
   quality: generationQualitySchema.optional(),
   response_format: z.enum(["url", "b64_json"]).optional(),
   seed: z.number().int().positive().optional().nullable(),
   size: generationSizeSchema.optional(),
+}).superRefine((value, ctx) => {
+  const issue = (path: string, message: string) => ctx.addIssue({ code: "custom", path: [path], message });
+  if (value.outputFormat && value.output_format && value.outputFormat !== value.output_format) {
+    issue("output_format", "output_format 与 outputFormat 不能冲突");
+  }
+  if ((value.outputFormat ?? value.output_format) === "gif") {
+    if ((value.n ?? 1) !== 1 || (value.count ?? 1) !== 1) issue("n", "GIF 每次仅支持 n/count=1");
+    if (value.output_compression !== undefined || value.outputCompression !== undefined) {
+      issue("output_compression", "GIF 不接受压缩参数");
+    }
+  } else {
+    if (value.frame_count !== undefined) issue("frame_count", "frame_count 仅支持 GIF");
+    if (value.frame_duration_ms !== undefined) issue("frame_duration_ms", "frame_duration_ms 仅支持 GIF");
+  }
 }).transform((value) => {
   const outputFormat = value.outputFormat ?? value.output_format ?? "png";
   return {
     count: value.count ?? value.n ?? 1,
+    ...(outputFormat === "gif" ? { gifFrameCount: value.frame_count, gifFrameDurationMs: value.frame_duration_ms ?? 150 } : {}),
     model: value.model,
     moderation: value.moderation ?? "auto",
     negativePrompt: value.negativePrompt ?? value.negative_prompt ?? null,
     outputCompression:
-      outputFormat === "png"
+      outputFormat === "png" || outputFormat === "gif"
         ? null
         : value.outputCompression ?? value.output_compression ?? 100,
     outputFormat,

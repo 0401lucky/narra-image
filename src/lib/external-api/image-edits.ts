@@ -1,9 +1,12 @@
 import "server-only";
 
+import { parseExternalImagesJson } from "@/lib/external-api/images-json";
+import { GATEWAY_MAX_SOURCE_IMAGES } from "@/lib/generation/gateway-contract";
 import { downloadExternalImage } from "@/lib/external-api/source-images";
 import { externalImageEditSchema } from "@/lib/validators";
 
 const MAX_EDIT_IMAGE_BYTES = 10 * 1024 * 1024;
+const MAX_GIF_EDIT_IMAGE_BYTES_TOTAL = 32 * 1024 * 1024;
 const ALLOWED_EDIT_IMAGE_TYPES = new Set([
   "image/gif",
   "image/jpeg",
@@ -71,6 +74,8 @@ function readJsonImageUrls(raw: Record<string, unknown>) {
 function jsonBodyForSchema(raw: Record<string, unknown>) {
   return {
     count: raw.count,
+    frame_count: raw.frame_count,
+    frame_duration_ms: raw.frame_duration_ms,
     model: raw.model,
     moderation: raw.moderation,
     n: raw.n,
@@ -89,17 +94,41 @@ function jsonBodyForSchema(raw: Record<string, unknown>) {
 }
 
 function formBodyForSchema(formData: FormData) {
+  const formValue = (field: string) => {
+    const values = formData.getAll(field);
+    if (values.some((value) => typeof value !== "string" || value !== values[0])) {
+      throw new Error(`${field} 重复或格式无效`);
+    }
+    return values[0];
+  };
+  const format = formValue("output_format");
+  const alias = formValue("outputFormat");
+  const gif = (alias ?? format) === "gif";
+  const integer = (field: string) => {
+    const entry = formValue(field);
+    if (entry === undefined) return undefined;
+    if (typeof entry !== "string" || !/^\d+$/.test(entry)) {
+      throw new Error(`${field} 必须为十进制整数`);
+    }
+    return Number(entry);
+  };
+  const compression = (field: string) => {
+    if (gif && formData.has(field)) throw new Error(`${field} 不适用于 GIF`);
+    return numberField(formData.get(field));
+  };
   return {
-    count: numberField(formData.get("count")),
+    count: gif ? integer("count") : numberField(formData.get("count")),
+    frame_count: integer("frame_count"),
+    frame_duration_ms: integer("frame_duration_ms"),
     model: stringField(formData.get("model")),
     moderation: stringField(formData.get("moderation")),
-    n: numberField(formData.get("n")),
+    n: gif ? integer("n") : numberField(formData.get("n")),
     negative_prompt: stringField(formData.get("negative_prompt")),
     negativePrompt: stringField(formData.get("negativePrompt")),
-    output_compression: numberField(formData.get("output_compression")),
-    output_format: stringField(formData.get("output_format")),
-    outputCompression: numberField(formData.get("outputCompression")),
-    outputFormat: stringField(formData.get("outputFormat")),
+    output_compression: compression("output_compression"),
+    output_format: format,
+    outputCompression: compression("outputCompression"),
+    outputFormat: alias,
     prompt: stringField(formData.get("prompt")),
     quality: stringField(formData.get("quality")),
     response_format: stringField(formData.get("response_format")),
@@ -143,7 +172,7 @@ async function fileToSourceImage(file: File, index: number): Promise<SourceImage
 }
 
 async function parseJsonEditBody(request: Request) {
-  const raw = (await request.json()) as unknown;
+  const raw = await parseExternalImagesJson(request);
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
     throw new Error("请求体必须是 JSON 对象");
   }
@@ -151,6 +180,7 @@ async function parseJsonEditBody(request: Request) {
   const record = raw as Record<string, unknown>;
   const body = externalImageEditSchema.parse(jsonBodyForSchema(record));
   const urls = readJsonImageUrls(record);
+  if (body.outputFormat === "gif" && urls.length > GATEWAY_MAX_SOURCE_IMAGES) throw new Error("GIF 参考图最多 10 张");
   const sourceImages = await Promise.all(
     urls.map((url, index) => downloadExternalImage(url, index)),
   );
@@ -162,6 +192,7 @@ async function parseFormEditBody(request: Request) {
   const formData = await request.formData();
   const body = externalImageEditSchema.parse(formBodyForSchema(formData));
   const files = formFiles(formData);
+  if (body.outputFormat === "gif" && files.length > GATEWAY_MAX_SOURCE_IMAGES) throw new Error("GIF 参考图最多 10 张");
   const sourceImages = await Promise.all(
     files.map((file, index) => fileToSourceImage(file, index)),
   );
@@ -175,6 +206,10 @@ export async function parseExternalImageEditRequest(request: Request) {
     ? await parseFormEditBody(request)
     : await parseJsonEditBody(request);
 
+  if (result.body.outputFormat === "gif" &&
+      result.sourceImages.reduce((total, image) => total + image.data.byteLength, 0) > MAX_GIF_EDIT_IMAGE_BYTES_TOTAL) {
+    throw new Error("GIF 参考图总大小不能超过 32MB");
+  }
   if (result.sourceImages.length === 0) {
     throw new Error("images/edits 至少需要 1 张参考图");
   }

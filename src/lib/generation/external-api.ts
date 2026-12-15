@@ -9,14 +9,15 @@ import { db } from "@/lib/db";
 import { imageAvailabilityInclude } from "@/lib/storage/image-availability";
 import { getEnv } from "@/lib/env";
 import { assertApiRateLimit } from "@/lib/api-config";
-import { ApiTimeoutError } from "@/lib/api-errors";
+import { lockApiGif, logApiGifUncertain, prepareApiGif, resolveExternalImageProvider } from "@/lib/generation/api-gif";
+import { GifAdmissionError } from "@/lib/generation/studio-gif";
+import { ApiAuthError, ApiTimeoutError } from "@/lib/api-errors";
 import { persistGeneratedImage } from "@/lib/storage/persist-generated-image";
 import { failGenerationJobAndRefund } from "@/lib/generation/job-refund";
 import type { ImageReservation } from "@/lib/storage/image-contract";
 import { bindManagedImageOutputs, closeManagedImageReservation, reserveManagedImageOutputs } from "@/lib/storage/managed-image-storage";
 import {
   generationChannelModelSnapshot,
-  getGenerationChannelForModel,
 } from "@/lib/providers/built-in-provider";
 import {
   GenerationContractError,
@@ -27,7 +28,7 @@ import {
 } from "@/lib/generation/contracts";
 import type {
   GenerationModeration,
-  GenerationOutputFormat,
+  ImagesOutputFormat,
   GenerationQuality,
   GenerationSizeToken,
   GenerationType,
@@ -40,7 +41,9 @@ export type ExternalGenerationRequest = {
   moderation: GenerationModeration;
   negativePrompt?: string | null;
   outputCompression?: number | null;
-  outputFormat: GenerationOutputFormat;
+  outputFormat: ImagesOutputFormat;
+  gifFrameCount?: number;
+  gifFrameDurationMs?: number;
   prompt: string;
   quality: GenerationQuality;
   seed?: number | null;
@@ -69,6 +72,8 @@ type WaitForExternalGenerationInput = {
   jobId: string;
   signal?: AbortSignal;
 };
+
+class ExternalGenerationInsufficientCredits extends Error {}
 
 class ExternalGenerationTimeoutError extends ApiTimeoutError {
   constructor(jobId: string, reason = "等待超时") {
@@ -140,7 +145,7 @@ async function waitForExternalGeneration({
         id: jobId,
       },
       include: {
-        images: { include: imageAvailabilityInclude, orderBy: { createdAt: "asc" },
+        images: { include: imageAvailabilityInclude, orderBy: [{ createdAt: "asc" }, { id: "asc" }],
         },
       },
     });
@@ -177,17 +182,20 @@ export async function runExternalGeneration({
 }: RunExternalGenerationInput) {
   let jobId: string | null = null;
   let handedToWorker = false;
+  let creatingGif = false;
+  let activatingGif = false;
   let outputReservation: ImageReservation | null = null;
   const reservedJobId = randomUUID();
   await assertApiRateLimit(apiKeyId);
 
   const env = getEnv();
   const requestedModel = input.model?.trim() || env.BUILTIN_PROVIDER_MODEL;
-  const builtInProvider = await getGenerationChannelForModel(requestedModel);
+  const builtInProvider = await resolveExternalImageProvider({ input, model: requestedModel, contractsV1: env.WORKER_CONTRACTS_V1_ENABLED });
   const sourceImages = input.sourceImages ?? [];
   const model = input.model || builtInProvider.defaultModel;
   const count = input.count;
-  const cost = calculateGenerationCost({
+  const gif = prepareApiGif(input, builtInProvider, { userId: user.id, apiKeyId, jobId: reservedJobId, model });
+  const cost = gif?.credits ?? calculateGenerationCost({
     builtInCreditCost: builtInProvider.creditCost,
     count,
     providerMode: "built_in",
@@ -198,11 +206,14 @@ export async function runExternalGeneration({
 
   try {
     outputReservation = await reserveManagedImageOutputs({ ownerId: user.id, intentKey: `output:${reservedJobId}`, count });
+    creatingGif = Boolean(gif);
     const job = await db.$transaction(async (tx) => {
       await lockImageReferenceEpoch(tx);
+      const snapshot = gif ? await lockApiGif(tx, gif) : undefined;
       const created = await tx.generationJob.create({
         data: {
-          ...(outputReservation ? { id: reservedJobId } : {}),
+          ...(outputReservation || gif ? { id: reservedJobId } : {}),
+          ...snapshot,
           apiKeyId,
           clientSource: GenerationClientSource.API,
           count,
@@ -251,12 +262,13 @@ export async function runExternalGeneration({
         });
 
         if (charged.count === 0) {
-          throw new Error("积分不足，请联系管理员补充");
+          throw new ExternalGenerationInsufficientCredits("积分不足，请联系管理员补充");
         }
       }
 
       return created;
     });
+    creatingGif = false;
     jobId = job.id;
 
     const sourceImageUrls = await Promise.all(
@@ -269,6 +281,8 @@ export async function runExternalGeneration({
         }),
       ),
     );
+    if (gif && signal?.aborted) throw new ExternalGenerationTimeoutError(job.id, "提交前已取消");
+    activatingGif = Boolean(gif);
     if (sourceImageUrls.length > 0) {
       await db.generationJob.update({
         where: { id: job.id },
@@ -291,13 +305,25 @@ export async function runExternalGeneration({
       signal,
     });
   } catch (error) {
+    if (creatingGif && !(error instanceof ExternalGenerationInsufficientCredits ||
+        error instanceof GifAdmissionError || error instanceof ApiAuthError)) {
+      // A lost COMMIT acknowledgement is not evidence of rollback. The
+      // durable ID lets the caller query without a second generation.
+      logApiGifUncertain(reservedJobId, "direct_debit");
+      throw new ExternalGenerationTimeoutError(reservedJobId, "建单结果未知");
+    }
+    if (activatingGif && !handedToWorker && jobId) {
+      // The update may already have enabled the Worker; never refund or tear down its reservation.
+      logApiGifUncertain(jobId, "direct_enable_worker");
+      throw new ExternalGenerationTimeoutError(jobId, "交接结果未知");
+    }
     if (jobId && !handedToWorker) {
       await failGenerationJobAndRefund({
         errorMessage: error instanceof Error ? error.message : "生成失败",
         jobId,
       });
     }
-    await closeManagedImageReservation(outputReservation).catch(() => undefined);
+    if (!gif || !handedToWorker) await closeManagedImageReservation(outputReservation).catch(() => undefined);
     throw error;
   }
 }

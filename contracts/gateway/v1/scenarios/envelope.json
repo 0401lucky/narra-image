@@ -107,5 +107,109 @@
       "reason": "creditsSpent < 0 应 400",
       "delta": { "billing": { "creditsSpent": -1, "charged": true } }
     }
+  },
+  "gif": {
+    "valid": [
+      {
+        "schemaVersion": 1,
+        "endpoint": "images.generations",
+        "jobId": "e4a32008-b5e9-40e1-90c1-549ddca6a542",
+        "issuedAt": "2026-08-08T12:00:00Z",
+        "auth": {
+          "apiKeyId": "ck_apikey_1",
+          "userId": "usr_1"
+        },
+        "billing": {
+          "creditsSpent": 30,
+          "charged": true
+        },
+        "provider": {
+          "channelId": "chn_1",
+          "channelModels": [
+            "gpt-image-2"
+          ],
+          "defaultModel": "gpt-image-2",
+          "providerMode": "BUILT_IN"
+        },
+        "sourceImageUrls": [],
+        "payload": {
+          "count": 1,
+          "generationType": "TEXT_TO_IMAGE",
+          "model": "gpt-image-2",
+          "prompt": "a red fox in the snow",
+          "negativePrompt": null,
+          "moderation": "auto",
+          "outputCompression": null,
+          "outputFormat": "gif",
+          "quality": "auto",
+          "seed": null,
+          "size": "1024x1024",
+          "gif": {
+            "gifFrameCount": 4,
+            "gifFrameDurationMs": 150,
+            "gifBaseCreditCost": 10,
+            "gifFrameCreditCost": 5,
+            "gifRequestId": "e4a32008-b5e9-40e1-90c1-549ddca6a542",
+            "gifRequestHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+          }
+        }
+      },
+      {
+        "schemaVersion": 1,
+        "endpoint": "images.edits",
+        "jobId": "e4a32008-b5e9-40e1-90c1-549ddca6a542",
+        "issuedAt": "2026-08-08T12:00:00Z",
+        "auth": {
+          "apiKeyId": "ck_apikey_1",
+          "userId": "usr_1"
+        },
+        "billing": {
+          "creditsSpent": 50,
+          "charged": true
+        },
+        "provider": {
+          "channelId": "chn_1",
+          "channelModels": [
+            "gpt-image-2"
+          ],
+          "defaultModel": "gpt-image-2",
+          "providerMode": "BUILT_IN"
+        },
+        "sourceImageUrls": [
+          "https://cdn.example.test/one.png"
+        ],
+        "payload": {
+          "count": 1,
+          "generationType": "IMAGE_TO_IMAGE",
+          "model": "gpt-image-2",
+          "prompt": "a red fox in the snow",
+          "negativePrompt": null,
+          "moderation": "auto",
+          "outputCompression": null,
+          "outputFormat": "gif",
+          "quality": "auto",
+          "seed": null,
+          "size": "1024x1024",
+          "gif": {
+            "gifFrameCount": 8,
+            "gifFrameDurationMs": 100,
+            "gifBaseCreditCost": 10,
+            "gifFrameCreditCost": 5,
+            "gifRequestId": "e4a32008-b5e9-40e1-90c1-549ddca6a542",
+            "gifRequestHash": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+          }
+        }
+      }
+    ],
+    "invalid": [
+      {"name": "missing snapshot", "delta": {"payload": {"gif": null}}},
+      {"name": "wrong total", "delta": {"billing": {"creditsSpent": 5}}},
+      {"name": "bad timing", "delta": {"payload": {"gif": {"gifFrameDurationMs": 55}}}},
+      {"name": "foreign endpoint", "delta": {"endpoint": "responses"}},
+      {"name": "animation on static", "delta": {"payload": {"outputFormat": "png"}}},
+      {"name": "missing price component", "delta": {"payload": {"gif": {"gifFrameCreditCost": null}}}},
+      {"name": "multiple submissions", "delta": {"payload": {"count": 2}}},
+      {"name": "unpaid", "delta": {"billing": {"charged": false}}}
+    ]
   }
 }

@@ -237,6 +237,16 @@ func (w *Worker) gatewayImgBedToBase64(image gatewayImage) (string, error) {
 // imageURLToBase64 下载媒体 URL 转 base64，沿用 25MB 上限；兼容开发期 data URL fallback。
 func (w *Worker) imageURLToBase64(imageURL string) (string, error) {
 	if dataURL, ok := imageDataURLToBase64(imageURL); ok {
+		if len(dataURL) > base64.StdEncoding.EncodedLen(gatewayMaxB64ResponseImageBytes) {
+			return "", errB64ResponseTooLarge
+		}
+		data, err := base64.StdEncoding.DecodeString(dataURL)
+		if err != nil {
+			return "", err
+		}
+		if len(data) > gatewayMaxB64ResponseImageBytes {
+			return "", errB64ResponseTooLarge
+		}
 		return dataURL, nil
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
