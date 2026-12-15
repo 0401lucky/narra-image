@@ -30,6 +30,7 @@ type imageOutputObjectContext struct {
 	Slot        int
 	OriginID    string
 	Direct      *imgBedGenerationOutput
+	ExtraJobID  string
 }
 
 type ImageReadyCapability struct {
@@ -56,6 +57,16 @@ func imageOutputContext(ctx context.Context, slot int, originID string) context.
 		return ctx
 	}
 	return context.WithValue(ctx, imageOutputObjectContextKey{}, imageOutputObjectContext{Reservation: reservation, Slot: slot, OriginID: originID})
+}
+
+// GIF companions have no prepaid storage slot. Keep direct upload when active.
+// Otherwise the job-scoped fallback reserves their exact bytes, checks worker
+// ownership and protects each object from cleanup until completion.
+func gifCompanionContext(ctx context.Context, jobID, originID string) context.Context {
+	direct, _ := ctx.Value(imageDirectOutputContextKey{}).(*imgBedGenerationOutput)
+	return context.WithValue(ctx, imageOutputObjectContextKey{}, imageOutputObjectContext{
+		ExtraJobID: jobID, OriginID: originID, Direct: direct,
+	})
 }
 
 func imageAdmissionFailure(err error) ContractFailure {
@@ -214,7 +225,9 @@ func (storage *Storage) persistManagedImage(ctx context.Context, ownerID string,
 	write, output := ctx.Value(imageOutputObjectContextKey{}).(imageOutputObjectContext)
 	historicalID, historical := ctx.Value(imageHistoricalGenerationKey{}).(string)
 	var fallbackJob, fallbackWorker string
-	if output && write.Direct != nil {
+	if output && write.ExtraJobID != "" {
+		fallbackJob, fallbackWorker = write.ExtraJobID, storage.cfg.WorkerID
+	} else if output && write.Direct != nil {
 		job := write.Direct.job
 		existing, lookupErr := storage.imageRepository.GetReservationByJob(ctx, job.ID)
 		if lookupErr != nil {

@@ -259,6 +259,19 @@ describe("创作台单张 GIF", () => {
     expect(send).not.toHaveBeenCalled();
   });
 
+  it("单次请求返回两组动图与静态图时展示所有原图，按实际数量显示，复用仍按一次计价", () => {
+    const images = ["one.gif", "one.png", "two.gif", "two.png"].map((id) => ({ id, url: "/media/" + id }));
+    render(studio([channel], [{ ...gif, images }]));
+    expect(screen.getByText("已完成 · 4 张")).toBeInTheDocument();
+    expect(screen.getByText("GIF · 4 张")).toBeInTheDocument();
+    images.forEach(({ url }, index) => {
+      expect(screen.getByAltText(`生成结果 ${index + 1}`)).toHaveAttribute("src", url);
+    });
+    expect(screen.getAllByRole("button", { name: "下载保存" })).toHaveLength(4);
+    fireEvent.click(screen.getByRole("button", { name: "复用参数" }));
+    expect(submit()).toHaveTextContent("30 积分");
+  });
+
   it("结果和历史直接加载原动图，创作台与作品下载保留响应字节和 .gif 后缀", async () => {
     const bytes = Uint8Array.from(atob("R0lGODlhAQABAIAAAAAAAP///yH5BAAKAAAALAAAAAABAAEAAAICRAEAIfkEAAoAAAAsAAAAAAEAAQAAAgJMAQA7"), c => c.charCodeAt(0));
     const blobs: Blob[] = [];

@@ -310,7 +310,9 @@ export function WorkbenchHistoryRail({
                             )}
 
                             <span className="rounded-md bg-[#efe5d7]/80 px-1.5 py-0.5 text-[10px] font-medium text-[var(--ink-soft)]">
-                              {record.outputFormat === "gif" ? "GIF · " : ""}{record.count} 张
+                              {record.outputFormat === "gif"
+                                ? `GIF · ${status === "succeeded" ? record.images.length : record.count} 张`
+                                : `${record.count} 张`}
                             </span>
 
                             {duration && (

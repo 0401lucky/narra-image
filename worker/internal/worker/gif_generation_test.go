@@ -170,6 +170,78 @@ func TestGenerateAnimatedGIFTextAndEditPreserveOriginal(t *testing.T) {
 	}
 }
 
+func TestGIFMixedOutputsOneRequest(t *testing.T) {
+	originals := [][]byte{workerGIFBytes(t, 3), minimalPNG(4, 4), workerGIFBytes(t, 2), minimalPNG(8, 8)}
+	for _, kind := range []string{"TEXT_TO_IMAGE", "IMAGE_TO_IMAGE"} {
+		t.Run(kind, func(t *testing.T) {
+			var posts atomic.Int32
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodGet {
+					w.Header().Set("Content-Type", "image/png")
+					_, _ = w.Write(originals[1])
+					return
+				}
+				posts.Add(1)
+				if kind == "TEXT_TO_IMAGE" {
+					var request map[string]any
+					if json.NewDecoder(r.Body).Decode(&request) != nil || request["n"] != float64(1) {
+						t.Error("GIF must only request one output")
+					}
+				} else if r.FormValue("n") != "1" {
+					t.Error("GIF edit must only request one output")
+				}
+				var items []map[string]string
+				for i, data := range originals {
+					if i == 1 {
+						items = append(items, map[string]string{"url": "http://" + r.Host + "/sheet.png"})
+					} else {
+						items = append(items, map[string]string{"b64_json": base64.StdEncoding.EncodeToString(data)})
+					}
+				}
+				_ = json.NewEncoder(w).Encode(map[string]any{"data": items})
+			}))
+			defer server.Close()
+			job := gifJobFixture()
+			job.GenerationType = kind
+			if kind == "IMAGE_TO_IMAGE" {
+				job.SourceImageURLs = []string{"data:image/png;base64," + base64.StdEncoding.EncodeToString(originals[1])}
+			}
+			storage := s3TestStorage()
+			images, err := generateImages(context.Background(), storage, job, gifProviderFixture(server.URL))
+			puts := storage.client.(*fakeObjectStorage).puts
+			if err != nil || posts.Load() != 1 || len(puts) != 4 || len(images) != 4 {
+				t.Fatalf("mixed result: %v posts=%d writes=%d images=%d", err, posts.Load(), len(puts), len(images))
+			}
+			for i, want := range []string{"gif", "png", "gif", "png"} {
+				data, err := io.ReadAll(puts[i].Body)
+				if err != nil || !bytes.Equal(data, originals[i]) || !strings.HasSuffix(images[i].URL, "."+want) ||
+					*puts[i].ContentType != "image/"+want || (i > 0 && images[i-1].ID >= images[i].ID) {
+					t.Fatalf("wrong image type, content or order at %d", i)
+				}
+			}
+		})
+	}
+}
+
+func TestGIFBatchValidationBeforeWrite(t *testing.T) {
+	still := map[string]any{"b64_json": base64.StdEncoding.EncodeToString(minimalPNG(4, 4))}
+	animated := map[string]any{"b64_json": base64.StdEncoding.EncodeToString(workerGIFBytes(t, 3))}
+	bad := map[string]any{"b64_json": "invalid"}
+	storage := s3TestStorage()
+	batch := func(items ...map[string]any) ([]GeneratedImage, error) {
+		return persistGIFBatch(context.Background(), storage, gifJobFixture(), items, gifProviderFixture("https://fixture.invalid"))
+	}
+	if _, err := batch(still, bad, still); err == nil || classifyProviderFailure(err).Code != errorGIFResultInvalid {
+		t.Fatalf("static-only batch should be refundable: %v", err)
+	}
+	if _, err := batch(animated, still, animated, still, animated); err == nil || len(storage.client.(*fakeObjectStorage).puts) != 0 {
+		t.Fatalf("over-limit batch should fail before storage: %v", err)
+	}
+	if images, err := batch(still, bad, animated); err != nil || len(images) != 2 {
+		t.Fatalf("valid items lost: %v (%d)", err, len(images))
+	}
+}
+
 func TestGIFAdmissionPrecedesIO(t *testing.T) {
 	for name, mutate := range map[string]func(*GenerationJob){
 		"unsupported":      func(j *GenerationJob) { j.Model = "other-model" },

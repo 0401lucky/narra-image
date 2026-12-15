@@ -154,7 +154,7 @@ export function WorkbenchResultStage({
                 {status === "pending" && "生成中"}
                 {status === "cancelling" && "正在取消"}
                 {cancelled && "已取消"}
-                {status === "succeeded" && `已完成 · ${total} 张${record.outputFormat === "gif" ? " GIF" : ""}`}
+                {status === "succeeded" && `已完成 · ${total} 张${record.outputFormat === "gif" && total === 1 ? " GIF" : ""}`}
                 {status === "failed" && "生成失败"}
               </span>
               {pending && <WaitTimer key={record.id} createdAt={record.createdAt} active={active} />}

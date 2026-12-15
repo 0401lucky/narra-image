@@ -5,6 +5,7 @@ package worker
 import (
 	"bytes"
 	"context"
+	"encoding/base64"
 	"encoding/json"
 	"errors"
 	"io"
@@ -313,4 +314,79 @@ FROM "ImgBedRetry" r JOIN "GenerationImage" i ON i.id=r."imageId" WHERE i.id=$1`
 		t.Fatalf("GET-only reconciliation did not promote the original GIF: %v %s/%s posts=%d %v", err, state, imageStorage, fixture.posts, fixture.firstErr)
 	}
 	checkAnimation("IMGBED")
+
+	// A single paid job may yield two animations and two contact sheets.
+	// Exercise a bound one-slot reservation with and without direct upload.
+	exec(`UPDATE "ImageStoragePolicy" SET "limitBytes"=536870912 WHERE scope='images'`)
+	worker.cfg.ContractsV1Enabled = true
+	worker.cfg.MaxAttempts = 3
+	worker.cfg.MaxActivePerUser = 1
+	for _, mode := range []string{"local", "ok", "rejected"} {
+		t.Run("mixed-"+mode, func(t *testing.T) {
+			fixture.mode = mode
+			var before int64
+			if err := pool.QueryRow(ctx, `SELECT "usedBytes" FROM "ImageQuota" WHERE scope='images'`).Scan(&before); err != nil {
+				t.Fatal(err)
+			}
+			id := "mixed-" + randomHex(8)
+			exec(`INSERT INTO "GenerationJob" (id,"userId","workerManaged","contractVersion","handoffState",
+				"providerMode","providerChannelId",model,prompt,size,count,"creditsSpent","outputFormat","gifFrameCount",
+				"gifBaseCreditCost","gifFrameCreditCost","gifRequestId","gifRequestHash","updatedAt")
+				VALUES ($1,$2,true,1,'NOT_STARTED','BUILT_IN','channel-1','gpt-image-2.6','test','auto',1,30,
+				'gif',4,10,5,gen_random_uuid()::text,repeat('a',64),now())`, id, owner)
+			job, claimed, err := worker.claimJob(ctx)
+			if err != nil || !claimed || job.ID != id {
+				t.Fatalf("claim: %v %v", claimed, err)
+			}
+			res, err := storage.acquireImageOutputReservation(ctx, job)
+			if err != nil || len(res.SlotBytes) != 1 {
+				t.Fatalf("single-slot admission: %v", err)
+			}
+			gen := withImageOutputReservation(ctx, res)
+			if mode != "local" {
+				dst, err := resolveImgBedDestination(ctx, pool, cfg)
+				if err != nil || dst.origin == "" {
+					t.Fatal("missing fixture destination")
+				}
+				gen = context.WithValue(ctx, imageDirectOutputContextKey{}, &imgBedGenerationOutput{job: job, destination: dst})
+			}
+			if err := worker.markJobSubmitting(ctx, job); err != nil {
+				t.Fatal(err)
+			}
+			if err := worker.markJobSubmitted(ctx, job, id); err != nil {
+				t.Fatal(err)
+			}
+			var items []map[string]any
+			for _, data := range [][]byte{animated, plain, animated, plain} {
+				items = append(items, map[string]any{"b64_json": base64.StdEncoding.EncodeToString(data)})
+			}
+			images, err := persistGIFBatch(gen, storage, job, items, gifProviderFixture("https://fixture.invalid"))
+			if err != nil || len(images) != 4 {
+				t.Fatalf("mixed outputs: %d, %v", len(images), err)
+			}
+			if err := worker.completeJob(ctx, job, images); err != nil {
+				t.Fatal(err)
+			}
+			if err := storage.closeFinishedImageReservation(ctx, id); err != nil {
+				t.Fatal(err)
+			}
+			var count, remote, retries int
+			err = pool.QueryRow(ctx, `SELECT count(*),count(*) FILTER (WHERE i."mediaStorage"='IMGBED'),count(r."imageId")
+				FROM "GenerationJob" j JOIN "GenerationImage" i ON i."jobId"=j.id LEFT JOIN "ImgBedRetry" r ON r."imageId"=i.id
+				WHERE j.id=$1 AND j.count=1 AND j.status='SUCCEEDED' AND j."creditsSpent"=30`, id).Scan(&count, &remote, &retries)
+			wantRemote, wantRetries := 0, 0
+			wantUsed := before + int64(2*(len(animated)+len(plain)))
+			if mode == "ok" {
+				wantRemote, wantUsed = 4, before
+			} else if mode == "rejected" {
+				wantRetries = 4
+			}
+			if err != nil || count != 4 || remote != wantRemote || retries != wantRetries {
+				t.Fatalf("completion count=%d remote=%d retry=%d err=%v", count, remote, retries, err)
+			}
+			if err := pool.QueryRow(ctx, `SELECT "usedBytes","reservedBytes" FROM "ImageQuota" WHERE scope='images'`).Scan(&used, &reserved); err != nil || used != wantUsed || reserved != 0 {
+				t.Fatalf("used=%d want=%d reserved=%d err=%v", used, wantUsed, reserved, err)
+			}
+		})
+	}
 }

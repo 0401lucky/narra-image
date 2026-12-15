@@ -717,7 +717,7 @@ export const WorkbenchComposer = forwardRef<HTMLTextAreaElement, WorkbenchCompos
             <div className="mb-1.5 flex items-center justify-between gap-2">
               <span className="text-xs font-semibold text-[var(--ink)]">生成张数</span>
               <span className="text-[11px] text-[var(--ink-soft)]">
-                {gifSelected ? "GIF 每次仅生成 1 张" : providerMode === "custom"
+                {gifSelected ? "GIF 按次计费，附图不加价" : providerMode === "custom"
                   ? "自填 API 免积分"
                   : unitCreditCost != null
                     ? `按张计费 · ${unitCreditCost} 积分/张`

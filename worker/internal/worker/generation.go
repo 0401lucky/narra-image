@@ -119,8 +119,10 @@ func generateImages(ctx context.Context, storage *Storage, job GenerationJob, pr
 	if len(payload.Data) == 0 {
 		return nil, ResultPersistError{Cause: errors.New("渠道没有返回图片结果")}
 	}
-	maximumOutputs := job.Count
-	if len(payload.Data) > maximumOutputs {
+	if job.OutputFormat == "gif" && len(payload.Data) > 1 {
+		return persistGIFBatch(ctx, storage, job, payload.Data, provider)
+	}
+	if len(payload.Data) > job.Count {
 		return nil, ResultPersistError{Cause: errors.New("渠道返回的图片数量超过本次请求的上限")}
 	}
 
@@ -412,7 +414,14 @@ func decodeGeneratedBase64(encoded string) ([]byte, error) {
 
 func normalizeGeneratedImage(ctx context.Context, storage *Storage, job GenerationJob, item map[string]any, provider ProviderConfig) (GeneratedImage, error) {
 	if job.OutputFormat == "gif" {
-		return normalizeGeneratedGIF(ctx, storage, job, item, provider)
+		image, err := readGIFOutput(ctx, storage, item, provider)
+		if err != nil {
+			return GeneratedImage{}, err
+		}
+		if image.MimeType != "image/gif" {
+			return GeneratedImage{}, invalidGIFResult()
+		}
+		return persistGIFOutput(ctx, storage, job.UserID, image)
 	}
 	if b64JSON, ok := pickString(item, "b64_json"); ok {
 		data, err := decodeGeneratedBase64(b64JSON)
@@ -464,39 +473,93 @@ func invalidGIFResult() ContractFailure {
 	}
 }
 
-func normalizeGeneratedGIF(ctx context.Context, storage *Storage, job GenerationJob, item map[string]any, provider ProviderConfig) (GeneratedImage, error) {
+// A single billed animation request can include multiple animations and
+// companion stills. Verify the batch before writing any files: static-only
+// responses must remain refundable, without creating unbound media.
+func persistGIFBatch(ctx context.Context, storage *Storage, job GenerationJob, items []map[string]any, provider ProviderConfig) ([]GeneratedImage, error) {
+	if len(items) > ImageMaxOutputCount {
+		return nil, ResultPersistError{Cause: errors.New("渠道返回的 GIF 结果超过单批图片上限")}
+	}
+	outputs := make([]SourceImage, 0, len(items))
+	hasAnimation := false
+	for _, item := range items {
+		image, err := readGIFOutput(ctx, storage, item, provider)
+		if err != nil {
+			var invalid ContractFailure
+			if errors.As(err, &invalid) && invalid.Code == errorGIFResultInvalid {
+				continue
+			}
+			return nil, err
+		}
+		hasAnimation = hasAnimation || image.MimeType == "image/gif"
+		outputs = append(outputs, image)
+	}
+	if !hasAnimation {
+		return nil, invalidGIFResult()
+	}
+
+	// Completion assigns a shared timestamp. History breaks ties by image ID.
+	ids := make([]string, len(outputs))
+	for i := range ids {
+		ids[i] = cuidLikeID()
+	}
+	slices.Sort(ids)
+	records := make([]GeneratedImage, 0, len(outputs))
+	for i, image := range outputs {
+		var outCtx context.Context
+		if i == 0 {
+			outCtx = imageOutputContext(ctx, 0, ids[i])
+		} else {
+			outCtx = gifCompanionContext(ctx, job.ID, ids[i])
+		}
+		record, err := persistGIFOutput(outCtx, storage, job.UserID, image)
+		if err != nil {
+			return nil, err
+		}
+		record.ID = ids[i]
+		records = append(records, record)
+	}
+	return records, nil
+}
+
+func readGIFOutput(ctx context.Context, storage *Storage, item map[string]any, provider ProviderConfig) (SourceImage, error) {
 	var data []byte
 	if encoded, ok := pickString(item, "b64_json"); ok {
 		var err error
 		data, err = decodeGeneratedBase64(encoded)
 		if err != nil {
-			return GeneratedImage{}, invalidGIFResult()
+			return SourceImage{}, invalidGIFResult()
 		}
 	} else if rawURL, ok := pickString(item, "url"); ok {
 		client, err := gifResultClient(rawURL, provider)
 		if err != nil {
-			return GeneratedImage{}, ResultPersistError{Cause: err}
+			return SourceImage{}, ResultPersistError{Cause: err}
 		}
 		image, err := storage.loadGeneratedImageURL(ctx, rawURL, client)
 		if errors.Is(err, errInvalidImageContent) || errors.Is(err, errMismatchedImageMIME) {
-			return GeneratedImage{}, invalidGIFResult()
+			return SourceImage{}, invalidGIFResult()
 		}
 		if err != nil {
 			// Never echo a signed result URL or the provider's query parameters.
-			return GeneratedImage{}, ResultPersistError{Cause: errors.New("GIF 原图读取失败")}
+			return SourceImage{}, ResultPersistError{Cause: errors.New("GIF 原图读取失败")}
 		}
 		data = image.Data
 	} else {
-		return GeneratedImage{}, ResultPersistError{Cause: errors.New("返回结果里没有可用图片")}
+		return SourceImage{}, ResultPersistError{Cause: errors.New("返回结果里没有可用图片")}
 	}
-	if err := verifyAnimatedGIF(data); err != nil {
-		return GeneratedImage{}, invalidGIFResult()
+	mimeType, err := imgBedOriginalMime(data)
+	if err != nil || readImageDimensions(data) == nil {
+		return SourceImage{}, invalidGIFResult()
 	}
-	persisted, err := storage.PersistImage(ctx, job.UserID, data, "gif", mimeTypeFromOutputFormat(job))
+	return SourceImage{Data: data, MimeType: mimeType}, nil
+}
+
+func persistGIFOutput(ctx context.Context, storage *Storage, ownerID string, image SourceImage) (GeneratedImage, error) {
+	persisted, err := storage.PersistImage(ctx, ownerID, image.Data, extensionFromMime(image.MimeType), image.MimeType)
 	if err != nil {
 		return GeneratedImage{}, ResultPersistError{Cause: err}
 	}
-	return generatedImageRecord(persisted, readGIF(data)), nil
+	return generatedImageRecord(persisted, readImageDimensions(image.Data)), nil
 }
 
 func gifResultClient(rawURL string, provider ProviderConfig) (*http.Client, error) {
