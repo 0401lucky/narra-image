@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"strconv"
-	"strings"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -274,12 +273,7 @@ func validImageAsset(asset ImageAssetRecord) bool {
 }
 func validImageObject(object ImageObjectRecord) bool {
 	if object.Provenance == "IMGBED" {
-		key := strings.TrimPrefix(object.Key, "narra/generated/")
-		digest, ext, ok := strings.Cut(key, ".")
-		return key != object.Key && ok && imagePublicTokenPattern.MatchString(digest) &&
-			((ext == "png" && object.MimeType == "image/png") ||
-				(ext == "jpg" && object.MimeType == "image/jpeg") ||
-				(ext == "webp" && object.MimeType == "image/webp")) &&
+		return validImgBedFile(object.Key, object.MimeType) &&
 			object.State == "READY" && !object.Accounted && !object.NeedsReconciliation &&
 			object.PutOutcome == "CONFIRMED" && object.VersionID == nil &&
 			object.SourceObservationID == nil && object.ReconciliationObservationID == nil &&

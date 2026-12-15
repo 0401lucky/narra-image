@@ -32,6 +32,13 @@ export const OUTPUT_FORMAT_OPTIONS: Array<{ label: string; value: GenerationOutp
   { label: "WebP", value: "webp" },
 ];
 
+export const STUDIO_GIF_FORMAT_OPTIONS = [
+  ...OUTPUT_FORMAT_OPTIONS,
+  { label: "GIF", value: "gif" },
+] as const;
+
+export const GIF_UNAVAILABLE = "当前渠道或模型未启用 GIF，请切换到支持的内置模型，或在更多设置中另选格式。";
+
 export const MODERATION_OPTIONS: Array<{ label: string; value: GenerationModeration }> = [
   { label: "自动", value: "auto" },
   { label: "低限制", value: "low" },

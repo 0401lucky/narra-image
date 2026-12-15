@@ -17,7 +17,7 @@ import {
   Trash2,
 } from "lucide-react";
 
-import type { RefObject } from "react";
+import { useSyncExternalStore, type RefObject } from "react";
 
 import { Alert } from "@/components/ui/alert";
 import { getThumbUrl } from "@/lib/image-url";
@@ -64,14 +64,18 @@ function formatDurationShort(ms: number | null | undefined) {
   return `${minutes}分${seconds}秒`;
 }
 
-function formatRecordTimestamp(dateStr: string) {
+const subscribeToLocalTime = () => () => {};
+const localTimeSnapshot = () => true;
+const serverTimeSnapshot = () => false;
+
+function formatRecordTimestamp(dateStr: string, local: boolean) {
   const date = new Date(dateStr);
   if (Number.isNaN(date.getTime())) return "";
-  const yyyy = date.getFullYear();
-  const mm = String(date.getMonth() + 1).padStart(2, "0");
-  const dd = String(date.getDate()).padStart(2, "0");
-  const hh = String(date.getHours()).padStart(2, "0");
-  const min = String(date.getMinutes()).padStart(2, "0");
+  const yyyy = local ? date.getFullYear() : date.getUTCFullYear();
+  const mm = String((local ? date.getMonth() : date.getUTCMonth()) + 1).padStart(2, "0");
+  const dd = String(local ? date.getDate() : date.getUTCDate()).padStart(2, "0");
+  const hh = String(local ? date.getHours() : date.getUTCHours()).padStart(2, "0");
+  const min = String(local ? date.getMinutes() : date.getUTCMinutes()).padStart(2, "0");
   return `${yyyy}/${mm}/${dd} ${hh}:${min}`;
 }
 
@@ -100,6 +104,8 @@ export function WorkbenchHistoryRail({
   onDismissNotice,
 }: WorkbenchHistoryRailProps) {
   const checkedCount = checkedIds.size;
+  // Keep the first render consistent across server and browser time zones.
+  const localTime = useSyncExternalStore(subscribeToLocalTime, localTimeSnapshot, serverTimeSnapshot);
 
   return (
     <>
@@ -266,7 +272,7 @@ export function WorkbenchHistoryRail({
                             <AlertCircle aria-hidden className="size-4 text-rose-500" />
                           ) : firstAvailable ? (
                             <img
-                              src={getThumbUrl(firstImage.url, 128)}
+                              src={record.outputFormat === "gif" ? firstImage.url : getThumbUrl(firstImage.url, 128)}
                               alt=""
                               loading="lazy"
                               decoding="async"
@@ -304,7 +310,7 @@ export function WorkbenchHistoryRail({
                             )}
 
                             <span className="rounded-md bg-[#efe5d7]/80 px-1.5 py-0.5 text-[10px] font-medium text-[var(--ink-soft)]">
-                              {record.count} 张
+                              {record.outputFormat === "gif" ? "GIF · " : ""}{record.count} 张
                             </span>
 
                             {duration && (
@@ -317,7 +323,7 @@ export function WorkbenchHistoryRail({
 
                           <div className="mt-1 flex items-center gap-1.5">
                             <p className="text-[10px] tabular-nums text-[var(--ink-soft)]/80">
-                              {formatRecordTimestamp(record.createdAt)}
+                              {formatRecordTimestamp(record.createdAt, localTime)}
                             </p>
                             {isImageToImage && (
                               <span className="rounded bg-[#f8e4d8] px-1 py-[1px] text-[9px] font-medium text-[#b54722]">

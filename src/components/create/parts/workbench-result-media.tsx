@@ -42,7 +42,9 @@ export function WorkbenchResultMedia({
   const image = record.status === "succeeded" ? record.images[index] : undefined;
   const messageId = useId();
   const available = image && isImageAvailable(image.availability);
-  const src = available ? getThumbUrl(image.url, total > 1 ? 640 : 1080) : null;
+  const src = available
+    ? record.outputFormat === "gif" ? image.url : getThumbUrl(image.url, total > 1 ? 640 : 1080)
+    : null;
   const key = available ? JSON.stringify([image.id, src]) : null;
   const [resource, setResource] = useState<ResourceState>({ key, status: "loading" });
   if (key !== resource.key) setResource({ key, status: "loading" });

@@ -91,6 +91,7 @@ func TestImgBedOriginal(t *testing.T) {
 		{"image/png", "png", pngImage.Bytes()},
 		{"image/jpeg", "jpg", jpegImage.Bytes()},
 		{"image/webp", "webp", webpImage},
+		{"image/gif", "gif", workerGIFBytes(t, 2)},
 	} {
 		t.Run(tc.ext, func(t *testing.T) {
 			dst := imgBedDestination{origin: "https://example.com", token: imgBedTestToken}
@@ -188,5 +189,24 @@ func TestImgBedLostAcknowledgementReconcilesByReadOnly(t *testing.T) {
 	}
 	if result, err := client.verifyOriginal(t.Context(), dst.origin, id, data); err != nil || result.StorageKey != id || posts.Load() != 1 || gets.Load() != 1 {
 		t.Fatal("lost ACK was not reconciled with a single GET")
+	}
+}
+
+func TestImgBedRejectsInvalidAnimationBeforeIO(t *testing.T) {
+	data := workerGIFBytes(t, 2)
+	dst := imgBedDestination{origin: "https://example.com", token: imgBedTestToken}
+	id, err := newImgBedFileID(data)
+	if err != nil || !validImgBedFile(id, "image/gif") || validImgBedFile(id, "image/png") {
+		t.Fatal("GIF must have a matching file ID")
+	}
+	// A nil client panics if an invalid payload reaches the transport.
+	client := imgBedClient{}
+	for _, bad := range [][]byte{workerGIFBytes(t, 1), data[:len(data)-1], append(bytes.Clone(data), 1), minimalPNG(1, 1)} {
+		if _, err := client.uploadOriginalFile(t.Context(), dst, id, bad); err != errImgBedUpload {
+			t.Fatalf("accepted invalid GIF for upload: %v", err)
+		}
+		if _, err := client.verifyOriginal(t.Context(), dst.origin, id, bad); err != errImgBedRead {
+			t.Fatalf("accepted invalid GIF during reconciliation: %v", err)
+		}
 	}
 }

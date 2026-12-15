@@ -50,6 +50,7 @@ type GenerationJob struct {
 	ContractVersion         int
 	CreditsSpent            int
 	GenerationType          string
+	GIFFrameCount           sql.NullInt32
 	HandoffState            sql.NullString
 	ID                      string
 	Model                   string
@@ -548,6 +549,7 @@ RETURNING
   job.quality,
   job."outputFormat",
   job."outputCompression",
+  job."gifFrameCount",
   job.moderation,
   job.seed,
   job."sourceImageUrls",
@@ -580,6 +582,7 @@ RETURNING
 		&job.Quality,
 		&job.OutputFormat,
 		&job.OutputCompression,
+		&job.GIFFrameCount,
 		&job.Moderation,
 		&job.Seed,
 		&job.SourceImageURLs,
@@ -633,7 +636,7 @@ func generationOperation(job GenerationJob) string {
 	if job.GenerationType == "TEXT_TO_VIDEO" || job.GenerationType == "IMAGE_TO_VIDEO" {
 		return "videos"
 	}
-	if supportsResponsesImageGeneration(job.Model) {
+	if job.OutputFormat != "gif" && supportsResponsesImageGeneration(job.Model) {
 		return "responses"
 	}
 	if job.GenerationType == "IMAGE_TO_IMAGE" {
@@ -696,6 +699,11 @@ func (w *Worker) processJob(parent context.Context, job GenerationJob) {
 	}
 
 	provider, err := w.resolveProvider(ctx, job)
+	if err == nil && job.OutputFormat == "gif" {
+		// A disabled capability must not trigger quota cleanup for a job
+		// that can no longer be submitted.
+		err = validateGIFJob(job, provider)
+	}
 	if err != nil {
 		logJobFailure(logger, "provider_resolution_failed", startedAt, err)
 		if finalizeErr := w.handleJobFailure(parent, job, err); finalizeErr != nil {
@@ -911,7 +919,7 @@ func (w *Worker) resolveProvider(ctx context.Context, job GenerationJob) (Provid
 
 func (w *Worker) channelByID(ctx context.Context, id string, model string) (ProviderConfig, bool, error) {
 	row := w.pool.QueryRow(ctx, `
-SELECT id, "baseUrl", "apiKeyEncrypted", "defaultModel", models, "isActive"
+SELECT id, "baseUrl", "apiKeyEncrypted", "defaultModel", models, "isActive", "gifModels"
 FROM "ProviderChannel"
 WHERE id = $1
 `, id)
@@ -920,7 +928,7 @@ WHERE id = $1
 
 func (w *Worker) channelByModel(ctx context.Context, model string) (ProviderConfig, bool, error) {
 	row := w.pool.QueryRow(ctx, `
-SELECT id, "baseUrl", "apiKeyEncrypted", "defaultModel", models, "isActive"
+SELECT id, "baseUrl", "apiKeyEncrypted", "defaultModel", models, "isActive", "gifModels"
 FROM "ProviderChannel"
 WHERE "isActive" = true
   AND ("defaultModel" = $1 OR $1 = ANY(models))
@@ -937,7 +945,8 @@ func (w *Worker) scanChannel(row pgx.Row, requestedModel string) (ProviderConfig
 	var defaultModel string
 	var models []string
 	var active bool
-	if err := row.Scan(&id, &baseURL, &encrypted, &defaultModel, &models, &active); err != nil {
+	var gifModels []string
+	if err := row.Scan(&id, &baseURL, &encrypted, &defaultModel, &models, &active, &gifModels); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return ProviderConfig{}, false, nil
 		}
@@ -973,6 +982,7 @@ func (w *Worker) scanChannel(row pgx.Row, requestedModel string) (ProviderConfig
 		ChannelID:           id,
 		Model:               model,
 		Models:              normalizedProviderModels(defaultModel, models),
+		GIFModels:           gifModels,
 		AllowPrivateNetwork: true,
 	}, true, nil
 }

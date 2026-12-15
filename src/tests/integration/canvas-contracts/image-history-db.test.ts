@@ -193,12 +193,12 @@ describe("image history real PostgreSQL contracts", () => {
     });
   });
 
-  it("ImgBed originals and retained job inputs never enter unmanaged counts, local cleanup or adoption", async () => {
+  it.each(["png", "gif"])("ImgBed originals and retained job inputs never enter unmanaged counts, local cleanup or adoption (%s)", async (ext) => {
     await rollback(async (client, repo) => {
       const initial = await repo.getStorageOverview();
       const source = await legacy(client, repo);
       const directId = randomUUID();
-      const key = "narra/generated/" + "d".repeat(64) + ".png";
+      const key = "narra/generated/" + "d".repeat(64) + "." + ext;
       const directUrl = "https://original.history.invalid/file/" + key;
       const thirdParty = "https://external.history.invalid/input.png";
       await client.query(`INSERT INTO "GenerationImage" (id,"jobId",url,"mediaStorage","storageKey") VALUES ($1,$2,$3,'IMGBED',$4)`,

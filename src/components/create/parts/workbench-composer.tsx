@@ -31,17 +31,18 @@ import { Alert } from "@/components/ui/alert";
 import { GENERATION_PROMPT_MAX_LENGTH } from "@/lib/generation/limits";
 import type {
   GenerationModeration,
-  GenerationOutputFormat,
   GenerationQuality,
 } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 import {
+  GIF_UNAVAILABLE,
   HISTORY_IMAGE_DRAG_MIME,
   MAX_REFERENCE_IMAGES,
   MODERATION_OPTIONS,
   OUTPUT_FORMAT_OPTIONS,
   QUALITY_OPTIONS,
+  STUDIO_GIF_FORMAT_OPTIONS,
 } from "../constants";
 import type {
   AspectRatioPreset,
@@ -53,6 +54,8 @@ import type {
   CustomProviderDraft,
   ProviderSelectionMode,
   ReferenceImage,
+  StudioGifQuote,
+  StudioOutputFormat,
 } from "../types";
 import styles from "./workbench-composer.module.css";
 import { WorkbenchSizePanel } from "./workbench-size-panel";
@@ -105,12 +108,13 @@ type WorkbenchComposerProps = {
   onToggleAlignMultiple16: (enabled: boolean) => void;
 
   count: number;
+  gifQuote?: StudioGifQuote | null;
   onChangeCount: (count: number) => void;
   unitCreditCost: number | null;
   totalCreditCost: number;
 
-  outputFormat: GenerationOutputFormat;
-  onChangeOutputFormat: (format: GenerationOutputFormat) => void;
+  outputFormat: StudioOutputFormat;
+  onChangeOutputFormat: (format: StudioOutputFormat) => void;
   outputCompression: number;
   onChangeOutputCompression: (value: number) => void;
   moderation: GenerationModeration;
@@ -173,6 +177,7 @@ export const WorkbenchComposer = forwardRef<HTMLTextAreaElement, WorkbenchCompos
       onSwapDimensions,
       onToggleAlignMultiple16,
       count,
+      gifQuote,
       onChangeCount,
       unitCreditCost,
       totalCreditCost,
@@ -201,6 +206,8 @@ export const WorkbenchComposer = forwardRef<HTMLTextAreaElement, WorkbenchCompos
     const [moreOpen, setMoreOpen] = useState(false);
     const customModelDatalistId = useId();
     const isImageToImage = referenceImages.length > 0;
+    const gifSelected = outputFormat === "gif";
+    const formats = gifQuote ? STUDIO_GIF_FORMAT_OPTIONS : OUTPUT_FORMAT_OPTIONS;
 
     function hasDraggedFiles(event: DragEvent) {
       return Array.from(event.dataTransfer.types).includes("Files");
@@ -705,7 +712,7 @@ export const WorkbenchComposer = forwardRef<HTMLTextAreaElement, WorkbenchCompos
             <div className="mb-1.5 flex items-center justify-between gap-2">
               <span className="text-xs font-semibold text-[var(--ink)]">生成张数</span>
               <span className="text-[11px] text-[var(--ink-soft)]">
-                {providerMode === "custom"
+                {gifSelected ? "GIF 每次仅生成 1 张" : providerMode === "custom"
                   ? "自填 API 免积分"
                   : unitCreditCost != null
                     ? `按张计费 · ${unitCreditCost} 积分/张`
@@ -719,10 +726,11 @@ export const WorkbenchComposer = forwardRef<HTMLTextAreaElement, WorkbenchCompos
                   <button
                     key={num}
                     type="button"
+                    disabled={gifSelected && num !== 1}
                     aria-pressed={active}
                     onClick={() => onChangeCount(num)}
                     className={cn(
-                      "cursor-pointer rounded-xl border px-2 py-1.5 text-xs font-semibold transition",
+                      "cursor-pointer rounded-xl border px-2 py-1.5 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-40",
                       active
                         ? "border-[var(--accent)] bg-[#fff4e8] text-[var(--accent)] shadow-2xs ring-1 ring-[var(--accent)]/15"
                         : "border-[var(--line)] bg-white/75 text-[var(--ink-soft)] hover:border-[#cfa27a] hover:bg-white hover:text-[var(--ink)]",
@@ -760,8 +768,8 @@ export const WorkbenchComposer = forwardRef<HTMLTextAreaElement, WorkbenchCompos
               <div className="space-y-3.5 border-t border-[var(--line)]/60 px-3.5 pb-3.5 pt-3">
                 <div>
                   <span className="mb-1.5 block text-[11px] font-semibold text-[var(--ink-soft)]">输出格式</span>
-                  <div role="group" aria-label="输出格式" className="grid grid-cols-3 gap-1.5">
-                    {OUTPUT_FORMAT_OPTIONS.map((option) => {
+                  <div role="group" aria-label="输出格式" className={cn("grid gap-1.5", gifQuote ? "grid-cols-4" : "grid-cols-3")}>
+                    {formats.map((option) => {
                       const active = outputFormat === option.value;
                       return (
                         <button
@@ -770,7 +778,7 @@ export const WorkbenchComposer = forwardRef<HTMLTextAreaElement, WorkbenchCompos
                           aria-pressed={active}
                           onClick={() => onChangeOutputFormat(option.value)}
                           className={cn(
-                            "cursor-pointer rounded-xl border px-2 py-1.5 text-xs font-semibold transition",
+                            "min-w-0 cursor-pointer rounded-xl border px-1 py-2 text-xs font-semibold transition",
                             active
                               ? "border-[var(--accent)] bg-white text-[var(--accent)]"
                               : "border-[var(--line)] bg-white/60 text-[var(--ink-soft)] hover:text-[var(--ink)]",
@@ -783,7 +791,7 @@ export const WorkbenchComposer = forwardRef<HTMLTextAreaElement, WorkbenchCompos
                   </div>
                 </div>
 
-                {outputFormat !== "png" && (
+                {(outputFormat === "jpeg" || outputFormat === "webp") && (
                   <label className="block">
                     <span className="mb-1 block text-[11px] font-semibold text-[var(--ink-soft)]">
                       压缩质量 {outputCompression}%
@@ -851,6 +859,15 @@ export const WorkbenchComposer = forwardRef<HTMLTextAreaElement, WorkbenchCompos
         {/* 吸底操作区 */}
         <div className="shrink-0 space-y-2.5 border-t border-[var(--line)]/80 bg-[#fffaf2]/96 px-4 py-3 backdrop-blur-md">
           {turnstileSlot && <div>{turnstileSlot}</div>}
+          {gifSelected && (gifQuote ? (
+            <div role="status" aria-live="polite" className="text-xs leading-relaxed text-[var(--ink-soft)]">
+              <p className="flex flex-wrap items-baseline justify-between gap-x-2 font-semibold text-[var(--ink)]">
+                <span>GIF · 目标 {gifQuote.frames} 帧</span>
+                <span className="tabular-nums">{gifQuote.base} + {gifQuote.frames} × {gifQuote.perFrame} = {gifQuote.total} 积分</span>
+              </p>
+              <p className="text-[11px]">按目标帧数计费，实际帧数可能不同，不另扣积分。</p>
+            </div>
+          ) : <Alert variant="warning" className="px-3 py-2 text-xs">{GIF_UNAVAILABLE}</Alert>)}
           {error && (
             <Alert variant="error" onDismiss={onDismissError} className="px-3 py-2 text-xs">
               {error}
@@ -870,7 +887,7 @@ export const WorkbenchComposer = forwardRef<HTMLTextAreaElement, WorkbenchCompos
             <Sparkles aria-hidden className={cn("size-4", isPending && "motion-safe:animate-spin")} />
             <span>{isPending ? "正在提交任务..." : "开始生成"}</span>
             <span className="rounded-full bg-white/15 px-2 py-0.5 text-[11px] font-medium">
-              {providerMode === "custom" ? "免积分" : `${totalCreditCost} 积分`}
+              {gifSelected && !gifQuote ? "GIF 不可用" : providerMode === "custom" ? "免积分" : `${totalCreditCost} 积分`}
             </span>
           </button>
         </div>

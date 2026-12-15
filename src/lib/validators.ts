@@ -41,7 +41,21 @@ export const generationSizeSchema = z.string()
   .default("auto");
 
 export const generationQualitySchema = z.enum(["auto", "low", "medium", "high"]).default("auto");
-export const generationOutputFormatSchema = z.enum(["png", "jpeg", "webp"]).default("png");
+const staticImageFormats = z.enum(["png", "jpeg", "webp"]);
+export const generationOutputFormatSchema = staticImageFormats.default("png");
+const gifFrameCountSchema = z.number().int().min(2).max(24);
+const gifFrameCreditCostSchema = z.number().int().min(0).max(10000);
+const gifModelsSchema = z.array(z.string().trim().min(1).max(256))
+  .max(256).refine((models) => new Set(models).size === models.length, "GIF 模型不能重复");
+
+// The studio parser is the only consumer of this extension. Canvas and
+// external API schemas deliberately continue to use the static enum.
+export const studioGifQuoteSchema = z.object({
+  channelId: z.string().trim().min(1).max(256).refine((value) => value !== "__env__", "GIF 需要明确配置的内置渠道"),
+  gifQuotedCredits: z.number().int().min(0).max(250000),
+  gifQuotedFrameCount: gifFrameCountSchema,
+  gifRequestId: z.uuid().toLowerCase(),
+});
 export const generationModerationSchema = z.enum(["auto", "low"]).default("auto");
 export const generationOutputCompressionSchema = z.number().int().min(0).max(100).optional().nullable();
 
@@ -98,7 +112,7 @@ export const generateSchema = z.object({
   model: z.string().trim().min(1, "请选择模型"),
   negativePrompt: z.string().trim().max(1000).optional().nullable(),
   outputCompression: generationOutputCompressionSchema,
-  outputFormat: generationOutputFormatSchema,
+  outputFormat: z.union([staticImageFormats, z.literal("gif")]).default("png"),
   prompt: z.string().trim().min(2, "提示词至少 2 个字符").max(GENERATION_PROMPT_MAX_LENGTH),
   providerMode: z.enum(["built_in", "custom"]).default("built_in"),
   quality: generationQualitySchema,
@@ -107,10 +121,13 @@ export const generateSchema = z.object({
   durationSeconds: z.number().int().min(1).max(60).optional().nullable(),
   aspectRatio: z.enum(["16:9", "9:16", "1:1"]).optional().nullable(),
   size: generationSizeSchema,
-}).transform((value) => ({
+}).refine((value) => value.outputFormat !== "gif" || (
+  value.providerMode === "built_in" && !value.customProvider && value.count === 1
+  && (value.generationType === "text_to_image" || value.generationType === "image_to_image")
+), "GIF 仅支持已启用的内置图片渠道，每次只能生成一张").transform((value) => ({
   ...value,
   outputCompression:
-    value.outputFormat === "png"
+    value.outputFormat === "png" || value.outputFormat === "gif"
       ? null
       : value.outputCompression ?? 100,
 }));
@@ -152,7 +169,19 @@ export const builtInProviderConfigSchema = z.object({
   name: z.string().trim().min(1, "请输入渠道名称").max(40),
 });
 
+export function gifModelsBelongToChannel(channel: {
+  defaultModel: string;
+  models: string[];
+  gifModels: string[];
+}) {
+  const allowed = new Set([channel.defaultModel, ...channel.models].map((model) => model.trim()));
+  return channel.gifModels.every((name) => allowed.has(name));
+}
+
 export const channelCreateSchema = z.object({
+  gifModels: gifModelsSchema.default([]),
+  gifFrameCount: gifFrameCountSchema.default(4),
+  gifFrameCreditCost: gifFrameCreditCostSchema.default(5),
   apiKey: z.string().trim().min(1, "请输入 API Key"),
   baseUrl: z.url("请输入正确的 Base URL"),
   creditCost: z.number().int().min(0).max(10000).default(5),
@@ -163,9 +192,12 @@ export const channelCreateSchema = z.object({
   slug: z.string().trim().min(1, "请输入渠道标识").max(40).regex(/^[a-z0-9-]+$/, "仅允许小写字母、数字和连字符"),
   sortOrder: z.number().int().default(0),
   videoCreditCost: z.number().int().min(0).max(10000).default(20),
-});
+}).refine(gifModelsBelongToChannel, "GIF 模型需先加入当前渠道的模型列表");
 
 export const channelUpdateSchema = z.object({
+  gifModels: gifModelsSchema.optional(),
+  gifFrameCount: gifFrameCountSchema.optional(),
+  gifFrameCreditCost: gifFrameCreditCostSchema.optional(),
   apiKey: z.string().trim().optional(),
   baseUrl: z.url("请输入正确的 Base URL").optional(),
   creditCost: z.number().int().min(0).max(10000).optional(),

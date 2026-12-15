@@ -10,7 +10,7 @@ vi.mock("@/lib/server/safe-remote-url", () => ({ fetchPublicHttpUrl: mocks.fetch
 import { formatImageGenerationData } from "@/lib/external-api/images";
 import { GET, HEAD } from "@/app/media/images/[token]/route";
 import { imageLocationSchema, imageObjectSchema, managedImageSchema } from "@/lib/storage/image-contract";
-import { readManagedImage } from "@/lib/storage/managed-image-storage";
+import { readDirectImgBedImage, readManagedImage } from "@/lib/storage/managed-image-storage";
 import { canvasJpeg, canvasPng, canvasWebp } from "./helpers/canvas-api-fixtures";
 
 const origin = "https://imgbed.example.invalid";
@@ -18,6 +18,8 @@ const token = "a".repeat(64);
 const originalAlias = "https://app.example.invalid/media/images/" + token;
 const context = { params: Promise.resolve({ token }) };
 const png = canvasPng();
+// Two one-pixel frames encoded by image/gif.EncodeAll.
+const gif = Buffer.from("R0lGODlhAQABAAAAACH/C05FVFNDQVBFMi4wAwEAAAAh+QQACgAAACwAAAAAAQABAIAAAAD///8CAkQBACH5BAAKAAAALAAAAAABAAEAgAAAAP///wICTAEAOw==", "base64");
 
 function promoted(bytes = png, mimeType = "image/png", ext = "png") {
   const assetId = "11111111-1111-4111-8111-111111111111";
@@ -51,7 +53,7 @@ beforeEach(() => {
 
 describe("ImgBed verified fallback reader", () => {
   it.each([
-    ["image/png", "png", png], ["image/jpeg", "jpg", canvasJpeg], ["image/webp", "webp", canvasWebp],
+    ["image/png", "png", png], ["image/jpeg", "jpg", canvasJpeg], ["image/webp", "webp", canvasWebp], ["image/gif", "gif", gif],
   ] as const)("serves old aliases and buffered consumers with the complete original (%s), without credentials", async (mime, ext, bytes) => {
     const image = promoted(bytes, mime, ext);
     useDescriptor(image);
@@ -70,6 +72,30 @@ describe("ImgBed verified fallback reader", () => {
       expect(init.headers).toEqual({ Accept: mime, "Accept-Encoding": "identity", "Cache-Control": "no-cache" });
       expect(init.signal).toBeInstanceOf(AbortSignal);
     }
+  });
+
+  it("matches a direct GIF to its canonical random key and MIME, rejecting changed promoted bytes", async () => {
+    const descriptor = promoted(gif, "image/gif", "gif");
+    const { key } = descriptor.object;
+    const url = origin + "/file/" + key;
+    const original = () => new Response(new Uint8Array(gif), { headers: { "Content-Type": "image/gif" } });
+    mocks.fetch.mockResolvedValueOnce(original());
+    expect(await readDirectImgBedImage(url, key, gif.length)).toEqual(gif);
+    expect(mocks.fetch).toHaveBeenCalledWith(url, expect.objectContaining({
+      headers: { Accept: "image/gif", "Accept-Encoding": "identity", "Cache-Control": "no-cache" },
+    }));
+    await expect(readDirectImgBedImage(url, key + "\n", gif.length)).rejects.toMatchObject({ code: "IMAGE_UNAVAILABLE" });
+    expect(mocks.fetch).toHaveBeenCalledOnce();
+    mocks.fetch.mockResolvedValueOnce(original());
+    await expect(readDirectImgBedImage(url, key, gif.length - 1)).rejects.toMatchObject({ code: "IMAGE_STORAGE_UNAVAILABLE" });
+    mocks.fetch.mockResolvedValueOnce(new Response(new Uint8Array(gif), { headers: { "Content-Type": "image/webp" } }));
+    await expect(readDirectImgBedImage(url, key, gif.length)).rejects.toMatchObject({ code: "IMAGE_STORAGE_UNAVAILABLE" });
+    const changed = Uint8Array.from(gif);
+    changed[44] ^= 1;
+    mocks.fetch.mockResolvedValueOnce(new Response(changed, { headers: { "Content-Type": "image/gif" } }));
+    useDescriptor(descriptor);
+    expect((await GET(new Request(originalAlias), context)).status).toBe(503);
+    expect(managedImageSchema.safeParse(promoted(gif, "image/gif", "webp")).success).toBe(false);
   });
 
   it("bounds direct b64_json reads without falling through to the legacy public fetch", async () => {

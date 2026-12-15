@@ -20,6 +20,7 @@ import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 
 import { Alert } from "@/components/ui/alert";
+import { calculateGifCreditCost } from "@/lib/credits";
 import { cn } from "@/lib/utils";
 import { useAdminToast } from "./hooks/use-admin-toast";
 import { AdminConfirmDialog, AdminModal } from "./ui/admin-modal";
@@ -29,6 +30,9 @@ type ChannelItem = {
   apiKeyConfigured: boolean;
   baseUrl: string;
   creditCost: number;
+  gifModels?: string[];
+  gifFrameCount?: number;
+  gifFrameCreditCost?: number;
   defaultModel: string;
   id: string;
   isActive: boolean;
@@ -80,10 +84,21 @@ export function ChannelManager({ initialChannels }: ChannelManagerProps) {
     Array<{ id: string; imageLikely: boolean }>
   >([]);
   const [formCreditCost, setFormCreditCost] = useState(5);
+  const [formGifModels, setFormGifModels] = useState<string[]>([]);
+  const [formGifFrameCount, setFormGifFrameCount] = useState("4");
+  const [formGifFrameCreditCost, setFormGifFrameCreditCost] = useState("5");
   const [formVideoCreditCost, setFormVideoCreditCost] = useState(20);
   const [formIsActive, setFormIsActive] = useState(true);
   const [formSortOrder, setFormSortOrder] = useState(0);
   const [isFormDirty, setIsFormDirty] = useState(false);
+
+  const gifCandidates = Array.from(new Set([formDefaultModel.trim(), ...formModels].filter(Boolean)));
+  // 只允许显式勾选的在用模型；「全选」渠道模型并不赋予 GIF 能力。
+  const gifModels = formGifModels.filter((model) => gifCandidates.includes(model));
+  const gifFrameCount = Number(formGifFrameCount);
+  const gifFrameCreditCost = Number(formGifFrameCreditCost);
+  const validGifPricing = Number.isInteger(gifFrameCount) && gifFrameCount >= 2 && gifFrameCount <= 24
+    && formGifFrameCreditCost !== "" && Number.isInteger(gifFrameCreditCost) && gifFrameCreditCost >= 0 && gifFrameCreditCost <= 10000;
 
   const sortedChannels = useMemo(
     () =>
@@ -109,6 +124,9 @@ export function ChannelManager({ initialChannels }: ChannelManagerProps) {
     setFetchedModels([]);
     setModelQuery("");
     setFormCreditCost(5);
+    setFormGifModels([]);
+    setFormGifFrameCount("4");
+    setFormGifFrameCreditCost("5");
     setFormVideoCreditCost(20);
     setFormIsActive(true);
     setFormSortOrder(0);
@@ -134,6 +152,9 @@ export function ChannelManager({ initialChannels }: ChannelManagerProps) {
     setFetchedModels(ch.models.map((id) => ({ id, imageLikely: true })));
     setModelQuery("");
     setFormCreditCost(ch.creditCost);
+    setFormGifModels(ch.gifModels ?? []);
+    setFormGifFrameCount(String(ch.gifFrameCount ?? 4));
+    setFormGifFrameCreditCost(String(ch.gifFrameCreditCost ?? 5));
     setFormVideoCreditCost(ch.videoCreditCost);
     setFormIsActive(ch.isActive);
     setFormSortOrder(ch.sortOrder);
@@ -172,6 +193,10 @@ export function ChannelManager({ initialChannels }: ChannelManagerProps) {
 
   async function handleSave() {
     setError(null);
+    if (!validGifPricing) {
+      setError("请检查 GIF 目标帧数与每帧加价");
+      return;
+    }
 
     if (editingChannel) {
       const response = await fetch(`/api/admin/channels/${editingChannel.id}`, {
@@ -179,6 +204,9 @@ export function ChannelManager({ initialChannels }: ChannelManagerProps) {
           ...(formApiKey ? { apiKey: formApiKey } : {}),
           baseUrl: formBaseUrl,
           creditCost: formCreditCost,
+          gifModels,
+          gifFrameCount,
+          gifFrameCreditCost,
           defaultModel: formDefaultModel,
           isActive: formIsActive,
           models: formModels,
@@ -208,6 +236,9 @@ export function ChannelManager({ initialChannels }: ChannelManagerProps) {
           apiKey: formApiKey,
           baseUrl: formBaseUrl,
           creditCost: formCreditCost,
+          gifModels,
+          gifFrameCount,
+          gifFrameCreditCost,
           defaultModel: formDefaultModel,
           isActive: formIsActive,
           models: formModels,
@@ -401,25 +432,21 @@ export function ChannelManager({ initialChannels }: ChannelManagerProps) {
     setIsFormDirty(true);
     const imageModels = models.filter((m) => m.imageLikely).map((m) => m.id);
     setFormModels(imageModels);
-    if (imageModels[0]) {
-      setFormDefaultModel(imageModels[0]);
-    } else if (models[0]?.id) {
-      setFormDefaultModel(models[0].id);
-    }
+    const nextDefault = imageModels[0] ?? models[0]?.id ?? formDefaultModel;
+    setFormGifModels((previous) => previous.filter((id) => id === nextDefault || imageModels.includes(id)));
+    setFormDefaultModel(nextDefault);
   }
 
   function toggleModel(id: string) {
     setIsFormDirty(true);
-    setFormModels((prev) => {
-      if (prev.includes(id)) {
-        const next = prev.filter((m) => m !== id);
-        if (formDefaultModel === id) {
-          setFormDefaultModel(next[0] ?? "");
-        }
-        return next;
-      }
-      return [...prev, id];
-    });
+    if (formModels.includes(id)) {
+      const next = formModels.filter((model) => model !== id);
+      setFormModels(next);
+      setFormGifModels((previous) => previous.filter((model) => model !== id));
+      if (formDefaultModel === id) setFormDefaultModel(next[0] ?? "");
+    } else {
+      setFormModels([...formModels, id]);
+    }
   }
 
   function selectAllModels() {
@@ -431,6 +458,7 @@ export function ChannelManager({ initialChannels }: ChannelManagerProps) {
     setIsFormDirty(true);
     const ids = fetchedModels.filter((m) => m.imageLikely).map((m) => m.id);
     setFormModels(ids);
+    setFormGifModels((previous) => previous.filter((id) => ids.includes(id)));
     if (!ids.includes(formDefaultModel)) {
       setFormDefaultModel(ids[0] ?? "");
     }
@@ -439,6 +467,7 @@ export function ChannelManager({ initialChannels }: ChannelManagerProps) {
   function clearAllModels() {
     setIsFormDirty(true);
     setFormModels([]);
+    setFormGifModels([]);
     setFormDefaultModel("");
   }
 
@@ -588,10 +617,15 @@ export function ChannelManager({ initialChannels }: ChannelManagerProps) {
                 </div>
 
                 <div className="mt-4 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--line)]/70 pt-3.5">
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     <span className="rounded-md bg-[#c85a32]/10 px-2 py-0.5 font-mono text-xs font-semibold text-[#b54722]">
                       图 -{ch.creditCost}
                     </span>
+                    {Boolean(ch.gifModels?.length) && ch.gifFrameCount != null && ch.gifFrameCreditCost != null && (
+                      <span className="rounded-md bg-[#c85a32]/10 px-2 py-0.5 font-mono text-xs font-semibold text-[#b54722]">
+                        GIF -{calculateGifCreditCost({ creditCost: ch.creditCost, gifFrameCount: ch.gifFrameCount, gifFrameCreditCost: ch.gifFrameCreditCost })}
+                      </span>
+                    )}
                     <span className="rounded-md bg-violet-500/10 px-2 py-0.5 font-mono text-xs font-semibold text-violet-700">
                       视 -{ch.videoCreditCost}
                     </span>
@@ -684,6 +718,7 @@ export function ChannelManager({ initialChannels }: ChannelManagerProps) {
                 !formName ||
                 !formBaseUrl ||
                 !formDefaultModel ||
+                !validGifPricing ||
                 (!editingChannel && !formApiKey)
               }
               className="inline-flex items-center gap-2 rounded-full bg-[#c25934] px-6 py-2 text-sm font-semibold text-white shadow-2xs transition hover:bg-[#ad4c2a] disabled:opacity-50"
@@ -694,7 +729,7 @@ export function ChannelManager({ initialChannels }: ChannelManagerProps) {
           </>
         }
       >
-        <div className="grid gap-4 md:grid-cols-2">
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           <label className="grid gap-1.5">
             <span className="text-xs font-medium text-[var(--ink-soft)]">渠道名称</span>
             <input
@@ -778,7 +813,7 @@ export function ChannelManager({ initialChannels }: ChannelManagerProps) {
                   setFormDefaultModel(e.target.value);
                 }}
                 placeholder="gpt-image-1"
-                className="flex-1 rounded-xl border border-[var(--line)] bg-white px-3.5 py-2.5 font-mono text-sm outline-none"
+                className="min-w-0 flex-1 rounded-xl border border-[var(--line)] bg-white px-3.5 py-2.5 font-mono text-sm outline-none"
               />
               <button
                 type="button"
@@ -937,6 +972,60 @@ export function ChannelManager({ initialChannels }: ChannelManagerProps) {
               </div>
             </div>
           ) : null}
+
+          <fieldset className="min-w-0 space-y-3 rounded-xl border border-[var(--line)] bg-[#faf7f1] p-3.5 md:col-span-2">
+            <legend className="px-1 text-sm font-semibold text-[var(--ink)]">GIF 动图</legend>
+            <p className="text-xs leading-relaxed text-[var(--ink-soft)]">
+              仅勾选上游支持 GIF 的模型，留空即关闭。App 和 Worker 需同步启用 v1 任务契约，工作台才会显示 GIF。
+            </p>
+            {gifCandidates.length ? (
+              <div className="premium-scrollbar grid max-h-40 grid-cols-1 gap-1.5 overflow-y-auto sm:grid-cols-2">
+                {gifCandidates.map((name) => (
+                  <label key={name} className="flex min-h-10 min-w-0 cursor-pointer items-center gap-2 rounded-lg bg-white px-2.5 py-2 text-xs">
+                    <input
+                      type="checkbox"
+                      aria-label={`允许 ${name} 生成 GIF`}
+                      checked={gifModels.includes(name)}
+                      onChange={(event) => {
+                        setIsFormDirty(true);
+                        setFormGifModels(event.target.checked ? [...gifModels, name] : gifModels.filter((id) => id !== name));
+                      }}
+                      className="size-4 shrink-0 accent-[#c85a32]"
+                    />
+                    <span className="truncate font-mono" title={name}>{name}</span>
+                  </label>
+                ))}
+              </div>
+            ) : <p className="text-xs text-[var(--ink-soft)]">请先填写默认模型或从上游目录勾选模型。</p>}
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <label className="grid min-w-0 gap-1.5 text-xs font-medium text-[var(--ink-soft)]">
+                GIF 目标帧数
+                <input
+                  type="number" min={2} max={24} step={1} value={formGifFrameCount}
+                  onChange={(event) => { setIsFormDirty(true); setFormGifFrameCount(event.target.value); }}
+                  className="w-full min-w-0 rounded-xl border border-[var(--line)] bg-white px-3.5 py-2.5 font-mono text-sm font-semibold tabular-nums"
+                />
+              </label>
+              <label className="grid min-w-0 gap-1.5 text-xs font-medium text-[var(--ink-soft)]">
+                GIF 每帧加价（积分）
+                <input
+                  type="number" min={0} max={10000} step={1} value={formGifFrameCreditCost}
+                  onChange={(event) => { setIsFormDirty(true); setFormGifFrameCreditCost(event.target.value); }}
+                  className="w-full min-w-0 rounded-xl border border-[var(--line)] bg-white px-3.5 py-2.5 font-mono text-sm font-semibold tabular-nums"
+                />
+              </label>
+            </div>
+            {validGifPricing ? (
+              <p role="status" className="text-xs leading-relaxed text-[var(--ink-soft)]">
+                {gifModels.length ? `已选 ${gifModels.length} 个模型` : "未启用"} · 每张 GIF：
+                <span className="font-mono font-semibold text-[#b54722] tabular-nums">
+                  {formCreditCost} + {gifFrameCount} × {gifFrameCreditCost} = {calculateGifCreditCost({ creditCost: formCreditCost, gifFrameCount, gifFrameCreditCost })} 积分
+                </span>
+              </p>
+            ) : (
+              <p role="alert" className="text-xs text-rose-700">目标帧数须为 2–24 的整数，每帧加价须为 0–10000 的整数。</p>
+            )}
+          </fieldset>
 
           <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-[var(--line)] bg-[#faf7f1] px-4 py-3 md:col-span-2">
             <div className="flex items-center gap-3">

@@ -13,6 +13,8 @@ import (
 	"mime/multipart"
 	"net/http"
 	"net/textproto"
+	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -23,6 +25,7 @@ type ProviderConfig struct {
 	ChannelID           string
 	Model               string
 	Models              []string
+	GIFModels           []string
 	AllowPrivateNetwork bool
 }
 
@@ -52,12 +55,30 @@ const providerResponseMaxBytes = 128 * 1024 * 1024
 const providerErrorBodyMaxBytes = 8 * 1024
 const generationErrorMessageMaxBytes = 2 * 1024
 
+func validateGIFJob(job GenerationJob, provider ProviderConfig) error {
+	if job.ContractVersion < 1 || job.Count != 1 || !isImageGeneration(job) ||
+		job.ProviderMode != "BUILT_IN" || !job.ProviderChannelID.Valid || provider.ChannelID == "" ||
+		job.ProviderChannelID.String != provider.ChannelID || !job.GIFFrameCount.Valid ||
+		job.GIFFrameCount.Int32 < 2 || job.GIFFrameCount.Int32 > 24 || job.OutputCompression.Valid {
+		return ContractFailure{Code: errorProviderRequestInvalid, Message: "GIF 任务缺少有效的渠道、帧数或单张配置"}
+	}
+	if !slices.Contains(provider.GIFModels, job.Model) {
+		return ContractFailure{Code: errorModelNotSupported, Message: "所选渠道的模型未启用 GIF"}
+	}
+	return nil
+}
+
 func generateImages(ctx context.Context, storage *Storage, job GenerationJob, provider ProviderConfig) ([]GeneratedImage, error) {
 	if job.Count < 1 || job.Count > ImageMaxOutputCount {
 		return nil, ContractFailure{Code: errorProviderRequestInvalid, Message: "图片生成数量必须为 1 到 4 张"}
 	}
 	if strings.TrimSpace(job.Model) == "" {
 		job.Model = provider.Model
+	}
+	if job.OutputFormat == "gif" {
+		if err := validateGIFJob(job, provider); err != nil {
+			return nil, err
+		}
 	}
 
 	sourceImages := []SourceImage{}
@@ -73,7 +94,9 @@ func generateImages(ctx context.Context, storage *Storage, job GenerationJob, pr
 	}
 
 	var payload imagePayload
-	if supportsResponsesImageGeneration(job.Model) {
+	// GIF uses the non-streaming Images protocol even for an alias which
+	// normally routes to Responses. Do not probe or resend another endpoint.
+	if generationOperation(job) == "responses" {
 		payload, err = generateWithResponsesImageTool(ctx, job, provider, sourceImages)
 	} else if job.GenerationType == "IMAGE_TO_IMAGE" {
 		payload, err = generateWithImageEdit(ctx, job, provider, sourceImages)
@@ -81,6 +104,13 @@ func generateImages(ctx context.Context, storage *Storage, job GenerationJob, pr
 		payload, err = generateWithImageGeneration(ctx, job, provider)
 	}
 	if err != nil {
+		// The shared HTTP client does not follow POST redirects. A redirect
+		// alone is not evidence that the original GIF request was rejected.
+		var failure ProviderHTTPError
+		if job.OutputFormat == "gif" && errors.As(err, &failure) &&
+			failure.StatusCode >= 300 && failure.StatusCode < 400 && !failure.NotSubmitted {
+			return nil, ContractFailure{Code: errorHandoffUnknown, Message: "GIF 渠道返回重定向，提交结果未知", HandoffUnknown: true}
+		}
 		return nil, err
 	}
 	if len(payload.Data) == 0 {
@@ -94,7 +124,7 @@ func generateImages(ctx context.Context, storage *Storage, job GenerationJob, pr
 	records := make([]GeneratedImage, 0, len(payload.Data))
 	for index, item := range payload.Data {
 		imageID := cuidLikeID()
-		record, err := normalizeGeneratedImage(imageOutputContext(ctx, index, imageID), storage, job, item, payload)
+		record, err := normalizeGeneratedImage(imageOutputContext(ctx, index, imageID), storage, job, item, provider)
 		if err != nil {
 			return nil, err
 		}
@@ -158,7 +188,10 @@ func generateWithImageEdit(ctx context.Context, job GenerationJob, provider Prov
 	}
 	if job.OutputFormat != "" && job.OutputFormat != "png" {
 		fields["output_format"] = job.OutputFormat
-		if job.OutputCompression.Valid {
+		if job.OutputFormat == "gif" {
+			fields["frame_count"] = strconv.Itoa(int(job.GIFFrameCount.Int32))
+			fields["stream"] = "false"
+		} else if job.OutputCompression.Valid {
 			fields["output_compression"] = strconv.Itoa(int(job.OutputCompression.Int32))
 		}
 	}
@@ -357,17 +390,28 @@ func idempotencyKey(jobID string, operation string) string {
 	return "narra-image:" + jobID + ":" + operation
 }
 
-func normalizeGeneratedImage(ctx context.Context, storage *Storage, job GenerationJob, item map[string]any, payload imagePayload) (GeneratedImage, error) {
+func decodeGeneratedBase64(encoded string) ([]byte, error) {
+	if len(encoded) > base64.StdEncoding.EncodedLen(int(ImageMaxBytes)) {
+		return nil, errors.New("生成图片超过 50MiB，无法保存")
+	}
+	data, err := base64.StdEncoding.DecodeString(encoded)
+	if err != nil {
+		return nil, errors.New("渠道图片编码无效")
+	}
+	if len(data) == 0 || int64(len(data)) > ImageMaxBytes {
+		return nil, errors.New("生成图片为空或超过 50MiB，无法保存")
+	}
+	return data, nil
+}
+
+func normalizeGeneratedImage(ctx context.Context, storage *Storage, job GenerationJob, item map[string]any, provider ProviderConfig) (GeneratedImage, error) {
+	if job.OutputFormat == "gif" {
+		return normalizeGeneratedGIF(ctx, storage, job, item, provider)
+	}
 	if b64JSON, ok := pickString(item, "b64_json"); ok {
-		if len(b64JSON) > base64.StdEncoding.EncodedLen(int(ImageMaxBytes)) {
-			return GeneratedImage{}, ResultPersistError{Cause: errors.New("生成图片超过 50MiB，无法保存")}
-		}
-		data, err := base64.StdEncoding.DecodeString(b64JSON)
+		data, err := decodeGeneratedBase64(b64JSON)
 		if err != nil {
-			return GeneratedImage{}, ResultPersistError{Cause: errors.New("渠道图片编码无效")}
-		}
-		if len(data) == 0 || int64(len(data)) > ImageMaxBytes {
-			return GeneratedImage{}, ResultPersistError{Cause: errors.New("生成图片为空或超过 50MiB，无法保存")}
+			return GeneratedImage{}, ResultPersistError{Cause: err}
 		}
 		dimensions := extractDimensionsFromMetadata(item)
 		if dimensions == nil {
@@ -406,6 +450,67 @@ func normalizeGeneratedImage(ctx context.Context, storage *Storage, job Generati
 	return GeneratedImage{}, ResultPersistError{Cause: errors.New("返回结果里没有可用图片")}
 }
 
+func invalidGIFResult() ContractFailure {
+	// Only a fully received, unusable output is terminal. Transport failures,
+	// ambiguous response envelopes and storage failures retain UNKNOWN semantics.
+	return ContractFailure{
+		Code: errorGIFResultInvalid, Message: errInvalidAnimatedGIF.Error(), ResolvedAfterSubmit: true,
+	}
+}
+
+func normalizeGeneratedGIF(ctx context.Context, storage *Storage, job GenerationJob, item map[string]any, provider ProviderConfig) (GeneratedImage, error) {
+	var data []byte
+	if encoded, ok := pickString(item, "b64_json"); ok {
+		var err error
+		data, err = decodeGeneratedBase64(encoded)
+		if err != nil {
+			return GeneratedImage{}, invalidGIFResult()
+		}
+	} else if rawURL, ok := pickString(item, "url"); ok {
+		client, err := gifResultClient(rawURL, provider)
+		if err != nil {
+			return GeneratedImage{}, ResultPersistError{Cause: err}
+		}
+		image, err := storage.loadGeneratedImageURL(ctx, rawURL, client)
+		if errors.Is(err, errInvalidImageContent) || errors.Is(err, errMismatchedImageMIME) {
+			return GeneratedImage{}, invalidGIFResult()
+		}
+		if err != nil {
+			// Never echo a signed result URL or the provider's query parameters.
+			return GeneratedImage{}, ResultPersistError{Cause: errors.New("GIF 原图读取失败")}
+		}
+		data = image.Data
+	} else {
+		return GeneratedImage{}, ResultPersistError{Cause: errors.New("返回结果里没有可用图片")}
+	}
+	if err := verifyAnimatedGIF(data); err != nil {
+		return GeneratedImage{}, invalidGIFResult()
+	}
+	persisted, err := storage.PersistImage(ctx, job.UserID, data, "gif", mimeTypeFromOutputFormat(job))
+	if err != nil {
+		return GeneratedImage{}, ResultPersistError{Cause: err}
+	}
+	return generatedImageRecord(persisted, readGIF(data)), nil
+}
+
+func gifResultClient(rawURL string, provider ProviderConfig) (*http.Client, error) {
+	parsed, err := url.Parse(rawURL)
+	if err != nil || parsed.User != nil || parsed.Hostname() == "" ||
+		(parsed.Scheme != "https" && parsed.Scheme != "http") {
+		return nil, errors.New("GIF 原图地址无效")
+	}
+	// A configured internal channel may serve results on its own origin, not
+	// delegate private-network access to a returned URL or redirect. Other
+	// origins must use the normal public-only, DNS-checked image transport.
+	base, err := url.Parse(provider.BaseURL)
+	if err == nil && provider.AllowPrivateNetwork && parsed.Scheme == base.Scheme && strings.EqualFold(parsed.Host, base.Host) {
+		client := *http.DefaultClient
+		client.CheckRedirect = func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }
+		return &client, nil
+	}
+	return newReferenceImageHTTPClient(), nil
+}
+
 func generatedImageRecord(persisted PersistedMedia, dimensions *ImageDimensions) GeneratedImage {
 	record := GeneratedImage{
 		URL:          persisted.URL,
@@ -425,7 +530,10 @@ func generatedImageRecord(persisted PersistedMedia, dimensions *ImageDimensions)
 func addOutputOptions(target map[string]any, job GenerationJob) {
 	if job.OutputFormat != "" && job.OutputFormat != "png" {
 		target["output_format"] = job.OutputFormat
-		if job.OutputCompression.Valid {
+		if job.OutputFormat == "gif" {
+			target["frame_count"] = job.GIFFrameCount.Int32
+			target["stream"] = false
+		} else if job.OutputCompression.Valid {
 			target["output_compression"] = job.OutputCompression.Int32
 		}
 	}
@@ -659,6 +767,8 @@ func mimeTypeFromOutputFormat(job GenerationJob) string {
 		return "image/jpeg"
 	case "webp":
 		return "image/webp"
+	case "gif":
+		return "image/gif"
 	default:
 		return "image/png"
 	}

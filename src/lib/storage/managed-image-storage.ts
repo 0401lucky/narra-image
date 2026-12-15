@@ -9,7 +9,7 @@ import { getEnv, type RuntimeEnvironment } from "@/lib/env";
 import { fetchPublicHttpUrl } from "@/lib/server/safe-remote-url";
 import {
   IMAGE_MIME_TYPES, MAX_IMAGE_BYTES, ImageStorageError, imageLocalLocation,
-  imagePublicUrl, imageS3Location, imageOutputBudget, imgBedOriginalKeySchema,
+  imagePublicUrl, imageS3Location, imageOutputBudget, imgBedOriginalMimeType,
   type ImageLocation, type ImageLocationInput, type ImagePurpose,
   type ImageReservation, type ImageWriteTicket, type ManagedImage,
 } from "./image-contract";
@@ -41,7 +41,7 @@ export function detectManagedImageMime(bytes: Buffer): string {
     && bytes.toString("ascii", 12, 16) === "IHDR") return "image/png";
   if (bytes.length >= 4 && bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255) return "image/jpeg";
   if (bytes.length >= 16 && bytes.toString("ascii", 0, 4) === "RIFF" && bytes.toString("ascii", 8, 12) === "WEBP") return "image/webp";
-  if (bytes.length >= 10 && ["GIF87a", "GIF89a"].includes(bytes.toString("ascii", 0, 6))) return "image/gif";
+  if (bytes.length >= 10 && ["GIF87a", "GIF89a"].includes(bytes.toString("latin1", 0, 6))) return "image/gif";
   if (bytes.length >= 16 && bytes.toString("ascii", 4, 8) === "ftyp"
     && ["avif", "avis"].includes(bytes.toString("ascii", 8, 12))) return "image/avif";
   throw new ImageStorageError("IMAGE_INVALID_INPUT");
@@ -273,11 +273,11 @@ export async function readManagedImage(image: ManagedImage, signal: AbortSignal 
 // generic HTTP fetch on malformed metadata or an unavailable original.
 export async function readDirectImgBedImage(url: string, key: string | null | undefined, maxBytes: number) {
   const origin = URL.canParse(url) ? new URL(url).origin : null;
-  if (!origin || normalizeImgBedOrigin(origin) !== origin || !key || !imgBedOriginalKeySchema.safeParse(key).success
+  const mimeType = key && imgBedOriginalMimeType(key);
+  if (!origin || normalizeImgBedOrigin(origin) !== origin || !mimeType
     || url !== origin + "/file/" + key || !Number.isSafeInteger(maxBytes) || maxBytes < 1 || maxBytes > MAX_IMAGE_BYTES) {
     throw new ImageStorageError("IMAGE_UNAVAILABLE");
   }
-  const mimeType = key.endsWith(".jpg") ? "image/jpeg" : key.endsWith(".png") ? "image/png" : "image/webp";
   return readImgBedOriginal(url, mimeType, AbortSignal.timeout(IMAGE_READ_TIMEOUT_MS), { maxBytes });
 }
 

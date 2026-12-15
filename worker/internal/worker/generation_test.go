@@ -192,7 +192,7 @@ func TestNormalizeGeneratedImagePersistsRemoteURL(t *testing.T) {
 		storage,
 		GenerationJob{UserID: "user-1"},
 		map[string]any{"url": server.URL + "/generated.png"},
-		imagePayload{},
+		ProviderConfig{},
 	)
 	if err != nil {
 		t.Fatalf("normalizeGeneratedImage returned error: %v", err)

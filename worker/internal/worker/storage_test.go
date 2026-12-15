@@ -240,7 +240,7 @@ func TestNormalizeGeneratedImageProductionDatabaseStorage(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			storage := &Storage{cfg: Config{NodeEnv: "production", EnableDatabaseImageStorage: true}}
-			image, err := normalizeGeneratedImage(context.Background(), storage, GenerationJob{UserID: "user-1", OutputFormat: "png"}, item, imagePayload{})
+			image, err := normalizeGeneratedImage(context.Background(), storage, GenerationJob{UserID: "user-1", OutputFormat: "png"}, item, ProviderConfig{})
 			if err != nil {
 				t.Fatalf("production result could not be normalized: %v", err)
 			}

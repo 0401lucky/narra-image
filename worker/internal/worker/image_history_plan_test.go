@@ -250,27 +250,31 @@ func TestImageHistoryNeverInspectsImgBedOriginalOrRetainedInput(t *testing.T) {
 		t.Fatal(err)
 	}
 	owner, hash := "known-owner", strings.Repeat("a", 64)
-	key := "narra/generated/" + strings.Repeat("b", 64) + ".png"
-	manifest := ImageHistoryManifest{SchemaVersion: 1, Locations: []ImageLocationInput{location}, Bindings: []ImageHistorySourceBinding{}}
-	var candidates []ImageHistoryCandidate
-	for _, kind := range []string{"GENERATED", "REFERENCE_URL"} {
-		snapshot := map[string]string{"url": "https://origin.invalid/file/" + key}
-		if kind == "GENERATED" {
-			snapshot["mediaStorage"], snapshot["storageKey"] = "IMGBED", key
-		}
-		raw, _ := json.Marshal(snapshot)
-		binding := ImageHistorySourceBinding{SubjectKind: kind, SubjectID: hash, ExpectedSnapshotHash: hash, LocationID: location.ID, Key: key, OwnerID: owner}
-		candidates = append(candidates, ImageHistoryCandidate{SubjectKind: kind, SubjectID: hash, OwnerID: &owner, SnapshotHash: hash, Snapshot: json.RawMessage(raw), Classification: "THIRD_PARTY_OR_UNKNOWN"})
-		manifest.Bindings = append(manifest.Bindings, binding)
-		decoded, err := decodeHistorySnapshot(json.RawMessage(raw))
-		if err != nil || validateHistoryBinding(kind, hash, &owner, hash, decoded, binding, map[string]ImageLocationInput{location.ID: location}) == nil {
-			t.Fatalf("stale migration binding can adopt %s", kind)
-		}
-	}
-	scanner := &historyPlanScanner{pages: []ImageHistoryScanPage{{Candidates: candidates, UpperBound: "2026-12-14T00:00:00Z"}}}
-	inspector := &historyPlanInspector{data: imageHistoryPNG(t)}
-	plan, err := BuildImageHistoryPlan(context.Background(), scanner, inspector, manifest, ImageHistoryPlanOptions{})
-	if err != nil || !plan.ScanComplete || len(plan.Items) != 0 || plan.Scanned != 0 || inspector.inspected != 0 {
-		t.Fatalf("remote image entered inventory or triggered storage IO: %v", err)
+	for _, ext := range []string{"png", "gif"} {
+		t.Run(ext, func(t *testing.T) {
+			key := "narra/generated/" + strings.Repeat("b", 64) + "." + ext
+			manifest := ImageHistoryManifest{SchemaVersion: 1, Locations: []ImageLocationInput{location}, Bindings: []ImageHistorySourceBinding{}}
+			var candidates []ImageHistoryCandidate
+			for _, kind := range []string{"GENERATED", "REFERENCE_URL"} {
+				snapshot := map[string]string{"url": "https://origin.invalid/file/" + key}
+				if kind == "GENERATED" {
+					snapshot["mediaStorage"], snapshot["storageKey"] = "IMGBED", key
+				}
+				raw, _ := json.Marshal(snapshot)
+				binding := ImageHistorySourceBinding{SubjectKind: kind, SubjectID: hash, ExpectedSnapshotHash: hash, LocationID: location.ID, Key: key, OwnerID: owner}
+				candidates = append(candidates, ImageHistoryCandidate{SubjectKind: kind, SubjectID: hash, OwnerID: &owner, SnapshotHash: hash, Snapshot: json.RawMessage(raw), Classification: "THIRD_PARTY_OR_UNKNOWN"})
+				manifest.Bindings = append(manifest.Bindings, binding)
+				decoded, err := decodeHistorySnapshot(json.RawMessage(raw))
+				if err != nil || validateHistoryBinding(kind, hash, &owner, hash, decoded, binding, map[string]ImageLocationInput{location.ID: location}) == nil {
+					t.Fatalf("stale migration binding can adopt %s", kind)
+				}
+			}
+			scanner := &historyPlanScanner{pages: []ImageHistoryScanPage{{Candidates: candidates, UpperBound: "2026-12-14T00:00:00Z"}}}
+			inspector := &historyPlanInspector{data: imageHistoryPNG(t)}
+			plan, err := BuildImageHistoryPlan(context.Background(), scanner, inspector, manifest, ImageHistoryPlanOptions{})
+			if err != nil || !plan.ScanComplete || len(plan.Items) != 0 || plan.Scanned != 0 || inspector.inspected != 0 {
+				t.Fatalf("remote image entered inventory or triggered storage IO: %v", err)
+			}
+		})
 	}
 }

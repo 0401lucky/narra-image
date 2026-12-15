@@ -190,7 +190,15 @@ const imgBedReadLocationSchema = imageLocationSchema.extend({
   normalizeImgBedOrigin(publicBaseUrl) === publicBaseUrl
   && id === "imgbed-v1:" + createHash("sha256").update(publicBaseUrl).digest("hex")
   && physicalNamespace === "imgbed:" + publicBaseUrl);
-export const imgBedOriginalKeySchema = z.string().regex(/^narra\/generated\/[0-9a-f]{64}\.(png|jpg|webp)(?![\s\S])/);
+export const imgBedOriginalKeySchema = z.string().regex(/^narra\/generated\/[0-9a-f]{64}\.(png|jpg|webp|gif)(?![\s\S])/);
+const imgBedMimeTypes = ["image/png", "image/jpeg", "image/webp", "image/gif"] as const;
+const imgBedExtensions = { "image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp", "image/gif": ".gif" } as const;
+
+export function imgBedOriginalMimeType(key: string) {
+  if (!imgBedOriginalKeySchema.safeParse(key).success) return null;
+  return imgBedMimeTypes.find((type) => key.endsWith(imgBedExtensions[type])) ?? null;
+}
+
 const imgBedReadObjectSchema = imageObjectBaseSchema.extend({
   provenance: z.literal("IMGBED"), state: z.literal("READY"), putOutcome: z.literal("CONFIRMED"),
   accounted: z.literal(false), needsReconciliation: z.literal(false),
@@ -198,11 +206,11 @@ const imgBedReadObjectSchema = imageObjectBaseSchema.extend({
   sourceObservationId: z.null(), reconciliationObservationId: z.null(), versionId: z.null(),
   deleteToken: z.null(), deleteExpiresAt: z.null(), deleteOutcome: z.literal("NOT_STARTED"), deleteAttempts: z.literal(0),
   nextDeleteAt: z.null(), deletedAt: z.null(), lastErrorCode: z.null(),
-  mimeType: z.enum(["image/png", "image/jpeg", "image/webp"]),
+  mimeType: z.enum(imgBedMimeTypes),
   key: imgBedOriginalKeySchema,
 }).refine(({ key, mimeType, byteLength }) =>
   byteLength.length <= 19 && positiveBytesPattern.test(byteLength) && BigInt(byteLength) <= BigInt(MAX_IMAGE_BYTES)
-  && key.endsWith({ "image/png": ".png", "image/jpeg": ".jpg", "image/webp": ".webp" }[mimeType]));
+  && key.endsWith(imgBedExtensions[mimeType]));
 
 export const managedImageSchema = z.object({
   asset: imageAssetSchema,

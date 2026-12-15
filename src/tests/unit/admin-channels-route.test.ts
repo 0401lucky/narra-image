@@ -104,4 +104,27 @@ describe("后台渠道 API", () => {
       }),
     });
   });
+
+  it("最高管理员设置 GIF 参数，不接受不属于该渠道的模型", async () => {
+    const fields = { gifModels: ["still-to-motion"], gifFrameCount: 6, gifFrameCreditCost: 8 };
+    const modelConfig = { defaultModel: "still", models: ["still-to-motion"] };
+    const create = await POST(new Request("https://example.test/api/admin/channels", {
+      method: "POST",
+      body: JSON.stringify({ ...fields, ...modelConfig, apiKey: "fixture", baseUrl: "https://test.invalid", name: "test", slug: "test" }),
+    }));
+    expect(create.status).toBe(200);
+    expect(mockRequireAdminRecord).toHaveBeenCalledWith("owner");
+    expect(mockCreate).toHaveBeenCalledWith({ data: expect.objectContaining(fields) });
+    mockFindUnique.mockResolvedValue({ id: "channel_1", ...modelConfig, ...fields });
+    const patch = (body: object) => PATCH(new Request("https://example.test/api/admin/channels/channel_1", {
+      method: "PATCH", body: JSON.stringify(body),
+    }), { params: Promise.resolve({ id: "channel_1" }) });
+    expect((await patch({ gifModels: ["unknown"] })).status).toBe(400);
+    expect((await patch({ models: [] })).status).toBe(400);
+    expect(mockUpdate).not.toHaveBeenCalled();
+    expect((await patch({ gifModels: [], gifFrameCreditCost: 0 })).status).toBe(200);
+    expect(mockUpdate).toHaveBeenCalledWith({
+      where: { id: "channel_1" }, data: expect.objectContaining({ gifModels: [], gifFrameCreditCost: 0 }),
+    });
+  });
 });

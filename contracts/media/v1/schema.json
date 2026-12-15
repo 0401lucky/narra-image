@@ -2,8 +2,8 @@
   "contract": "narra.image.schema",
   "version": 1,
   "storageRevision": 3,
-  "migration": "20261214120000_imgbed_original",
-  "migrationSha256": "6430c70ac33eaf6bef6877b400d750aadd99ce1580ad3f82fab59c4371e6c59b",
+  "migration": "20261215100100_studio_gif_imgbed",
+  "migrationSha256": "52fb1821918edbb9d1cd7bb0812ad7d37e7338ed60f5db645a3e94ea92fbc6ba",
   "bodyFingerprint": "MD5 of pg_proc.prosrc UTF-8 after CRLF-to-LF conversion only; complete body, signature, defaults and trigger attachment are required",
   "bodyLineEndings": "CRLF_TO_LF_ONLY",
   "expressionComparison": "POSTGRESQL_17_EXACT",
@@ -5300,7 +5300,7 @@
         "deferred": false,
         "validated": true,
         "deferrable": false,
-        "expression": "((((provenance)::text = 'WRITE'::text) AND (\"reservationId\" IS NOT NULL) AND (slot IS NOT NULL) AND (\"writeToken\" IS NOT NULL) AND (\"writeExpiresAt\" IS NOT NULL) AND (\"sourceObservationId\" IS NULL) AND (\"byteLength\" <= 52428800) AND ((\"putOutcome\")::text <> 'NOT_APPLICABLE'::text)) OR (((provenance)::text = 'OBSERVED'::text) AND (\"reservationId\" IS NULL) AND (slot IS NULL) AND (\"writeToken\" IS NULL) AND (\"writeExpiresAt\" IS NULL) AND (\"sourceObservationId\" IS NOT NULL) AND (\"reconciliationObservationId\" IS NULL) AND ((\"putOutcome\")::text = ANY ((ARRAY['NOT_APPLICABLE'::character varying, 'UNKNOWN'::character varying])::text[]))) OR (((provenance)::text = 'IMGBED'::text) AND ((state)::text = 'READY'::text) AND (NOT accounted) AND (NOT \"needsReconciliation\") AND (\"reservationId\" IS NULL) AND (slot IS NULL) AND (\"writeToken\" IS NULL) AND (\"writeExpiresAt\" IS NULL) AND (\"sourceObservationId\" IS NULL) AND (\"reconciliationObservationId\" IS NULL) AND (\"versionId\" IS NULL) AND ((\"putOutcome\")::text = 'CONFIRMED'::text) AND (\"byteLength\" <= 52428800) AND (\"deleteToken\" IS NULL) AND (\"deleteItemId\" IS NULL) AND (\"deleteExpiresAt\" IS NULL) AND ((\"deleteOutcome\")::text = 'NOT_STARTED'::text) AND (\"deleteAttempts\" = 0) AND (\"nextDeleteAt\" IS NULL) AND (\"deletedAt\" IS NULL) AND ((key)::text ~ '^narra/generated/[0-9a-f]{64}[.](png|jpg|webp)$'::text) AND ((((\"mimeType\")::text = 'image/png'::text) AND (\"right\"((key)::text, 4) = '.png'::text)) OR (((\"mimeType\")::text = 'image/jpeg'::text) AND (\"right\"((key)::text, 4) = '.jpg'::text)) OR (((\"mimeType\")::text = 'image/webp'::text) AND (\"right\"((key)::text, 5) = '.webp'::text)))))"
+        "expression": "((((provenance)::text = 'WRITE'::text) AND (\"reservationId\" IS NOT NULL) AND (slot IS NOT NULL) AND (\"writeToken\" IS NOT NULL) AND (\"writeExpiresAt\" IS NOT NULL) AND (\"sourceObservationId\" IS NULL) AND (\"byteLength\" <= 52428800) AND ((\"putOutcome\")::text <> 'NOT_APPLICABLE'::text)) OR (((provenance)::text = 'OBSERVED'::text) AND (\"reservationId\" IS NULL) AND (slot IS NULL) AND (\"writeToken\" IS NULL) AND (\"writeExpiresAt\" IS NULL) AND (\"sourceObservationId\" IS NOT NULL) AND (\"reconciliationObservationId\" IS NULL) AND ((\"putOutcome\")::text = ANY ((ARRAY['NOT_APPLICABLE'::character varying, 'UNKNOWN'::character varying])::text[]))) OR (((provenance)::text = 'IMGBED'::text) AND ((state)::text = 'READY'::text) AND (NOT accounted) AND (NOT \"needsReconciliation\") AND (\"reservationId\" IS NULL) AND (slot IS NULL) AND (\"writeToken\" IS NULL) AND (\"writeExpiresAt\" IS NULL) AND (\"sourceObservationId\" IS NULL) AND (\"reconciliationObservationId\" IS NULL) AND (\"versionId\" IS NULL) AND ((\"putOutcome\")::text = 'CONFIRMED'::text) AND (\"byteLength\" <= 52428800) AND (\"deleteToken\" IS NULL) AND (\"deleteItemId\" IS NULL) AND (\"deleteExpiresAt\" IS NULL) AND ((\"deleteOutcome\")::text = 'NOT_STARTED'::text) AND (\"deleteAttempts\" = 0) AND (\"nextDeleteAt\" IS NULL) AND (\"deletedAt\" IS NULL) AND ((key)::text ~ '^narra/generated/[0-9a-f]{64}[.](png|jpg|webp|gif)$'::text) AND ((((\"mimeType\")::text = 'image/png'::text) AND (\"right\"((key)::text, 4) = '.png'::text)) OR (((\"mimeType\")::text = 'image/jpeg'::text) AND (\"right\"((key)::text, 4) = '.jpg'::text)) OR (((\"mimeType\")::text = 'image/webp'::text) AND (\"right\"((key)::text, 5) = '.webp'::text)) OR (((\"mimeType\")::text = 'image/gif'::text) AND (\"right\"((key)::text, 4) = '.gif'::text)))))"
       }
     },
     {
@@ -6231,7 +6231,7 @@
         "deferred": false,
         "validated": true,
         "deferrable": false,
-        "expression": "((\"fileId\" IS NULL) OR (\"fileId\" ~ '^narra/generated/[0-9a-f]{64}[.](png|jpg|webp)$'::text))"
+        "expression": "((\"fileId\" IS NULL) OR (\"fileId\" ~ '^narra/generated/[0-9a-f]{64}[.](png|jpg|webp|gif)$'::text))"
       }
     },
     {
@@ -9556,7 +9556,7 @@
       "definition": {
         "config": null,
         "strict": false,
-        "bodyMd5": "37e5ca259cb89d5f398dcc42cab37878",
+        "bodyMd5": "7532ba0af7fe54af9dcb57e7f93f990f",
         "language": "plpgsql",
         "arguments": [
           "jsonb"
@@ -13141,6 +13141,10 @@
     {
       "name": "20261214120000_imgbed_original",
       "sha256": "6430c70ac33eaf6bef6877b400d750aadd99ce1580ad3f82fab59c4371e6c59b"
+    },
+    {
+      "name": "20261215100100_studio_gif_imgbed",
+      "sha256": "52fb1821918edbb9d1cd7bb0812ad7d37e7338ed60f5db645a3e94ea92fbc6ba"
     }
   ]
 }

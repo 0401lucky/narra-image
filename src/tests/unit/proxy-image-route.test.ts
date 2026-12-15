@@ -59,6 +59,38 @@ describe("图片代理接口", () => {
     expect(response.status).toBe(415);
   });
 
+  it.each([
+    ["image/gif; charset=binary", "GIF89a", 200],
+    ["image/png", "GIF89a", 413],
+    ["image/gif", "\x89PNG\r\n", 413],
+  ] as const)("仅在 MIME 和签名都为 GIF 时允许超过静态图上限：%s / %s", async (mimeType, signature, status) => {
+    const bytes = Buffer.from(signature, "latin1");
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(bytes.subarray(0, 2));
+        controller.enqueue(bytes.subarray(2));
+        controller.enqueue(new Uint8Array(20 * 1024 * 1024));
+        controller.close();
+      },
+    });
+    mockFetchPublicHttpUrl.mockResolvedValue(new Response(body, { headers: { "Content-Type": mimeType } }));
+    const result = await GET(proxyRequest());
+    expect(result.status).toBe(status);
+    if (result.ok) {
+      expect(result.headers.get("content-type")).toBe("image/gif");
+      expect(result.headers.get("content-disposition")).toContain("image.gif");
+      expect(result.headers.get("content-length")).toBe(String(20 * 1024 * 1024 + bytes.length));
+    }
+    await result.body?.cancel();
+  });
+
+  it("GIF 超过受管理图片字节上限时直接拒绝", async () => {
+    mockFetchPublicHttpUrl.mockResolvedValue(new Response("GIF89a", {
+      headers: { "Content-Type": "image/gif", "Content-Length": String(50 * 1024 * 1024 + 1) },
+    }));
+    expect((await GET(proxyRequest())).status).toBe(413);
+  });
+
   it("根据 Content-Length 提前拒绝超大响应", async () => {
     mockFetchPublicHttpUrl.mockResolvedValue(
       new Response("x", { headers: { "content-length": String(21 * 1024 * 1024) } }),
