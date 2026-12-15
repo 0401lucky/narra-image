@@ -99,9 +99,10 @@ pnpm dev
   `/admin/settings/storage` 查看用量、预览/确认清理，破坏性策略默认停用。
   升级前先 drain 旧上传和 GC；持久卷准备、历史登记、迁移与恢复见
   [图片存储运维](docs/image-storage.md)。
+- [创作台 GIF 输出](docs/studio-gif.md)：经最高管理员按内置渠道和模型开启，每次一张，按目标帧数计费并保留原始动图。
 - [Telegram 图床原图存储](docs/telegram-image-storage.md)：最高管理员在「系统设置 → 图片存储」启用。
   未保存后台配置前，Worker 可读 `IMGBED_DIRECT_ENABLED`、`IMGBED_BASE_URL` 和 `IMGBED_UPLOAD_TOKEN`。
-  新生成的 PNG、JPEG、WebP（含私图）使用不可猜测的公开链接。严格回读成功后仅登记 URL 与元数据；
+  新生成的 PNG、JPEG、WebP 和经验证的 GIF（含私图）使用不可猜测的公开链接。严格回读成功后仅登记 URL 与元数据；
   图床失败时受管理存储按原配额兜底并排队补传。历史图片、参考上传、Canvas 导入和视频沿用原路径。
 - 内容审核：`MODERATION_ENABLED`（总开关，默认关闭）、
   `MODERATION_SENSITIVE_WORDS_ENABLED`、`MODERATION_AI_ENABLED`、
