@@ -70,6 +70,12 @@
       "refundable": true,
       "userMessage": "生成请求未通过渠道策略"
     },
+    "GIF_RESULT_INVALID": {
+      "category": "upstream_final",
+      "retryable": false,
+      "refundable": true,
+      "userMessage": "渠道未返回有效的多帧 GIF 动图"
+    },
     "SOURCE_IMAGE_INVALID": {
       "category": "validation",
       "retryable": false,

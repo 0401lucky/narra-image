@@ -1,0 +1,8 @@
+{"_example": "Fill with {\"file\": \"<path>\", \"reason\": \"<why>\"}. Put spec/research files only — no code paths. Run `python .trellis/scripts/get_context.py --mode packages` to list available specs. Delete this line once real entries are added."}
+{"file": ".trellis/spec/frontend/generation-worker-contracts.md", "reason": "任务共享契约与验收"}
+{"file": ".trellis/spec/frontend/admin-console.md", "reason": "任务共享契约与验收"}
+{"file": ".trellis/spec/frontend/type-safety.md", "reason": "任务共享契约与验收"}
+{"file": ".trellis/spec/operations/media-storage.md", "reason": "任务共享契约与验收"}
+{"file": ".trellis/spec/operations/image-storage.md", "reason": "任务共享契约与验收"}
+{"file": ".trellis/spec/operations/release-hardening.md", "reason": "任务共享契约与验收"}
+{"file": ".trellis/tasks/12-14-studio-gif-output/design.md", "reason": "任务共享契约与验收"}

@@ -14,6 +14,9 @@ export type ResolvedChannel = {
   apiKey: string;
   baseUrl: string;
   creditCost: number;
+  gifModels: string[];
+  gifFrameCount: number;
+  gifFrameCreditCost: number;
   videoCreditCost: number;
   defaultModel: string;
   id: string;
@@ -25,6 +28,9 @@ type StoredChannel = {
   apiKeyEncrypted: string;
   baseUrl: string;
   creditCost: number;
+  gifModels: string[];
+  gifFrameCount: number;
+  gifFrameCreditCost: number;
   defaultModel: string;
   id: string;
   isActive: boolean;
@@ -48,6 +54,9 @@ async function resolveStoredChannel(channel: StoredChannel): Promise<ResolvedCha
     apiKey,
     baseUrl: channel.baseUrl,
     creditCost: channel.creditCost,
+    gifModels: channel.gifModels,
+    gifFrameCount: channel.gifFrameCount,
+    gifFrameCreditCost: channel.gifFrameCreditCost,
     videoCreditCost: channel.videoCreditCost,
     defaultModel: channel.defaultModel,
     id: channel.id,
@@ -67,6 +76,9 @@ function envChannel(): ResolvedChannel | null {
     apiKey,
     baseUrl,
     creditCost: env.BUILTIN_PROVIDER_CREDIT_COST,
+    gifModels: [],
+    gifFrameCount: 4,
+    gifFrameCreditCost: 5,
     videoCreditCost: env.BUILTIN_PROVIDER_VIDEO_CREDIT_COST,
     defaultModel: env.BUILTIN_PROVIDER_MODEL,
     id: "__env__",
@@ -146,6 +158,9 @@ export async function getChannelsForAdmin() {
     apiKeyConfigured: Boolean(ch.apiKeyEncrypted),
     baseUrl: ch.baseUrl,
     creditCost: ch.creditCost,
+    gifModels: ch.gifModels,
+    gifFrameCount: ch.gifFrameCount,
+    gifFrameCreditCost: ch.gifFrameCreditCost,
     defaultModel: ch.defaultModel,
     id: ch.id,
     isActive: ch.isActive,

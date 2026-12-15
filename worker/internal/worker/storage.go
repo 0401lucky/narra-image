@@ -175,17 +175,7 @@ func (s *Storage) PersistImageFromURL(
 	rawURL string,
 	client *http.Client,
 ) (PersistedRemoteImage, error) {
-	managed, err := s.resolveManagedImage(ctx, rawURL)
-	if err != nil {
-		return PersistedRemoteImage{}, err
-	}
-	var image SourceImage
-	if managed != nil {
-		image.Data, err = s.readManagedImage(ctx, *managed)
-		image.MimeType = managed.Asset.MimeType
-	} else {
-		image, err = downloadRemoteImage(ctx, rawURL, client)
-	}
+	image, err := s.loadGeneratedImageURL(ctx, rawURL, client)
 	if err != nil {
 		return PersistedRemoteImage{}, err
 	}
@@ -204,6 +194,20 @@ func (s *Storage) PersistImageFromURL(
 		MediaAssetID: persisted.MediaAssetID,
 		ImgBedRetry:  persisted.ImgBedRetry,
 	}, nil
+}
+
+// Reading is separate so a GIF can be completely verified before the first PUT.
+// An existing internal reference must still resolve via its normal reader lease.
+func (s *Storage) loadGeneratedImageURL(ctx context.Context, rawURL string, client *http.Client) (SourceImage, error) {
+	managed, err := s.resolveManagedImage(ctx, rawURL)
+	if err != nil {
+		return SourceImage{}, err
+	}
+	if managed == nil {
+		return downloadRemoteImage(ctx, rawURL, client)
+	}
+	data, err := s.readManagedImage(ctx, *managed)
+	return SourceImage{Data: data, MimeType: managed.Asset.MimeType}, err
 }
 
 func (s *Storage) PersistVideo(ctx context.Context, userID string, data []byte) (PersistedMedia, error) {
@@ -504,16 +508,21 @@ func isPublicReferenceIP(ip net.IP) bool {
 	return !sharedAddressSpace.Contains(ip)
 }
 
+var (
+	errInvalidImageContent = errors.New("参考图内容不是有效图片")
+	errMismatchedImageMIME = errors.New("参考图 MIME 类型与内容不一致")
+)
+
 func validatedImageMimeType(headerValue string, data []byte) (string, error) {
 	detected := http.DetectContentType(data)
 	mediaType, _, err := mime.ParseMediaType(detected)
 	if err != nil || !strings.HasPrefix(mediaType, "image/") {
-		return "", errors.New("参考图内容不是有效图片")
+		return "", errInvalidImageContent
 	}
 
 	headerType, _, headerErr := mime.ParseMediaType(headerValue)
 	if headerErr == nil && strings.HasPrefix(headerType, "image/") && headerType != mediaType {
-		return "", errors.New("参考图 MIME 类型与内容不一致")
+		return "", errMismatchedImageMIME
 	}
 	return mediaType, nil
 }

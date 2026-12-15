@@ -74,6 +74,7 @@ func TestValidateGatewayEnvelope(t *testing.T) {
 		}},
 		{name: "file source url", mutate: func(env *gatewayEnvelope) { env.SourceImageURLs = []string{"file:///etc/passwd"} }},
 		{name: "zero count", mutate: func(env *gatewayEnvelope) { env.Payload.Count = 0 }},
+		{name: "studio-only animation", mutate: func(env *gatewayEnvelope) { env.Payload.OutputFormat = " GIF " }},
 		{name: "missing model", mutate: func(env *gatewayEnvelope) { env.Payload.Model = "" }},
 		{name: "missing prompt", mutate: func(env *gatewayEnvelope) { env.Payload.Prompt = "" }},
 		{name: "bad generationType", mutate: func(env *gatewayEnvelope) { env.Payload.GenerationType = "VIDEO" }},

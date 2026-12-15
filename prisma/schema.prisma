@@ -431,6 +431,9 @@ model ProviderChannel {
   models          String[] @default([])
   creditCost      Int      @default(5)
   videoCreditCost Int      @default(20)
+  gifModels       String[] @default([])
+  gifFrameCount   Int      @default(4)
+  gifFrameCreditCost Int   @default(5)
   isActive        Boolean  @default(true)
   sortOrder       Int      @default(0)
   createdAt       DateTime @default(now())
@@ -580,6 +583,11 @@ model GenerationJob {
   size                    String
   quality                 String                  @default("auto")
   outputFormat            String                  @default("png")
+  gifFrameCount           Int?
+  gifBaseCreditCost       Int?
+  gifFrameCreditCost      Int?
+  gifRequestId            String?
+  gifRequestHash          String?
   outputCompression       Int?
   moderation              String                  @default("auto")
   seed                    Int?
@@ -607,6 +615,7 @@ model GenerationJob {
 
   @@index([apiKeyId])
   @@index([apiKeyId, clientSource, createdAt])
+  @@unique([userId, gifRequestId])
   @@index([clientSource])
   @@index([conversationId])
   @@index([providerChannelId])

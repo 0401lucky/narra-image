@@ -21,7 +21,7 @@ import { cn } from "@/lib/utils";
 
 import { getGenerationDisplayStatus } from "../generation-display-status";
 import { useWorkbenchResultMotion } from "../hooks/use-workbench-result-motion";
-import type { GenerationItem } from "../types";
+import type { GenerationItem, StudioGifQuote } from "../types";
 import {
   describeSizeDowngrade,
   getImageDimensionLabel,
@@ -32,6 +32,7 @@ import styles from "./workbench-result-stage.module.css";
 
 type WorkbenchResultStageProps = {
   record: GenerationItem | null;
+  gifRetryQuote?: StudioGifQuote | null;
   panelVisible?: boolean;
   groupRef?: RefObject<HTMLDivElement | null>;
   cancelling?: boolean;
@@ -96,6 +97,7 @@ function getGalleryGridClass(itemCount: number) {
 
 export function WorkbenchResultStage({
   record,
+  gifRetryQuote,
   panelVisible = true,
   groupRef,
   cancelling = false,
@@ -114,6 +116,8 @@ export function WorkbenchResultStage({
   const status = record && getGenerationDisplayStatus(record, cancelling);
   const pending = record?.status === "pending";
   const cancelled = status === "cancelled";
+  const gifRetryUnavailable = record?.outputFormat === "gif" && !gifRetryQuote;
+  const retryLabel = retrying ? "正在重新生成…" : gifRetryQuote ? `重新生成 · ${gifRetryQuote.total} 积分` : "重新生成";
   const durationLabel = pending ? null : formatDuration(record?.durationMs);
   const total = pending ? Math.max(1, Math.min(4, record.count || 1)) : record?.images.length ?? 0;
 
@@ -150,7 +154,7 @@ export function WorkbenchResultStage({
                 {status === "pending" && "生成中"}
                 {status === "cancelling" && "正在取消"}
                 {cancelled && "已取消"}
-                {status === "succeeded" && `已完成 · ${total} 张`}
+                {status === "succeeded" && `已完成 · ${total} 张${record.outputFormat === "gif" ? " GIF" : ""}`}
                 {status === "failed" && "生成失败"}
               </span>
               {pending && <WaitTimer key={record.id} createdAt={record.createdAt} active={active} />}
@@ -165,7 +169,7 @@ export function WorkbenchResultStage({
         </div>
 
         {record && (
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             <button
               type="button"
               onClick={() => onReuseConfig(record)}
@@ -188,13 +192,13 @@ export function WorkbenchResultStage({
             {(status === "failed" || cancelled) && (
               <button
                 type="button"
-                disabled={submissionPending || retrying}
+                disabled={submissionPending || retrying || gifRetryUnavailable}
                 aria-busy={retrying}
                 onClick={() => onRetry(record)}
                 className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#24170f] px-3 py-1.5 text-xs font-semibold text-white transition enabled:hover:bg-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-60"
               >
                 <RotateCcw aria-hidden className="size-3.5" />
-                {retrying ? "正在重新生成…" : "重新生成"}
+                {retryLabel}
               </button>
             )}
           </div>
@@ -228,16 +232,23 @@ export function WorkbenchResultStage({
             <p className="mt-1.5 text-xs leading-relaxed [overflow-wrap:anywhere]">
               {record.errorMessage || (cancelled ? "可复用参数再次生成。" : "生成失败或图片未能成功返回，预扣积分已按规则处理。")}
             </p>
+            {record.outputFormat === "gif" && (
+              <p className="mt-2 text-xs leading-relaxed">
+                {gifRetryQuote
+                  ? `按当前 GIF 报价重新生成：目标 ${gifRetryQuote.frames} 帧，${gifRetryQuote.base} + ${gifRetryQuote.frames} × ${gifRetryQuote.perFrame} = ${gifRetryQuote.total} 积分。`
+                  : "当前无法使用原 GIF 渠道或模型，未自动切换其他格式。"}
+              </p>
+            )}
             <div className="mt-4 flex flex-wrap items-center gap-2">
               <button
                 type="button"
-                disabled={submissionPending || retrying}
+                disabled={submissionPending || retrying || gifRetryUnavailable}
                 aria-busy={retrying}
                 onClick={() => onRetry(record)}
                 className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl bg-[#24170f] px-3.5 py-2 text-xs font-semibold text-white transition enabled:hover:bg-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-60"
               >
                 <RotateCcw aria-hidden className="size-3.5" />
-                {retrying ? "正在重新生成…" : "重新生成"}
+                {retryLabel}
               </button>
               <button
                 type="button"

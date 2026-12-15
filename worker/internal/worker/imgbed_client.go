@@ -24,6 +24,7 @@ import (
 
 const (
 	imgBedFolder        = "narra/generated"
+	imgBedFilePattern   = imgBedFolder + `/[0-9a-f]{64}[.](png|jpg|webp|gif)`
 	imgBedResponseLimit = 16 << 10
 	imgBedTimeout       = 2 * time.Minute
 )
@@ -37,7 +38,7 @@ var (
 	errImgBedInvalidResponse = errors.New("invalid ImgBed upload acknowledgement")
 	errImgBedRead            = errors.New("ImgBed verification failed")
 	imgBedHost               = regexp.MustCompile(`^(?:[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?\.)+[A-Za-z][A-Za-z0-9-]{0,61}[A-Za-z0-9]$`)
-	imgBedFileID             = regexp.MustCompile(`^` + imgBedFolder + `/[0-9a-f]{64}\.(png|jpg|webp)$`)
+	imgBedFileID             = regexp.MustCompile(`^` + imgBedFilePattern + `$`)
 )
 
 func validImgBedOrigin(raw string) bool {
@@ -71,9 +72,19 @@ func validateImgBedConfig(baseURL, uploadToken string) error {
 	return nil
 }
 
+func supportedImgBedMIME(mimeType string) bool {
+	switch mimeType {
+	case "image/png", "image/jpeg", "image/webp", "image/gif":
+		return true
+	}
+	return false
+}
+
 func imgBedOriginalMime(data []byte) (string, error) {
 	mimeType, err := managedImageMime(data)
-	if err != nil || (mimeType != "image/png" && mimeType != "image/jpeg" && mimeType != "image/webp") {
+	// Retry/reconciliation can run in a new process without the generation
+	// validation context. A GIF signature alone is not proof of an animation.
+	if err != nil || !supportedImgBedMIME(mimeType) || (mimeType == "image/gif" && verifyAnimatedGIF(data) != nil) {
 		return "", errImgBedUpload
 	}
 	return mimeType, nil
@@ -82,9 +93,11 @@ func imgBedOriginalMime(data []byte) (string, error) {
 // Generate the ID before the write fence so a timed-out request can be
 // reconciled by GET. Never use a hash of the contents or a business identifier.
 func newImgBedFileID(data []byte) (string, error) {
-	mimeType, err := imgBedOriginalMime(data)
-	if err != nil {
-		return "", err
+	// Naming only needs a supported container. Do not decode all frames
+	// repeatedly: uploadOriginalFile fully validates before starting the POST.
+	mimeType, err := managedImageMime(data)
+	if err != nil || !supportedImgBedMIME(mimeType) || (mimeType == "image/gif" && boundedGIFFrameCount(data) < 2) {
+		return "", errImgBedUpload
 	}
 	var id [32]byte
 	if _, err := rand.Read(id[:]); err != nil {
@@ -95,7 +108,7 @@ func newImgBedFileID(data []byte) (string, error) {
 
 func validImgBedFile(fileID, mimeType string) bool {
 	return imgBedFileID.MatchString(fileID) &&
-		(mimeType == "image/png" || mimeType == "image/jpeg" || mimeType == "image/webp") &&
+		supportedImgBedMIME(mimeType) &&
 		strings.HasSuffix(fileID, "."+extensionFromMime(mimeType))
 }
 
@@ -119,18 +132,25 @@ func newImgBedClient() imgBedClient {
 func (client imgBedClient) uploadOriginalFile(ctx context.Context, dst imgBedDestination, fileID string, data []byte) (PersistedMedia, error) {
 	ctx, cancel := context.WithTimeout(ctx, imgBedTimeout)
 	defer cancel()
-	if err := client.postFile(ctx, dst, fileID, data); err != nil {
+	if ctx.Err() != nil {
+		return PersistedMedia{}, errImgBedUpload
+	}
+	mimeType, err := imgBedOriginalMime(data)
+	if err != nil {
 		return PersistedMedia{}, err
 	}
-	return client.verifyOriginal(ctx, dst.origin, fileID, data)
+	if err := client.postFile(ctx, dst, fileID, mimeType, data); err != nil {
+		return PersistedMedia{}, err
+	}
+	// The download is compared byte-for-byte to this exact validated payload.
+	return client.verifyReadback(ctx, dst.origin, fileID, mimeType, data)
 }
 
-func (client imgBedClient) postFile(ctx context.Context, dst imgBedDestination, fileID string, payload []byte) error {
+func (client imgBedClient) postFile(ctx context.Context, dst imgBedDestination, fileID, mimeType string, payload []byte) error {
 	if validateImgBedConfig(dst.origin, dst.token) != nil || canonicalImgBedOrigin(dst.origin) != dst.origin {
 		return errImgBedConfig
 	}
-	mimeType, err := imgBedOriginalMime(payload)
-	if err != nil || !validImgBedFile(fileID, mimeType) || ctx.Err() != nil {
+	if !validImgBedFile(fileID, mimeType) || ctx.Err() != nil {
 		return errImgBedUpload
 	}
 	// ImgBed itself handles Telegram document splitting over 16 MiB.
@@ -239,13 +259,17 @@ func imgBedIdentityResponse(res *http.Response) bool {
 		(len(enc) == 0 || len(enc) == 1 && strings.EqualFold(enc[0], "identity"))
 }
 
-// Used both after a confirmed write and after a restart with an ambiguous
-// write. Reconcile the exact random path; never POST or forward credentials.
+// After an ambiguous write, revalidate the saved original before a GET-only
+// reconciliation. Never POST or forward credentials.
 func (client imgBedClient) verifyOriginal(ctx context.Context, origin, fileID string, data []byte) (PersistedMedia, error) {
 	mimeType, err := imgBedOriginalMime(data)
 	if err != nil || origin == "" || canonicalImgBedOrigin(origin) != origin || !validImgBedFile(fileID, mimeType) {
 		return PersistedMedia{}, errImgBedRead
 	}
+	return client.verifyReadback(ctx, origin, fileID, mimeType, data)
+}
+
+func (client imgBedClient) verifyReadback(ctx context.Context, origin, fileID, mimeType string, data []byte) (PersistedMedia, error) {
 	ctx, cancel := context.WithTimeout(ctx, imgBedTimeout)
 	defer cancel()
 	for attempt := 0; attempt < 3; attempt++ {

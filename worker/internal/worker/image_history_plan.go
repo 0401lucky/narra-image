@@ -377,7 +377,7 @@ func decodeHistorySnapshot(value any) (imageHistorySnapshot, error) {
 
 // A frozen migration manifest may predate the SQL scan exclusion. Do not
 // inspect, adopt or copy a remote original through an operator's S3 binding.
-var imgBedHistoryReference = regexp.MustCompile(`^https://[a-z0-9.-]+/file/narra/generated/[0-9a-f]{64}[.](png|jpg|webp)$`)
+var imgBedHistoryReference = regexp.MustCompile(`^https://[a-z0-9.-]+/file/` + imgBedFilePattern + `$`)
 
 func excludedImgBedHistory(kind string, snapshot imageHistorySnapshot) bool {
 	return (snapshot.MediaStorage != nil && *snapshot.MediaStorage == string(MediaStorageImgBed)) ||

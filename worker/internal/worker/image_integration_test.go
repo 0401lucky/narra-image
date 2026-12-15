@@ -59,7 +59,7 @@ func TestImageGenerationExcessResultsAreFinalWithoutStorageOrResend(t *testing.T
 
 func TestMalformedGeneratedBase64IsResultPersistenceFailure(t *testing.T) {
 	storage := s3TestStorage()
-	_, err := normalizeGeneratedImage(context.Background(), storage, GenerationJob{UserID: "owner"}, map[string]any{"b64_json": "%%%invalid"}, imagePayload{})
+	_, err := normalizeGeneratedImage(context.Background(), storage, GenerationJob{UserID: "owner"}, map[string]any{"b64_json": "%%%invalid"}, ProviderConfig{})
 	var persist ResultPersistError
 	if !errors.As(err, &persist) || len(storage.client.(*fakeObjectStorage).puts) != 0 {
 		t.Fatalf("malformed output classification = %v", err)
@@ -71,7 +71,7 @@ func TestGeneratedBase64EncodedLimitPrecedesDecoding(t *testing.T) {
 	// Invalid base64 deliberately proves the encoded-size check runs first:
 	// a decoder-first path would report malformed encoding instead of size.
 	encoded := strings.Repeat("!", base64.StdEncoding.EncodedLen(int(ImageMaxBytes))+1)
-	_, err := normalizeGeneratedImage(context.Background(), storage, GenerationJob{UserID: "owner"}, map[string]any{"b64_json": encoded}, imagePayload{})
+	_, err := normalizeGeneratedImage(context.Background(), storage, GenerationJob{UserID: "owner"}, map[string]any{"b64_json": encoded}, ProviderConfig{})
 	var persist ResultPersistError
 	if !errors.As(err, &persist) || !strings.Contains(err.Error(), "超过 50MiB") || len(storage.client.(*fakeObjectStorage).puts) != 0 {
 		t.Fatalf("encoded limit did not precede decoding/PUT: %v", err)
@@ -86,7 +86,7 @@ func TestGeneratedBase64DecodedLimitWithinEncodedBudget(t *testing.T) {
 	if base64.StdEncoding.DecodedLen(encodedLength) != int(ImageMaxBytes)+1 {
 		t.Fatal("boundary fixture must decode one byte past the limit")
 	}
-	_, err := normalizeGeneratedImage(context.Background(), storage, GenerationJob{UserID: "owner"}, map[string]any{"b64_json": strings.Repeat("A", encodedLength)}, imagePayload{})
+	_, err := normalizeGeneratedImage(context.Background(), storage, GenerationJob{UserID: "owner"}, map[string]any{"b64_json": strings.Repeat("A", encodedLength)}, ProviderConfig{})
 	var persist ResultPersistError
 	if !errors.As(err, &persist) || !strings.Contains(err.Error(), "为空或超过 50MiB") || len(storage.client.(*fakeObjectStorage).puts) != 0 {
 		t.Fatalf("decoded limit allowed physical PUT: %v", err)

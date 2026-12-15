@@ -14,7 +14,12 @@
       "refundAppliedAt": { "nullable": true },
       "attemptCount": { "nullable": false, "legacyDefault": 0 },
       "providerChannelId": { "nullable": true },
-      "providerModels": { "nullable": false, "legacyDefault": [] }
+      "providerModels": { "nullable": false, "legacyDefault": [] },
+      "gifFrameCount": { "nullable": true, "minimum": 2, "maximum": 24 },
+      "gifBaseCreditCost": { "nullable": true },
+      "gifFrameCreditCost": { "nullable": true },
+      "gifRequestId": { "nullable": true, "uniqueWith": "userId" },
+      "gifRequestHash": { "nullable": true }
     }
   },
   "attempt": {

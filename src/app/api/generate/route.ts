@@ -26,6 +26,9 @@ import {
 import { parseGenerateRequest } from "@/lib/generation/parse-generate-request";
 import { calculateGenerationCost, hasEnoughCredits, resolveCreditCost } from "@/lib/credits";
 import {
+  getGifIntent, getGifTariff, GifAdmissionError, lockGifTariff, readGifReplay, type GifIntent,
+} from "@/lib/generation/studio-gif";
+import {
   serializeGeneration,
   toPrismaGenerationType,
   toPrismaProviderMode,
@@ -67,6 +70,8 @@ async function assertGenerationImageUrl(url: string) {
 
 export async function POST(request: Request) {
   let jobId: string | null = null;
+  let gifIntent: GifIntent | null = null;
+  let gifCommitAttempted = false;
   const canvasTransport = request.headers.has(CANVAS_RUN_OPT_IN_HEADER);
   let canvasAttempt: CanvasRunAttempt | null = null;
   let canvasPreparation: CanvasRunPreparation | null = null;
@@ -89,6 +94,15 @@ export async function POST(request: Request) {
     if (canvasTransport) await requireCanvasOwner({ getUser: async () => user });
     if (!user) throw new CanvasContractError("CANVAS_UNAUTHENTICATED");
     const body = await parseGenerateRequest(request);
+    const intent = await getGifIntent(user.id, body);
+    gifIntent = intent;
+    if (intent) {
+      // Read-only authenticated replay consumes neither another challenge nor
+      // another upload/reservation, even after the original debit or a change in price.
+      const replay = await readGifReplay(db, intent);
+      if (replay) return jsonOk({ generation: serializeGeneration(replay) });
+      if (!getEnv().WORKER_CONTRACTS_V1_ENABLED) throw new GifAdmissionError();
+    }
     if (body.canvasRun) {
       canvasAttempt = createCanvasRunAttempt(user.id, body.canvasRun, body.customProvider);
       const reservation = await reserveCanvasRun(canvasAttempt);
@@ -115,7 +129,7 @@ export async function POST(request: Request) {
         : await getGenerationChannelForModel(body.model)
       : null;
 
-    const builtInCreditCost = resolveCreditCost({
+    const builtInCreditCost = intent ? getGifTariff(intent, builtInProvider).credits : resolveCreditCost({
       generationType: body.generationType,
       imageCreditCost:
         builtInProvider?.creditCost ?? env.BUILTIN_PROVIDER_CREDIT_COST,
@@ -125,7 +139,7 @@ export async function POST(request: Request) {
 
     const isVideo = body.generationType === "text_to_video" || body.generationType === "image_to_video";
     const billableCount = isVideo ? 1 : body.count;
-    const cost = calculateGenerationCost({
+    const generationCost = calculateGenerationCost({
       builtInCreditCost,
       count: billableCount,
       providerMode: body.providerMode,
@@ -239,8 +253,20 @@ export async function POST(request: Request) {
     // 创建 PENDING 任务并预扣积分。模型调用转交给 Go Worker，
     // 让请求链路保持短平快，也避免 Next 进程重启导致后台生成丢失。
     const preparation = canvasPreparation;
+    let replayed = false;
     const createJob = async (tx: Prisma.TransactionClient) => {
       if (!preparation) await lockImageReferenceEpoch(tx);
+      // The epoch serializes generation inserts. Check again after waiting for
+      // another submission, before doing any business writes or debit.
+      if (intent) {
+        const existing = await readGifReplay(tx, intent);
+        if (existing) {
+          replayed = true;
+          return existing;
+        }
+      }
+      const tariff = intent ? await lockGifTariff(tx, intent) : null;
+      const cost = tariff?.credits ?? generationCost;
       let currentInputs: CanvasResolvedRunInputs | null = null;
       if (preparation && canvasInputs) currentInputs = await prepareCanvasRunCommit(tx, preparation, canvasInputs);
       const committedSourceUrls = currentInputs?.sourceImageUrls ?? sourceImageUrls;
@@ -249,6 +275,7 @@ export async function POST(request: Request) {
         data: {
           ...(outputReservation ? { id: reservedJobId } : {}),
           ...(conversationToBind ? { conversationId: conversationToBind } : {}),
+          ...tariff?.snapshot,
           count: body.count,
           contractVersion: contractFields.contractVersion,
           creditsSpent: body.providerMode === "built_in" ? cost : 0,
@@ -328,7 +355,7 @@ export async function POST(request: Request) {
           data: { credits: { decrement: cost } },
         });
         if (charged.count === 0) {
-          if (preparation) throw new GenerationCreditError("积分不足，请联系管理员补充");
+          if (preparation || intent) throw new GenerationCreditError("积分不足，请联系管理员补充");
           throw new Error("积分不足，请联系管理员补充");
         }
       }
@@ -339,6 +366,7 @@ export async function POST(request: Request) {
       return (await projectGenerationSourceUrls([created], tx))[0];
     };
     if (preparation) canvasCommitAttempted = true;
+    if (intent) gifCommitAttempted = true;
     const job = preparation ? await canvasTransaction(createJob) : await db.$transaction(createJob);
     if (preparation) {
       canvasCommitted = true;
@@ -347,13 +375,32 @@ export async function POST(request: Request) {
         canvasRun: { canvasId: preparation.run.canvasId, nodeId: preparation.run.nodeId, runId: preparation.run.runId, jobId: job.id },
       } satisfies CanvasRunSubmissionDtoV1);
     }
-    jobId = job.id;
+    if (replayed) await closeManagedImageReservation(outputReservation).catch(() => undefined);
+    // A committed GIF job remains retrievable by request id even if sending
+    // this response fails. Never cancel or refund it because a response was lost.
+    if (!intent) jobId = job.id;
 
     return jsonOk({
       generation: serializeGeneration(job),
     });
   } catch (error) {
+    if (gifIntent && gifCommitAttempted && !(error instanceof GifAdmissionError)
+      && !(error instanceof GenerationCreditError) && !(error instanceof ImageStorageError)) {
+      // A lost COMMIT acknowledgement may mean the reservation is bound and
+      // the provider is already running. Do not release or resubmit blindly.
+      const existing = await readGifReplay(db, gifIntent).catch(() => null);
+      if (existing) return jsonOk({ generation: serializeGeneration(existing) });
+      return jsonError("暂时无法确认 GIF 提交结果，请先查看生成历史", 503, "GIF_SUBMISSION_UNKNOWN");
+    }
     await closeManagedImageReservation(outputReservation).catch(() => undefined);
+    if (error instanceof GifAdmissionError) return jsonError(error.message, 409, error.code);
+    if (gifIntent && error instanceof GenerationCreditError) return jsonError(error.message, 402);
+    if (gifIntent && error instanceof GenerationContractError && (
+      error.code === "CHANNEL_NOT_FOUND" || error.code === "CHANNEL_INACTIVE" || error.code === "MODEL_NOT_SUPPORTED_BY_CHANNEL"
+    )) {
+      const stale = new GifAdmissionError();
+      return jsonError(stale.message, 409, stale.code);
+    }
     if (canvasAttempt) {
       const knownRollback = error instanceof CanvasContractError || error instanceof GenerationCreditError || error instanceof ImageStorageError || isCanvasTransactionRetryable(error);
       if (canvasCommitted || (canvasCommitAttempted && !knownRollback)

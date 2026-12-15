@@ -8,6 +8,8 @@ Telegram 图床原图直传、补传及停用方式详见[图床发布与操作�
 - 修改 `worker/internal/worker/storage.go`、`video.go`、`generation.go`、`worker.go` 的媒体写入路径、`src/lib/storage/persist-generated-image.ts`、`GenerationImage`/`GeneratedVideo` 的存储相关列、`contracts/generation/v1/scenarios/media.json` 媒体字段，或 `worker/cmd/backfill-media` 时，必须先读本规范。
 - 本规范不授权连接真实 S3/R2、生产批量回填或 CDN 变更；真实环境验证需用户授权并单独记录。
 
+新增格式同时验证远端文件标识、MIME、回读字节、补传、历史排除与媒体 schema。GIF 直传不允许压缩为首帧；不一致的读取不能替换或退休受管原件，远端补传故障不能重发生成请求。
+
 ## 2. 接口、配置与存储策略
 
 - Go 入口：`PersistImage(ctx, userID, data, extension, mimeType) (PersistedMedia, error)`；`PersistImageFromURL(ctx, userID, rawURL, client) (PersistedRemoteImage, error)` 下载后复用前者。

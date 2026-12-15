@@ -158,6 +158,69 @@ INSERT INTO "GenerationJob" (
 		runRollbackStorageDBTests(t, ctx, pool)
 	})
 
+	for _, tc := range []struct {
+		name, handoff, code string
+		spent, balance      int
+	}{
+		{"invalid result refunds once", "RESOLVED", errorGIFResultInvalid, 0, 130},
+		{"uncertain persistence never refunds or requeues", "UNKNOWN", errorResultPersistFailed, 30, 100},
+	} {
+		t.Run("GIF "+tc.name, func(t *testing.T) {
+			reset()
+			insertUser("db_gif_user") // balance after reserving 10 + 4 * 5
+			if _, err := pool.Exec(ctx, `
+INSERT INTO "GenerationJob" (
+  id, "userId", "workerManaged", "contractVersion", "handoffState",
+  "providerMode", "providerChannelId", model, prompt, size, count, "creditsSpent",
+  "outputFormat", "gifFrameCount", "gifBaseCreditCost", "gifFrameCreditCost",
+  "gifRequestId", "gifRequestHash", "updatedAt"
+) VALUES (
+  'db_gif_job', 'db_gif_user', true, 1, 'NOT_STARTED',
+  'BUILT_IN', 'channel-1', 'gpt-image-2.6', 'db prompt', 'auto', 1, 30,
+  'gif', 4, 10, 5, '00000000-0000-4000-a000-000000000001', repeat('a', 64), CURRENT_TIMESTAMP
+)`); err != nil {
+				t.Fatal(err)
+			}
+			job, claimed, err := w.claimJob(ctx)
+			if err != nil || !claimed || !job.GIFFrameCount.Valid || job.GIFFrameCount.Int32 != 4 || job.OutputFormat != "gif" {
+				t.Fatalf("failed to claim GIF with its quote: claimed=%v frames=%v err=%v", claimed, job.GIFFrameCount, err)
+			}
+			if err := w.markJobSubmitting(ctx, job); err != nil {
+				t.Fatal(err)
+			}
+			if err := w.markJobSubmitted(ctx, job, "gif-request"); err != nil {
+				t.Fatal(err)
+			}
+			var cause error = ResultPersistError{Cause: errors.New("lost receipt")}
+			if tc.handoff == "RESOLVED" {
+				_, cause = normalizeGeneratedImage(ctx, s3TestStorage(), job, map[string]any{
+					"b64_json": base64.StdEncoding.EncodeToString(workerGIFBytes(t, 1)),
+				}, gifProviderFixture("https://channel.example.test"))
+			}
+			for range 2 {
+				if err := w.handleJobFailure(ctx, job, cause); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var status, handoff, code string
+			var spent, balance, quote, attempts int
+			var refunded bool
+			if err := pool.QueryRow(ctx, `
+SELECT j.status::text, j."handoffState"::text, j."errorCode", j."creditsSpent", u.credits,
+       j."gifBaseCreditCost" + j."gifFrameCount" * j."gifFrameCreditCost",
+       j."attemptCount", j."refundAppliedAt" IS NOT NULL
+FROM "GenerationJob" j JOIN "User" u ON u.id = j."userId" WHERE j.id = $1
+`, job.ID).Scan(&status, &handoff, &code, &spent, &balance, &quote, &attempts, &refunded); err != nil {
+				t.Fatal(err)
+			}
+			if status != "FAILED" || handoff != tc.handoff || code != tc.code || spent != tc.spent ||
+				balance != tc.balance || quote != 30 || attempts != 1 || refunded != (tc.spent == 0) {
+				t.Fatalf("unexpected GIF settlement: %s %s %s spent=%d balance=%d quote=%d attempts=%d refunded=%v",
+					status, handoff, code, spent, balance, quote, attempts, refunded)
+			}
+		})
+	}
+
 	t.Run("claim and successful image writeback uses ordinal and lease", func(t *testing.T) {
 		reset()
 		insertUser("db_success_user")

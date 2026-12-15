@@ -45,6 +45,19 @@ func (fixture *imgBedRetryFixture) RoundTrip(r *http.Request) (*http.Response, e
 		if !ok {
 			return response(404, "text/plain", nil), nil
 		}
+		if strings.HasSuffix(r.URL.Path, ".gif") {
+			if fixture.mode == "changed" {
+				// Keep the original MIME, byte length and structure: a modified
+				// frame delay alone must prevent verification and promotion.
+				payload = bytes.Clone(payload)
+				if pos := bytes.Index(payload, []byte{0x21, 0xf9, 0x04}); pos >= 0 {
+					payload[pos+4] ^= 1
+				} else {
+					fixture.firstErr = errors.New("GIF fixture missing a frame delay")
+				}
+			}
+			return response(200, "image/gif", payload), nil
+		}
 		return response(200, "image/png", payload), nil
 	}
 	fixture.posts++
@@ -122,7 +135,7 @@ func TestImgBedOriginalLifecycleDB(t *testing.T) {
 	owner := "imgbed-owner-" + randomHex(8)
 	exec(`INSERT INTO "User" (id,email,credits,"updatedAt") VALUES ($1,$2,100,now())`, owner, owner+"@example.test")
 	plain := minimalPNG(8, 8)
-	makeResult := func() (string, PersistedMedia, error) {
+	makeResult := func(data []byte) (string, PersistedMedia, error) {
 		t.Helper()
 		jobID, imageID := "imgbed-job-"+randomHex(8), "imgbed-img-"+randomHex(8)
 		exec(`INSERT INTO "GenerationJob" (id,"userId","workerId","providerMode",model,prompt,size,count,status,"updatedAt")
@@ -133,7 +146,11 @@ VALUES ($1,$2,$3,'BUILT_IN','fixture','fixture','auto',1,'PROCESSING',now())`, j
 			t.Fatal("environment should enable ImgBed")
 		}
 		gen := context.WithValue(ctx, imageDirectOutputContextKey{}, &imgBedGenerationOutput{job: job, destination: dst})
-		result, err := storage.PersistImage(imageOutputContext(gen, 0, imageID), owner, plain, "png", "image/png")
+		mimeType, err := managedImageMime(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		result, err := storage.PersistImage(imageOutputContext(gen, 0, imageID), owner, data, extensionFromMime(mimeType), mimeType)
 		if err != nil {
 			return "", result, err
 		}
@@ -143,7 +160,7 @@ VALUES ($1,$2,$3,'BUILT_IN','fixture','fixture','auto',1,'PROCESSING',now())`, j
 	}
 	// Exact fixture capacity: not even a 50 MiB single-slot reservation fits.
 	exec(`UPDATE "ImageStoragePolicy" SET "limitBytes"=$1 WHERE scope='images'`, len(plain))
-	_, direct, err := makeResult()
+	_, direct, err := makeResult(plain)
 	if err != nil || direct.MediaStorage != MediaStorageImgBed || direct.MediaAssetID != "" || direct.ImgBedRetry != nil {
 		t.Fatalf("primary ImgBed write failed at tiny local quota: %v", err)
 	}
@@ -153,7 +170,7 @@ VALUES ($1,$2,$3,'BUILT_IN','fixture','fixture','auto',1,'PROCESSING',now())`, j
 	}
 
 	fixture.mode = "ack_lost"
-	imageID, local, err := makeResult()
+	imageID, local, err := makeResult(plain)
 	if err != nil || local.MediaStorage != MediaStorageLocal || local.MediaAssetID == "" || local.ImgBedRetry == nil {
 		t.Fatalf("uncertain upload did not fall back into exactly-sized local capacity: %v", err)
 	}
@@ -161,7 +178,7 @@ VALUES ($1,$2,$3,'BUILT_IN','fixture','fixture','auto',1,'PROCESSING',now())`, j
 		t.Fatalf("local bytes were not counted exactly: %v %d/%d", err, used, reserved)
 	}
 	fixture.mode = "ok"
-	if _, full, err := makeResult(); err != nil || full.MediaStorage != MediaStorageImgBed || full.MediaAssetID != "" {
+	if _, full, err := makeResult(plain); err != nil || full.MediaStorage != MediaStorageImgBed || full.MediaAssetID != "" {
 		t.Fatalf("verified ImgBed could not write while local capacity was completely full: %v", err)
 	}
 	var reason string
@@ -246,7 +263,7 @@ WHERE j.mode='SOURCE_RETIREMENT' AND i."assetId"=$1::uuid`, local.MediaAssetID).
 	}
 	exec(`DELETE FROM "ImgBedConfig" WHERE scope='default'`)
 	fixture.mode = "rejected"
-	rejectedID, fallback, err := makeResult()
+	rejectedID, fallback, err := makeResult(plain)
 	if err != nil || fallback.ImgBedRetry == nil || fallback.ImgBedRetry.state != "PENDING" {
 		t.Fatalf("certain pre-write rejection should persist a retryable local fallback: %v", err)
 	}
@@ -257,4 +274,43 @@ WHERE j.mode='SOURCE_RETIREMENT' AND i."assetId"=$1::uuid`, local.MediaAssetID).
 		t.Fatalf("certain failure should post once at the retry and promote: %v %s %d", err, state, fixture.posts)
 	}
 
+	// The second fallback still occupies every local byte. A verified GIF
+	// must neither reserve more space nor produce a managed copy.
+	animated := workerGIFBytes(t, 2)
+	if _, direct, err := makeResult(animated); err != nil || direct.MediaStorage != MediaStorageImgBed ||
+		direct.MediaAssetID != "" || direct.ImgBedRetry != nil || !strings.HasSuffix(direct.StorageKey, ".gif") {
+		t.Fatalf("GIF direct write rejected at full local quota: %v", err)
+	}
+	exec(`UPDATE "ImageStoragePolicy" SET "limitBytes"=$1 WHERE scope='images'`, len(plain)+len(animated))
+	fixture.mode = "changed"
+	gifID, gifLocal, err := makeResult(animated)
+	if err != nil || gifLocal.MediaStorage != MediaStorageLocal || gifLocal.MediaAssetID == "" || gifLocal.ImgBedRetry == nil ||
+		gifLocal.ImgBedRetry.state != "UNCERTAIN" || gifLocal.ImgBedRetry.code != "READBACK_FAILED" {
+		t.Fatalf("changed GIF readback did not retain the original for reconciliation: %v", err)
+	}
+	if err := pool.QueryRow(ctx, `SELECT "usedBytes", "reservedBytes", image_cleanup_reason($1::uuid) FROM "ImageQuota" WHERE scope='images'`,
+		gifLocal.MediaAssetID).Scan(&used, &reserved, &reason); err != nil || used != int64(len(plain)+len(animated)) || reserved != 0 || reason == "" {
+		t.Fatalf("fallback GIF did not retain its quota and cleanup protection: %v %d/%d", err, used, reserved)
+	}
+	checkAnimation := func(provider string) {
+		t.Helper()
+		image, err := storage.resolveManagedImage(ctx, gifLocal.URL)
+		if err != nil || image == nil || image.Location == nil || image.Location.Provider != provider ||
+			image.Object == nil || image.Object.MimeType != "image/gif" || image.Asset.ID != gifLocal.MediaAssetID {
+			t.Fatalf("old GIF alias does not resolve to %s: %v", provider, err)
+		}
+		data, err := storage.readManagedImage(ctx, *image)
+		if err != nil || !bytes.Equal(data, animated) {
+			t.Fatalf("GIF bytes changed under %s: %v", provider, err)
+		}
+	}
+	checkAnimation("LOCAL")
+	exec(`UPDATE "ImgBedRetry" SET "readyAt"=clock_timestamp()-interval '1 second' WHERE "imageId"=$1`, gifID)
+	fixture.mode = "ok"
+	restarted.runImgBedRetry(ctx)
+	if err := pool.QueryRow(ctx, `SELECT r.state,i."mediaStorage",i."mediaAssetId"::text
+FROM "ImgBedRetry" r JOIN "GenerationImage" i ON i.id=r."imageId" WHERE i.id=$1`, gifID).Scan(&state, &imageStorage, &retainedAsset); err != nil || state != "VERIFIED" || imageStorage != "IMGBED" || retainedAsset != gifLocal.MediaAssetID || fixture.posts != 7 || fixture.firstErr != nil {
+		t.Fatalf("GET-only reconciliation did not promote the original GIF: %v %s/%s posts=%d %v", err, state, imageStorage, fixture.posts, fixture.firstErr)
+	}
+	checkAnimation("IMGBED")
 }

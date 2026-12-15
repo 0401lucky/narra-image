@@ -55,3 +55,12 @@ export function resolveCreditCost({
 }: ResolveCreditCostInput) {
   return isVideoGenerationType(generationType) ? videoCreditCost : imageCreditCost;
 }
+
+/** GIF prices are per requested animation, not per second or decoded frame. */
+export function calculateGifCreditCost(channel: {
+  creditCost: number;
+  gifFrameCount: number;
+  gifFrameCreditCost: number;
+}) {
+  return channel.creditCost + channel.gifFrameCount * channel.gifFrameCreditCost;
+}

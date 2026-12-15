@@ -6,6 +6,12 @@
 - 修改任务状态、错误码、模型分流、渠道快照、attempt、退款或 migration 时，必须先更新 `contracts/generation/v1/`，再让 Node 与 Go 共同消费同一 fixtures。
 - 本规范不授权生产迁移、生产启用 v1 或人工退款；旧 Node 生成器已由 `08-07-go-api-gateway` 在无生产引用后删除，删除/回滚旧实现遵循 `operations/gateway.md`。
 
+### 创作台单张 GIF
+
+- GIF 是创作台内置渠道按模型开启的 v1 能力，不向画布、自填渠道、视频和公开 API 扩大格式范围。服务端事务重算并锁定报价；Job 保留原价快照，Worker 不再次扣费。
+- GIF 仅接受受限大小与解码成本的完整多帧原件。明确坏图结束为 `GIF_RESULT_INVALID` 并按现有事务退款一次；网络、提交或存储状态不明保持 UNKNOWN，不自动重生或盲目退款。
+- 上线和停用见 [GIF 部署说明](../../../docs/studio-gif.md)。
+
 ## 2. 签名
 
 ### 数据库

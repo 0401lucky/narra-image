@@ -1,6 +1,7 @@
 import { getCurrentUserRecord } from "@/lib/server/current-user";
 import { getErrorMessage } from "@/lib/server/http";
 import { fetchPublicHttpUrl } from "@/lib/server/safe-remote-url";
+import { MAX_IMAGE_BYTES } from "@/lib/storage/image-contract";
 
 const PROXY_FETCH_TIMEOUT_MS = 15_000;
 const PROXY_IMAGE_MAX_BYTES = 20 * 1024 * 1024;
@@ -10,9 +11,17 @@ type SupportedImage = {
   mediaType: "image/gif" | "image/jpeg" | "image/png" | "image/webp";
 };
 
-async function readBodyWithLimit(body: ReadableStream<Uint8Array>) {
+function proxyByteLimit(contentType: string | null) {
+  return contentType?.split(";")[0].trim().toLowerCase() === "image/gif" ? MAX_IMAGE_BYTES : PROXY_IMAGE_MAX_BYTES;
+}
+
+async function readBodyWithLimit(body: ReadableStream<Uint8Array>, limit: number) {
   const reader = body.getReader();
   const chunks: Uint8Array[] = [];
+  // Only a declared GIF with a matching signature may use the higher limit.
+  // The first six bytes can arrive across multiple chunks.
+  const signature = new Uint8Array(6);
+  let maxBytes = limit;
   let total = 0;
 
   while (true) {
@@ -21,8 +30,15 @@ async function readBodyWithLimit(body: ReadableStream<Uint8Array>) {
       break;
     }
 
+    if (value.byteLength === 0) continue;
+    if (maxBytes > PROXY_IMAGE_MAX_BYTES && total < signature.length) {
+      signature.set(value.subarray(0, signature.length - total), total);
+      if (total + value.byteLength >= signature.length && detectImage(signature)?.mediaType !== "image/gif") {
+        maxBytes = PROXY_IMAGE_MAX_BYTES;
+      }
+    }
     total += value.byteLength;
-    if (total > PROXY_IMAGE_MAX_BYTES) {
+    if (total > maxBytes) {
       await reader.cancel();
       return null;
     }
@@ -84,7 +100,7 @@ export async function GET(request: Request) {
     let managedResponse: Response | null = null;
     const { resolveManagedImageUrl, readManagedImage } = await import("@/lib/storage/managed-image-storage");
     const managed = await resolveManagedImageUrl(imageUrl);
-    if (managed && BigInt(managed.asset.byteLength) > BigInt(PROXY_IMAGE_MAX_BYTES)) {
+    if (managed && BigInt(managed.asset.byteLength) > BigInt(proxyByteLimit(managed.asset.mimeType))) {
       return new Response("Image is too large", { status: 413 });
     }
     if (managed) managedResponse = new Response(new Uint8Array(await readManagedImage(managed, AbortSignal.timeout(PROXY_FETCH_TIMEOUT_MS))), {
@@ -97,12 +113,13 @@ export async function GET(request: Request) {
     }
 
     const contentLength = Number(upstream.headers.get("content-length") || "0");
-    if (contentLength > PROXY_IMAGE_MAX_BYTES) {
+    const limit = proxyByteLimit(upstream.headers.get("content-type"));
+    if (contentLength > limit) {
       await upstream.body.cancel();
       return new Response("Image is too large", { status: 413 });
     }
 
-    const imageBytes = await readBodyWithLimit(upstream.body);
+    const imageBytes = await readBodyWithLimit(upstream.body, limit);
     if (!imageBytes) {
       return new Response("Image is too large", { status: 413 });
     }

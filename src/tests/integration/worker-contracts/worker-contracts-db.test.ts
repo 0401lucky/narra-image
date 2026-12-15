@@ -210,4 +210,9 @@ INSERT INTO "GenerationImage" (
     );
     expect(s3.rows[0]).toEqual({ mediaStorage: "S3", storageKey: "user/s3.png" });
   });
+
+  it("GIF 真实路由并发只扣一次，按原价最多退一次，余额不足不留任务", async () => {
+    const { exerciseStudioGifBilling } = await import("./studio-gif-billing");
+    await exerciseStudioGifBilling(requiredDisposableDatabaseUrl());
+  }, 20_000);
 });

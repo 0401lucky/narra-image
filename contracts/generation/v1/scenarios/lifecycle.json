@@ -42,6 +42,13 @@
       "handoffState": "SUBMITTING",
       "action": "accepted_then_disconnected",
       "result": { "status": "FAILED", "handoffState": "UNKNOWN", "errorCode": "HANDOFF_UNKNOWN", "refund": false, "retry": false }
+    },
+    {
+      "id": "WC-GIF01",
+      "status": "PROCESSING",
+      "handoffState": "SUBMITTED",
+      "action": "complete_response_with_invalid_gif",
+      "result": { "status": "FAILED", "handoffState": "RESOLVED", "errorCode": "GIF_RESULT_INVALID", "refund": true, "retry": false }
     }
   ]
 }

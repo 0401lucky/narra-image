@@ -48,7 +48,11 @@ export default async function CreatePage({ searchParams }: CreatePageProps) {
   const params = await searchParams;
   const rawPrompt = Array.isArray(params?.prompt) ? params?.prompt[0] : params?.prompt;
   const initialPrompt = typeof rawPrompt === "string" ? rawPrompt.slice(0, 8000) : "";
+  const env = getEnv();
   const serializedChannels = channels.map((ch) => ({
+    gifModels: env.WORKER_CONTRACTS_V1_ENABLED ? ch.gifModels : [],
+    gifFrameCount: ch.gifFrameCount,
+    gifFrameCreditCost: ch.gifFrameCreditCost,
     creditCost: ch.creditCost,
     defaultModel: ch.defaultModel,
     id: ch.id,
@@ -63,7 +67,7 @@ export default async function CreatePage({ searchParams }: CreatePageProps) {
       <section className="relative flex flex-1 flex-col overflow-hidden">
         <GeneratorStudio
           ownerId={user.id}
-          canvasEnabled={getEnv().CANVAS_ENABLED}
+          canvasEnabled={env.CANVAS_ENABLED}
           checkInSummary={checkInSummary}
           currentUser={currentUser}
           initialPrompt={initialPrompt}

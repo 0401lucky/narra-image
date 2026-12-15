@@ -1,6 +1,6 @@
 import { readCanvasJson } from "@/lib/canvas/body-limit";
 import { CANVAS_LIMITS, CANVAS_RUN_OPT_IN_HEADER, CANVAS_RUN_OPT_IN_VALUE, CanvasContractError } from "@/lib/canvas/contracts";
-import { canvasGenerateRequestSchema, generateSchema } from "@/lib/validators";
+import { canvasGenerateRequestSchema, generateSchema, studioGifQuoteSchema } from "@/lib/validators";
 
 function toNullableString(value: FormDataEntryValue | null) {
   if (typeof value !== "string") {
@@ -111,10 +111,20 @@ export async function parseGenerateRequest(request: Request | FormData) {
       size: toNullableString(formData.get("size")) || "auto",
     });
 
+    if (body.outputFormat === "gif" && body.generationType !== "image_to_image") {
+      throw new Error("带参考图的 GIF 请求需要选择图生图");
+    }
+    const gifQuote = body.outputFormat === "gif" ? studioGifQuoteSchema.parse({
+      channelId: toNullableString(formData.get("channelId")),
+      gifQuotedCredits: toNullableNumber(formData.get("gifQuotedCredits")),
+      gifQuotedFrameCount: toNullableNumber(formData.get("gifQuotedFrameCount")),
+      gifRequestId: toNullableString(formData.get("gifRequestId")),
+    }) : null;
     return {
       ...body,
+      gifQuote,
       canvasRun: null,
-      channelId: toNullableString(formData.get("channelId")) || undefined,
+      channelId: gifQuote?.channelId ?? toNullableString(formData.get("channelId")) ?? undefined,
       conversationId: toNullableString(formData.get("conversationId")) || undefined,
       count: body.count,
       image: images[0] ?? null,
@@ -144,6 +154,7 @@ export async function parseGenerateRequest(request: Request | FormData) {
     return {
       ...body,
       canvasRun: input.canvasRun,
+      gifQuote: null,
       channelId: input.canvasRun.parameters.channelId ?? undefined,
       conversationId: undefined,
       image: null,
@@ -168,10 +179,15 @@ export async function parseGenerateRequest(request: Request | FormData) {
     outputFormat: json.outputFormat ?? json.output_format,
   });
 
+  if (body.outputFormat === "gif" && body.generationType !== "text_to_image") {
+    throw new Error("GIF 图生图需要提交参考图");
+  }
+  const gifQuote = body.outputFormat === "gif" ? studioGifQuoteSchema.parse(json) : null;
   return {
     ...body,
+    gifQuote,
     canvasRun: null,
-    channelId: json.channelId as string | undefined,
+    channelId: gifQuote?.channelId ?? json.channelId as string | undefined,
     conversationId: typeof json.conversationId === "string" ? json.conversationId : undefined,
     image: null,
     imageUrls: [] as string[],

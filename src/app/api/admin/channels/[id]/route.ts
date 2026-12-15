@@ -9,7 +9,7 @@ import {
   jsonOk,
   parseJsonBody,
 } from "@/lib/server/http";
-import { channelUpdateSchema } from "@/lib/validators";
+import { channelUpdateSchema, gifModelsBelongToChannel } from "@/lib/validators";
 
 type RouteContext = { params: Promise<{ id: string }> };
 
@@ -26,6 +26,14 @@ export async function PATCH(request: Request, context: RouteContext) {
     const existing = await db.providerChannel.findUnique({ where: { id } });
     if (!existing) return jsonError("渠道不存在", 404);
 
+    if ((body.gifModels !== undefined || body.models !== undefined || body.defaultModel !== undefined)
+      && !gifModelsBelongToChannel({
+        defaultModel: body.defaultModel ?? existing.defaultModel,
+        models: body.models ?? existing.models,
+        gifModels: body.gifModels ?? existing.gifModels,
+      })) {
+      return jsonError("GIF 模型需先加入当前渠道的模型列表", 400);
+    }
     await db.providerChannel.update({
       where: { id },
       data: {
@@ -34,6 +42,9 @@ export async function PATCH(request: Request, context: RouteContext) {
         ...(body.defaultModel !== undefined && { defaultModel: body.defaultModel }),
         ...(body.models !== undefined && { models: body.models }),
         ...(body.creditCost !== undefined && { creditCost: body.creditCost }),
+        ...(body.gifModels !== undefined && { gifModels: body.gifModels }),
+        ...(body.gifFrameCount !== undefined && { gifFrameCount: body.gifFrameCount }),
+        ...(body.gifFrameCreditCost !== undefined && { gifFrameCreditCost: body.gifFrameCreditCost }),
         ...(body.videoCreditCost !== undefined && { videoCreditCost: body.videoCreditCost }),
         ...(body.isActive !== undefined && { isActive: body.isActive }),
         ...(body.sortOrder !== undefined && { sortOrder: body.sortOrder }),

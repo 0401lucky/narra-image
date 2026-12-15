@@ -24,6 +24,7 @@ const (
 	errorProviderAuthFailed         = "PROVIDER_AUTH_FAILED"
 	errorProviderRequestInvalid     = "PROVIDER_REQUEST_INVALID"
 	errorProviderPolicyRejected     = "PROVIDER_POLICY_REJECTED"
+	errorGIFResultInvalid           = "GIF_RESULT_INVALID"
 	errorSourceImageInvalid         = "SOURCE_IMAGE_INVALID"
 	errorImageQuotaExceeded         = "IMAGE_QUOTA_EXCEEDED"
 	errorImageStorageUnavailable    = "IMAGE_STORAGE_UNAVAILABLE"

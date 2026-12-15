@@ -147,6 +147,9 @@ func (w *Worker) validateGatewayEnvelope(env *gatewayEnvelope) error {
 	if env.Payload.Count < 1 || env.Payload.Count > ImageMaxOutputCount {
 		return errors.New("payload.count 必须为 1 到 4")
 	}
+	if strings.EqualFold(strings.TrimSpace(env.Payload.OutputFormat), "gif") {
+		return errors.New("开放 API 暂不支持 GIF 输出")
+	}
 	if strings.TrimSpace(env.Payload.Model) == "" {
 		return errors.New("payload.model 必填")
 	}

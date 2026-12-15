@@ -67,6 +67,9 @@ export type GenerationItem = {
 
 export type ChannelInfo = {
   creditCost: number;
+  gifModels?: string[];
+  gifFrameCount?: number;
+  gifFrameCreditCost?: number;
   defaultModel: string;
   id: string;
   models: string[];
@@ -100,6 +103,16 @@ export type ReferenceImage = {
   sourceUrl?: string;
 };
 
+// 创作台专用；画布节点与静态格式选项继续使用 GenerationOutputFormat。
+export type StudioOutputFormat = GenerationOutputFormat | "gif";
+
+export type StudioGifQuote = {
+  base: number;
+  frames: number;
+  perFrame: number;
+  total: number;
+};
+
 export type ReusableGenerationConfig = {
   channelId?: string | null;
   count: number;
@@ -108,7 +121,7 @@ export type ReusableGenerationConfig = {
   moderation: GenerationModeration;
   negativePrompt: string;
   outputCompression: number;
-  outputFormat: GenerationOutputFormat;
+  outputFormat: StudioOutputFormat;
   prompt: string;
   quality: GenerationQuality;
   size: GenerationSizeToken;

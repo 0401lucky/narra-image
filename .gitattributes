@@ -33,3 +33,5 @@ public/marketing/home/fonts/plus-jakarta-sans-OFL.txt -text whitespace=-blank-at
 prisma/migrations/20261214100000_imgbed_archive/migration.sql text eol=lf
 prisma/migrations/20261214120000_imgbed_original/migration.sql text eol=lf
 prisma/migrations/20261214150000_creator_incentives/migration.sql text eol=lf
+prisma/migrations/20261215100000_studio_gif_billing/migration.sql text eol=lf
+prisma/migrations/20261215100100_studio_gif_imgbed/migration.sql text eol=lf

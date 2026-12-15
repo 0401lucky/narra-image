@@ -8,10 +8,10 @@ import type {
   GenerationImage,
   GenerationItem,
   ReusableGenerationConfig,
+  StudioOutputFormat,
 } from "./types";
 import type {
   GenerationModeration,
-  GenerationOutputFormat,
   GenerationQuality,
   GenerationSizeToken,
 } from "@/lib/types";
@@ -115,8 +115,8 @@ function isGenerationQuality(value: unknown): value is GenerationQuality {
   return value === "auto" || value === "low" || value === "medium" || value === "high";
 }
 
-function isGenerationOutputFormat(value: unknown): value is GenerationOutputFormat {
-  return value === "png" || value === "jpeg" || value === "webp";
+function isGenerationOutputFormat(value: unknown): value is StudioOutputFormat {
+  return value === "png" || value === "jpeg" || value === "webp" || value === "gif";
 }
 
 function isGenerationModeration(value: unknown): value is GenerationModeration {
@@ -137,7 +137,7 @@ export function toReusableGenerationConfig(
 
   return {
     channelId,
-    count: Math.min(4, Math.max(1, generation.count || 1)),
+    count: outputFormat === "gif" ? 1 : Math.min(4, Math.max(1, generation.count || 1)),
     generationType:
       generation.generationType === "image_to_image" || getGenerationSourceImageUrls(generation).length > 0
         ? "image_to_image"

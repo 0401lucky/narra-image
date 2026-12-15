@@ -9,7 +9,6 @@ import dynamic from "next/dynamic";
 
 import {
   type GenerationModeration,
-  type GenerationOutputFormat,
   type GenerationQuality,
   type GenerationType,
 } from "@/lib/types";
@@ -20,10 +19,12 @@ import {
   type TurnstileWidgetHandle,
 } from "@/components/auth/turnstile-widget";
 import { Alert } from "@/components/ui/alert";
+import { imageDownloadName } from "@/components/works/download-image";
 import { canvasGenerationParametersSchema } from "@/lib/validators";
 import { cn } from "@/lib/utils";
 
-import { MAX_REFERENCE_IMAGES } from "./constants";
+import { GIF_UNAVAILABLE, MAX_REFERENCE_IMAGES } from "./constants";
+import { getGifHistoryQuote, getStudioGifQuote, gifIntentKey } from "./studio-gif";
 import { getGenerationDisplayStatus } from "./generation-display-status";
 import { isGenerationItem } from "./generation-item";
 import { useCanvasDocuments } from "./hooks/use-canvas-documents";
@@ -62,6 +63,7 @@ import type {
   ProviderSelectionMode,
   ReferenceImage,
   SavedProviderInfo,
+  StudioOutputFormat,
   StudioTurnstile,
   ViewerUser,
 } from "./types";
@@ -143,7 +145,7 @@ type GenerateSnapshot = {
   moderation: GenerationModeration;
   negativePrompt: string;
   outputCompression: number;
-  outputFormat: GenerationOutputFormat;
+  outputFormat: StudioOutputFormat;
   prompt: string;
   providerMode: ProviderSelectionMode;
   quality: GenerationQuality;
@@ -204,6 +206,7 @@ function StudioWorkspace({
     active: false, epoch: 0, requests: new Set<AbortController>(), cancelling: new Set<string>(),
   });
   const submitPendingRef = useRef(false);
+  const unresolvedGifs = useRef(new Map<string, string>());
   const providerProbeRef = useRef<StudioRequest | null>(null);
   const challengeRef = useRef<{ token: string | null; revision: number }>({ token: null, revision: 0 });
   const turnstileWidgetRef = useRef<TurnstileWidgetHandle>(null);
@@ -268,7 +271,7 @@ function StudioWorkspace({
   const [customProviderProbeMessage, setCustomProviderProbeMessage] = useState<string | null>(null);
   const [sizeState, setSizeState] = useState<SizeControlState>(DEFAULT_SIZE_CONTROL_STATE);
   const [quality, setQuality] = useState<GenerationQuality>("auto");
-  const [outputFormat, setOutputFormat] = useState<GenerationOutputFormat>("png");
+  const [outputFormat, setOutputFormat] = useState<StudioOutputFormat>("png");
   const [outputCompression, setOutputCompression] = useState(100);
   const [moderation, setModeration] = useState<GenerationModeration>("auto");
   const [count, setCount] = useState(1);
@@ -343,7 +346,8 @@ function StudioWorkspace({
   // Canvas 模式 hooks（完整保留既有画布契约与独立运行）
   const defaultCanvasParameters = useMemo(() => canvasGenerationParametersSchema.parse({
     model: channels[0]?.defaultModel || "gpt-image-2",
-    channelId: channels[0]?.id ?? null,
+    // 环境兜底不是可持久化的渠道 ID，不能让画布默认参数阻塞普通工作台。
+    channelId: channels[0]?.id === "__env__" ? null : channels[0]?.id ?? null,
   }), [channels]);
   const canvasRuntime = useCanvasRuntimeLease({
     ownerId,
@@ -413,11 +417,16 @@ function StudioWorkspace({
 
   const activeModel = providerMode === "custom" ? customProvider.model : model;
   const savedProviderConfigured = Boolean(savedProvider);
-  const unitCreditCost = selectedChannel?.creditCost ?? null;
+  const gifQuote = getStudioGifQuote(
+    providerMode, selectedChannel?.id === selectedChannelId ? selectedChannel : null, model,
+  );
+  const isGif = outputFormat === "gif";
+  const outputCount = isGif ? 1 : count;
+  const unitCreditCost = isGif ? gifQuote?.total ?? null : selectedChannel?.creditCost ?? null;
   const totalCreditCost = calculateGenerationCost({
     providerMode,
     builtInCreditCost: unitCreditCost ?? 0,
-    count,
+    count: outputCount,
   });
 
   // 实时解析放大查看器的权威地址与可用性（遵循 state-management.md §5.4）
@@ -612,6 +621,17 @@ function StudioWorkspace({
 
   async function submitSnapshot(snapshot: GenerateSnapshot, retryId?: string) {
     if (submitPendingRef.current) return;
+    const quote = snapshot.outputFormat === "gif" ? getStudioGifQuote(
+      snapshot.providerMode, channels.find((ch) => ch.id === snapshot.selectedChannelId), snapshot.model,
+    ) : null;
+    if (snapshot.outputFormat === "gif" && (!quote || snapshot.count !== 1)) {
+      setError(GIF_UNAVAILABLE);
+      return;
+    }
+    if (quote && typeof globalThis.crypto?.randomUUID !== "function") {
+      setError("无法安全创建 GIF 请求标识，请通过 HTTPS 访问或更新浏览器。");
+      return;
+    }
     const request = beginRequest();
     if (!request) return;
 
@@ -619,8 +639,15 @@ function StudioWorkspace({
     setSubmission({ retryId });
     setError(null);
 
+    const gifKey = quote ? gifIntentKey(snapshot, retryId) : null;
     let submitted = false;
     try {
+      const gifRequest = quote && gifKey ? {
+        gifQuotedCredits: quote.total,
+        gifQuotedFrameCount: quote.frames,
+        gifRequestId: unresolvedGifs.current.get(gifKey) ?? crypto.randomUUID(),
+      } : null;
+      if (gifRequest && gifKey) unresolvedGifs.current.set(gifKey, gifRequest.gifRequestId);
       submitted = true;
       const response = snapshot.generationType === "image_to_image"
         ? await fetch("/api/generate", {
@@ -632,7 +659,9 @@ function StudioWorkspace({
               formData.append("count", String(snapshot.count));
               formData.append("model", snapshot.model);
               formData.append("moderation", snapshot.moderation);
-              if (snapshot.outputFormat !== "png") {
+              if (gifRequest) {
+                for (const [key, value] of Object.entries(gifRequest)) formData.append(key, String(value));
+              } else if (snapshot.outputFormat !== "png") {
                 formData.append("outputCompression", String(snapshot.outputCompression));
               }
               formData.append("outputFormat", snapshot.outputFormat);
@@ -678,7 +707,7 @@ function StudioWorkspace({
               moderation: snapshot.moderation,
               model: snapshot.model,
               negativePrompt: snapshot.negativePrompt || null,
-              outputCompression: snapshot.outputFormat === "png" ? null : snapshot.outputCompression,
+              ...(gifRequest ?? { outputCompression: snapshot.outputFormat === "png" ? null : snapshot.outputCompression }),
               outputFormat: snapshot.outputFormat,
               prompt: snapshot.prompt,
               providerMode: snapshot.providerMode,
@@ -690,12 +719,25 @@ function StudioWorkspace({
 
       if (!request.isCurrent()) return;
       const result = (await response.json().catch(() => null)) as {
+        code?: string;
         data?: { generation?: unknown };
         error?: unknown;
       } | null;
       if (!request.isCurrent()) return;
 
       if (!response.ok) {
+        if (gifKey && response.status === 409 && result?.code === "GIF_REQUEST_CONFLICT") {
+          unresolvedGifs.current.delete(gifKey);
+          setError("原 GIF 请求已有记录，请先核对生成历史。再次提交将按新任务计费。");
+          router.refresh();
+          return;
+        }
+        if (gifKey && response.status === 409 && result?.code === "GIF_QUOTE_CHANGED") {
+          unresolvedGifs.current.delete(gifKey);
+          setError("GIF 报价或可用模型已变化，请核对更新后的价格和设置，再次确认生成。");
+          router.refresh();
+          return;
+        }
         setError(typeof result?.error === "string" && result.error ? result.error : "生成失败，请稍后再试");
         return;
       }
@@ -705,6 +747,7 @@ function StudioWorkspace({
         return;
       }
 
+      if (gifKey) unresolvedGifs.current.delete(gifKey);
       knownStatusesRef.current.set(generation.id, generation.status);
       const canonical = registerWorkbench(generation);
       registeredJobsRef.current.set(canonical.id, canonical);
@@ -712,7 +755,9 @@ function StudioWorkspace({
       setMobileTab("result");
       router.refresh();
     } catch {
-      if (request.isCurrent()) setError("生成失败，请稍后再试");
+      if (request.isCurrent()) setError(gifKey
+        ? "尚未确认 GIF 提交结果。请先查看生成记录；用相同参数重试将核对原请求。"
+        : "生成失败，请稍后再试");
     } finally {
       if (
         request.isCurrent()
@@ -731,6 +776,7 @@ function StudioWorkspace({
 
   function handleSubmit() {
     if (submitPendingRef.current) return;
+    if (isGif && !gifQuote) return;
     if (!currentUser) {
       router.push("/login");
       return;
@@ -759,7 +805,7 @@ function StudioWorkspace({
     const snapshot: GenerateSnapshot = {
       challenge: { ...challengeRef.current },
       needsTurnstile,
-      count,
+      count: outputCount,
       customProvider: customResult.payload,
       generationType: autoGenerationType,
       model: activeModel,
@@ -789,6 +835,14 @@ function StudioWorkspace({
       return;
     }
     setError(null);
+    if (target.outputFormat === "gif" && !getGifHistoryQuote(target, channels, providerMode)) {
+      setError(GIF_UNAVAILABLE);
+      return;
+    }
+    if (target.outputFormat === "gif" && target.generationType === "image_to_image" && !getGenerationSourceImageUrls(target).length) {
+      setError("原记录的参考图不可用，请复用参数后重新添加参考图。");
+      return;
+    }
     if (needsTurnstile && !challengeRef.current.token) {
       setError("请先完成人机验证");
       return;
@@ -808,7 +862,7 @@ function StudioWorkspace({
     const retryChannel = channels.find((ch) => ch.id === retryChannelId) ?? selectedChannel;
     const retryModel = providerMode === "custom"
       ? customProvider.model
-      : retryChannel && retryChannel.models.includes(config.model)
+      : retryChannel && (retryChannel.models.includes(config.model) || retryChannel.defaultModel === config.model)
         ? config.model
         : activeModel;
 
@@ -891,13 +945,17 @@ function StudioWorkspace({
   }
 
   function handleReuseConfig(generation: GenerationItem) {
+    if (generation.outputFormat === "gif" && !getGifHistoryQuote(generation, channels, providerMode)) {
+      setError("原 GIF 渠道或模型不可用，请检查内置渠道设置。未更改当前草稿。");
+      return;
+    }
     const config = toReusableGenerationConfig(generation, channels.map((ch) => ch.id));
     const targetChannel = config.channelId
       ? channels.find((ch) => ch.id === config.channelId) ?? null
       : selectedChannel;
     const nextChannelId = targetChannel?.id ?? selectedChannelId ?? channels[0]?.id ?? null;
     const nextModels = targetChannel?.models ?? selectedChannel?.models ?? [];
-    const nextModel = nextModels.length === 0 || nextModels.includes(config.model)
+    const nextModel = nextModels.length === 0 || nextModels.includes(config.model) || targetChannel?.defaultModel === config.model
       ? config.model
       : targetChannel?.defaultModel ?? selectedChannel?.defaultModel ?? config.model;
 
@@ -954,7 +1012,8 @@ function StudioWorkspace({
     if (!request) return;
     let blobUrl: string | null = null;
     try {
-      const proxyUrl = url.startsWith("blob:") ? url : `/api/proxy-image?url=${encodeURIComponent(url)}`;
+      const local = url.startsWith("blob:") || /^data:image\/(gif|png|jpeg|webp);base64,/i.test(url);
+      const proxyUrl = local ? url : `/api/proxy-image?url=${encodeURIComponent(url)}`;
       const response = await fetch(proxyUrl, { signal: request.controller.signal });
       if (!request.isCurrent()) return;
       if (!response.ok || !response.headers.get("content-type")?.startsWith("image/")) {
@@ -964,10 +1023,8 @@ function StudioWorkspace({
       if (!request.isCurrent()) return;
       blobUrl = URL.createObjectURL(blob);
       const anchor = document.createElement("a");
-      const pathname = new URL(url, window.location.href).pathname;
-      const nameFromUrl = pathname.split("/").filter(Boolean).pop();
       anchor.href = blobUrl;
-      anchor.download = nameFromUrl && nameFromUrl.includes(".") ? nameFromUrl : "narra-image.png";
+      anchor.download = imageDownloadName(url, blob.type || response.headers.get("content-type"), "narra-image");
       document.body.appendChild(anchor);
       anchor.click();
       document.body.removeChild(anchor);
@@ -1163,7 +1220,8 @@ function StudioWorkspace({
               onBlurDimensions={() => setSizeState((current) => applyDimensionAlignment(current))}
               onSwapDimensions={() => setSizeState((current) => swapDimensions(current))}
               onToggleAlignMultiple16={(enabled) => setSizeState((current) => toggleAlignMultiple16(current, enabled))}
-              count={count}
+              count={outputCount}
+              gifQuote={gifQuote}
               onChangeCount={setCount}
               unitCreditCost={unitCreditCost}
               totalCreditCost={totalCreditCost}
@@ -1176,7 +1234,7 @@ function StudioWorkspace({
               negativePrompt={negativePrompt}
               onChangeNegativePrompt={setNegativePrompt}
               isPending={isPending}
-              canSubmit={Boolean(prompt.trim() && (!needsTurnstile || turnstileToken))}
+              canSubmit={Boolean(prompt.trim() && (!needsTurnstile || turnstileToken) && (!isGif || gifQuote))}
               error={composerHidden ? null : error}
               onDismissError={() => setError(null)}
               onSubmit={handleSubmit}
@@ -1198,6 +1256,7 @@ function StudioWorkspace({
               panelVisible={!tabbed || mobileTab === "result"}
               className={cn(mobileTab === "result" ? "flex" : "hidden lg:flex")}
               record={selectedRecord}
+              gifRetryQuote={selectedRecord ? getGifHistoryQuote(selectedRecord, channels, providerMode) : null}
               groupRef={historyMotion.groupRef}
               retrying={selectedRecord !== null && submission?.retryId === selectedRecord.id}
               submissionPending={isPending}
