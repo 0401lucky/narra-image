@@ -1,0 +1,4 @@
+{"file":".trellis/spec/frontend/generation-worker-contracts.md","reason":"对齐共享场景、任务快照、交接、退款和 UNKNOWN 处理，按本任务扩展原 WEB 来源限制"}
+{"file":".trellis/spec/operations/gateway.md","reason":"保留 Next 认证预扣、签名 envelope、Go 入队和开关回退边界"}
+{"file":".trellis/spec/operations/image-storage.md","reason":"复用参考图保护、预留绑定、额外附图计量和原件读取"}
+{"file":".trellis/spec/frontend/type-safety.md","reason":"隔离 Images 入参和静态输出类型，统一解析并避免绕过校验"}

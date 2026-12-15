@@ -1,0 +1,4 @@
+{"file":".trellis/spec/frontend/generation-worker-contracts.md","reason":"核对 TS、Go、迁移和临时 PostgreSQL 对 GIF 来源、计费、重放与失败语义的一致性"}
+{"file":".trellis/spec/operations/gateway.md","reason":"按双路径检查签名、补偿、同 Key 查询、超时及 Base64 限额"}
+{"file":".trellis/spec/operations/image-storage.md","reason":"验证混合批次的原件、图床与托管回退、配额和不可用状态"}
+{"file":".trellis/spec/operations/release-hardening.md","reason":"检查向前迁移、版本兼容、回退边界和隔离测试证据"}
