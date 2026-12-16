@@ -82,7 +82,7 @@ export function ImageLightbox({
       onAnimationComplete={() => {
         if (isClosing) onClose();
       }}
-      className="fixed inset-0 z-[100] flex select-none items-center justify-center bg-black/80 p-4 backdrop-blur-sm"
+      className="fixed inset-0 z-[100] flex select-none items-center justify-center bg-black/80 p-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))] backdrop-blur-sm"
       onClick={requestClose}
     >
       <button
@@ -101,7 +101,7 @@ export function ImageLightbox({
         initial={disableMotion ? false : { scale: 0.96 }}
         animate={{ scale: isClosing ? 0.97 : 1 }}
         transition={isClosing ? MOTION_TRANSITION.exit : MOTION_TRANSITION.enter}
-        className="flex max-h-[90vh] max-w-[90vw] flex-col items-center gap-4"
+        className="flex max-h-full max-w-[90vw] flex-col items-center gap-4"
         onClick={(event) => event.stopPropagation()}
       >
         {failedSrc === displaySrc ? (
@@ -119,10 +119,10 @@ export function ImageLightbox({
               if (fallbackSrc && image.getAttribute("src") !== fallbackSrc) image.src = fallbackSrc;
               else setFailedSrc(displaySrc);
             }}
-            className="max-h-[82vh] max-w-[90vw] select-none rounded-[1.5rem] object-contain shadow-2xl"
+            className="min-h-0 max-h-[82dvh] max-w-[90vw] select-none rounded-[1.5rem] object-contain shadow-2xl"
           />
         )}
-        {children ? <div>{children}</div> : null}
+        {children ? <div className="shrink-0">{children}</div> : null}
       </motion.div>
     </motion.div>,
     document.body

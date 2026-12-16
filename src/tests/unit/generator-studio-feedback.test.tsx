@@ -136,6 +136,44 @@ describe("生图工作台：草稿保护、复用参数、提示词库与我的�
     expect(promptInput).toHaveValue("");
   });
 
+  it("我的作品按打开周期隔离请求和焦点，禁用的参考图不进入 Tab 顺序", async () => {
+    const user = userEvent.setup();
+    const first = Promise.withResolvers<Response>();
+    const fetchMock = vi.fn().mockReturnValueOnce(first.promise).mockResolvedValueOnce(Response.json({
+      data: { items: [{ id: "cleaned", url: "", availability: "cleaned", prompt: "仍可复用的文字" }] },
+    }));
+    vi.stubGlobal("fetch", fetchMock);
+    const { container } = render(<GeneratorStudio
+      ownerId="owner_1"
+      checkInSummary={{ checkInReward: 50, checkedInToday: false }}
+      currentUser={{ credits: 100, role: "user" }}
+    />);
+    const open = screen.getByRole("button", { name: "我的作品" });
+    await user.click(open);
+    const close = await screen.findByRole("button", { name: "关闭我的作品" });
+    expect(close).toHaveFocus();
+    expect(container).toHaveAttribute("inert");
+    await user.tab();
+    expect(close).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(open).toHaveFocus();
+    expect(container).not.toHaveAttribute("inert");
+    expect(fetchMock.mock.calls[0][1].signal.aborted).toBe(true);
+
+    await user.click(open);
+    const dialog = await screen.findByRole("dialog", { name: "选择我的作品" });
+    const prompt = await within(dialog).findByRole("button", { name: "提示词" });
+    await act(async () => first.resolve(Response.json({ data: { items: [] } })));
+    expect(within(dialog).getByRole("button", { name: "参考图" })).toBeDisabled();
+    await user.tab({ shift: true });
+    expect(prompt).toHaveFocus();
+    await user.tab();
+    expect(within(dialog).getByRole("button", { name: "关闭我的作品" })).toHaveFocus();
+    await user.click(prompt);
+    expect(screen.getByLabelText("提示词")).toHaveValue("仍可复用的文字");
+    await waitFor(() => expect(screen.getByLabelText("提示词")).toHaveFocus());
+  });
+
   it("可通过提示词库与我的作品弹窗分别填入提示词与添加参考图", async () => {
     const user = userEvent.setup();
     vi.stubGlobal("fetch", vi.fn(async (url: string) => {

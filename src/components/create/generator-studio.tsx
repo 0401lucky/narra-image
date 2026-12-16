@@ -195,11 +195,13 @@ function StudioWorkspace({
   const [clipboardNotice, setClipboardNotice] = useState<string | null>(null);
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
   const [promptPickerOpen, setPromptPickerOpen] = useState(false);
-  const [worksPickerOpen, setWorksPickerOpen] = useState(false);
+  const [worksTrigger, setWorksTrigger] = useState<HTMLButtonElement | null>(null);
+  const historyReturnRef = useRef<HTMLButtonElement>(null);
   const resultTabRef = useRef<HTMLButtonElement>(null);
   const [historyDrawerOpen, setHistoryDrawerOpen] = useState(false);
   const [mobileTab, setMobileTab] = useState<"workbench" | "result">("workbench");
   const tabbed = useSyncExternalStore(subscribeLayout, usesTabs, () => false);
+  if (!tabbed && historyDrawerOpen) setHistoryDrawerOpen(false);
   const composerHidden = tabbed && mobileTab === "result";
   const [zoomState, setZoomState] = useState<ZoomState | null>(null);
 
@@ -1012,7 +1014,7 @@ function StudioWorkspace({
   function handleSelectRecord(id: string) {
     historyMotion.prepareSwitch(id);
     selectRecord(id);
-    if (tabbed) resultTabRef.current?.focus({ preventScroll: true });
+    if (tabbed) historyReturnRef.current = resultTabRef.current;
     setHistoryDrawerOpen(false);
     setMobileTab("result");
   }
@@ -1112,8 +1114,12 @@ function StudioWorkspace({
                 type="button"
                 aria-label="打开生成记录"
                 aria-expanded={historyDrawerOpen}
-                onClick={() => setHistoryDrawerOpen(true)}
-                className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[var(--line)] bg-white px-2.5 py-1.5 text-xs font-semibold text-[var(--ink)] shadow-2xs"
+                aria-haspopup="dialog"
+                onClick={(event) => {
+                  historyReturnRef.current = event.currentTarget;
+                  setHistoryDrawerOpen(true);
+                }}
+                className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-xl border border-[var(--line)] bg-white px-2.5 py-1.5 text-xs font-semibold text-[var(--ink)] shadow-2xs"
               >
                 <History aria-hidden className="size-3.5 text-[var(--accent)]" />
                 记录 ({records.length})
@@ -1175,6 +1181,7 @@ function StudioWorkspace({
               hiding={hiding}
               notice={historyNotice}
               open={historyDrawerOpen}
+              returnFocus={historyReturnRef}
               onClose={() => setHistoryDrawerOpen(false)}
               onNewDraft={handleNewDraft}
               onSelectRecord={handleSelectRecord}
@@ -1205,7 +1212,7 @@ function StudioWorkspace({
               onReorderReference={reorderImage}
               onClearReferences={clearReferenceImages}
               onOpenPromptLibrary={() => setPromptPickerOpen(true)}
-              onOpenMyWorks={() => setWorksPickerOpen(true)}
+              onOpenMyWorks={(event) => setWorksTrigger(event.currentTarget)}
               providerMode={providerMode}
               onChangeProviderMode={setProviderMode}
               channels={channels}
@@ -1299,15 +1306,17 @@ function StudioWorkspace({
               }}
             />
 
-            <WorksPickerModal
-              open={worksPickerOpen}
-              onClose={() => setWorksPickerOpen(false)}
-              onAddReference={handleAddToReference}
-              onPickPrompt={(text) => {
-                setPrompt(text);
-                requestAnimationFrame(() => promptTextareaRef.current?.focus());
-              }}
-            />
+            {worksTrigger && (
+              <WorksPickerModal
+                trigger={worksTrigger}
+                onClose={() => setWorksTrigger(null)}
+                onAddReference={handleAddToReference}
+                onPickPrompt={(text) => {
+                  setPrompt(text);
+                  requestAnimationFrame(() => promptTextareaRef.current?.focus());
+                }}
+              />
+            )}
           </div>
         )}
       </div>

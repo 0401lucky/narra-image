@@ -35,7 +35,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("生图工作台：空状态、单条删除与刷新保持", () => {
+describe("生图工作台：空状态、单条移出与刷新保持", () => {
   it("无记录时在左栏与右栏展示清晰空状态", () => {
     render(
       <GeneratorStudio
@@ -52,7 +52,7 @@ describe("生图工作台：空状态、单条删除与刷新保持", () => {
     expect(within(stage).getByText("准备好开始创作了吗")).toBeInTheDocument();
   });
 
-  it("删除当前选中的记录后自动切换到下一条，删除失败时回滚", async () => {
+  it("移出当前选中的记录后自动切换到下一条，移出失败时回滚", async () => {
     const user = userEvent.setup();
     const fetchMock = vi.fn()
       .mockResolvedValueOnce(new Response(JSON.stringify({ data: { hiddenIds: ["job_1"], skippedPendingIds: [] } }), { status: 200 }))
@@ -71,13 +71,13 @@ describe("生图工作台：空状态、单条删除与刷新保持", () => {
     const rail = screen.getByRole("complementary", { name: "生成记录" });
     const stage = screen.getByRole("region", { name: "生成结果" });
 
-    // 删除第一条 -> 自动选中第二条，右栏切换展示 job_2 的结果图
-    await user.click(within(rail).getByRole("button", { name: /删除记录 第一条记录/ }));
+    // 移出第一条 -> 自动选中第二条，右栏切换展示 job_2 的结果图
+    await user.click(within(rail).getByRole("button", { name: /移出记录 第一条记录/ }));
     await waitFor(() => expect(within(rail).queryByText("第一条记录")).not.toBeInTheDocument());
     expect(within(stage).getByAltText("生成结果 1")).toHaveAttribute("src", expect.stringContaining("job_2.png"));
 
-    // 删除第二条失败 -> 回滚恢复并提示错误
-    await user.click(within(rail).getByRole("button", { name: /删除记录 第二条记录/ }));
+    // 移出第二条失败 -> 回滚恢复并提示错误
+    await user.click(within(rail).getByRole("button", { name: /移出记录 第二条记录/ }));
     expect(await within(rail).findByText("服务暂不可用")).toBeInTheDocument();
     expect(within(rail).getByText("第二条记录")).toBeInTheDocument();
   });

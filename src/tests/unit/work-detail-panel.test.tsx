@@ -41,6 +41,28 @@ describe("public image detail consumer", () => {
     expect(enlarged).toHaveClass("object-contain");
   });
 
+  it("keeps keyboard navigation and scrolling inside the zoom view until Escape", async () => {
+    const user = userEvent.setup();
+    const work = serializePublicWorkDetail(serializeWork(createPrivacyWork()));
+    const { container } = render(<WorkDetailPanel detailUrl={detailUrl} isOwner={false} work={work} />);
+    const zoom = screen.getByRole("button", { name: "作品图片" });
+    expect(zoom).toHaveAttribute("aria-haspopup", "dialog");
+    zoom.focus();
+    await user.keyboard("{Enter}");
+    const close = await screen.findByRole("button", { name: "关闭大图" });
+    expect(close).toHaveFocus();
+    expect(container).toHaveAttribute("inert");
+    expect(document.body.style.overflow).toBe("hidden");
+    await user.tab({ shift: true });
+    expect(screen.getByRole("button", { name: "下载这张图" })).toHaveFocus();
+    await user.tab();
+    expect(close).toHaveFocus();
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(zoom).toHaveFocus());
+    expect(container).not.toHaveAttribute("inert");
+    expect(document.body.style.overflow).not.toBe("hidden");
+  });
+
   it("allows full published positive and negative prompts without management data", async () => {
     const user = userEvent.setup();
     const writeText = vi.fn().mockResolvedValue(undefined);

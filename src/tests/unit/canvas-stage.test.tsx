@@ -64,9 +64,12 @@ describe("real controlled canvas stage", () => {
     expect(f.api.port.create).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "新建空白画布" }));
     await screen.findByText("从一个想法开始");
+    const workspace = screen.getByTestId("canvas-viewport").parentElement;
+    expect(workspace).toHaveAttribute("data-blank", "true");
     expect(f.controller.getSnapshot().active?.scene).toMatchObject({ nodes: [], edges: [], runBindings: [] });
     await userEvent.click(screen.getByRole("button", { name: "创作第一张图片" }));
     await screen.findByRole("textbox", { name: "创作提示词" });
+    expect(workspace).toHaveAttribute("data-blank", "false");
     const first = f.controller.getSnapshot().activeCanvasId!;
     fireEvent.change(screen.getByRole("textbox", { name: "创作提示词" }), { target: { value: "仅属于第一张画布" } });
     await userEvent.click(screen.getByRole("button", { name: "新建空白画布" }));

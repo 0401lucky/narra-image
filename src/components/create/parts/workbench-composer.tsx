@@ -24,6 +24,7 @@ import {
   useState,
   type ClipboardEvent,
   type DragEvent,
+  type MouseEventHandler,
   type ReactNode,
 } from "react";
 
@@ -79,7 +80,7 @@ type WorkbenchComposerProps = {
   onClearReferences: () => void;
 
   onOpenPromptLibrary: () => void;
-  onOpenMyWorks: () => void;
+  onOpenMyWorks: MouseEventHandler<HTMLButtonElement>;
 
   providerMode: ProviderSelectionMode;
   onChangeProviderMode: (mode: ProviderSelectionMode) => void;
@@ -314,6 +315,7 @@ export const WorkbenchComposer = forwardRef<HTMLTextAreaElement, WorkbenchCompos
                 </button>
                 <button
                   type="button"
+                  aria-haspopup="dialog"
                   onClick={onOpenMyWorks}
                   className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[var(--line)] bg-[#fffaf2] px-2 py-1 text-[11px] font-medium text-[var(--ink-soft)] transition hover:border-[var(--accent)] hover:bg-white hover:text-[var(--accent)]"
                 >

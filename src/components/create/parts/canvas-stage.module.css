@@ -367,6 +367,36 @@
 .touchStage .emptyCanvas button { margin-top: 0.6rem; }
 .touchStage .viewportHint { display: none; }
 
+/* 留出空画布的可点区域，仍让 React Flow 占据整个视口，避免改动画布坐标。 */
+.touchStage .workspace { container-type: size; }
+@container (max-height: 26rem) {
+  .touchStage .workspace[data-blank="true"] .canvasLookup { display: none; }
+  .touchStage .workspace[data-blank="true"] .emptyCanvas {
+    top: 0;
+    bottom: calc(max(0.5rem, env(safe-area-inset-bottom)) + 7.5rem);
+    transform: translateX(-50%);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: safe center;
+    pointer-events: none;
+  }
+  .touchStage .workspace[data-blank="true"] .emptyCanvas button { flex: none; }
+}
+@container (max-height: 19rem) {
+  .touchStage .workspace[data-blank="true"] .emptyCanvas p { display: none; }
+}
+@container (max-height: 15rem) {
+  .touchStage .workspace[data-blank="true"] .emptyCanvas h3 { display: none; }
+  .touchStage .workspace[data-blank="true"] .emptyCanvas button { margin-top: 0; }
+}
+/* 极短横屏可能只剩一行高度，创作入口居中，两侧留给相机和可横滚的图谱工具。 */
+@container (min-width: 30rem) and (max-height: 15rem) {
+  .touchStage .workspace[data-blank="true"] .cameraDock { bottom: max(0.5rem, env(safe-area-inset-bottom)); }
+  .touchStage .workspace[data-blank="true"] .dockPosition { left: auto; max-width: calc(50% - 5.5rem); }
+  .touchStage .workspace[data-blank="true"] .emptyCanvas { bottom: 0; }
+}
+
 @media (max-width: 1199px) and (min-width: 768px) {
   .sidebar { flex-basis: 12.5rem; padding-right: 0.65rem; padding-left: 0.65rem; }
   .titleRow { padding-right: 0.8rem; padding-left: 0.8rem; }

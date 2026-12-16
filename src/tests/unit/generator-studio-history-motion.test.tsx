@@ -65,7 +65,7 @@ function renderHistory(mobile = false) {
 }
 
 describe("生成记录：仅手选不同组时联动当前画廊", () => {
-  it("键盘选择保留草稿和焦点；上下方向相反，同组、刷新和删除回退不重播", async () => {
+  it("键盘选择保留草稿和焦点；上下方向相反，同组、刷新和移出回退不重播", async () => {
     const user = userEvent.setup();
     const { rail, row, active, gallery, image, refresh } = renderHistory();
     expect(active.size).toBe(0);
@@ -88,7 +88,7 @@ describe("生成记录：仅手选不同组时联动当前画廊", () => {
     vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({
       data: { hiddenIds: ["group_0"], skippedPendingIds: [] },
     })));
-    await user.click(within(rail).getByRole("button", { name: "删除记录 春" }));
+    await user.click(within(rail).getByRole("button", { name: "移出记录 春" }));
     expect(row("夏")).toHaveAttribute("aria-current", "true");
     expect(image()).toHaveAttribute("src", expect.stringContaining("1.png"));
     expect(active.size).toBe(0);
@@ -113,6 +113,41 @@ describe("生成记录：仅手选不同组时联动当前画廊", () => {
     expect(fetchFile).toHaveBeenCalledWith(
       "/api/proxy-image?url=https%3A%2F%2Fcdn.example%2F2.png", expect.anything(),
     );
+  });
+
+  it("手机记录抽屉隔离背景，保留勾选与列表，只有非输入法 Esc 关闭并回焦", async () => {
+    const user = userEvent.setup();
+    const { rail, refresh } = renderHistory(true);
+    const open = screen.getByRole("button", { name: "打开生成记录" });
+    expect(open).toHaveAttribute("aria-haspopup", "dialog");
+    await user.click(open);
+    expect(screen.getByRole("dialog", { name: "生成记录" })).toBe(rail);
+    expect(rail).toHaveAttribute("aria-modal", "true");
+    expect(rail.closest("[inert]")).toBeNull();
+    expect(open.closest("[inert]")).not.toBeNull();
+    expect(document.body.style.overflow).toBe("hidden");
+    const close = within(rail).getByRole("button", { name: "关闭生成记录" });
+    expect(close).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(within(rail).getByRole("button", { name: "移出记录 秋" })).toHaveFocus();
+    await user.tab();
+    expect(close).toHaveFocus();
+    const checkbox = within(rail).getByRole("checkbox", { name: "选择记录 夏" });
+    await user.click(checkbox);
+    refresh();
+    expect(checkbox).toHaveFocus();
+    fireEvent.keyDown(checkbox, { key: "Escape", isComposing: true });
+    expect(rail).toHaveAttribute("aria-modal", "true");
+    await user.keyboard("{Escape}");
+    expect(open).toHaveFocus();
+    expect(open.closest("[inert]")).toBeNull();
+    expect(rail).toHaveAttribute("inert");
+    expect(rail).not.toHaveAttribute("aria-modal");
+    expect(document.body.style.overflow).not.toBe("hidden");
+    await user.click(open);
+    expect(checkbox).toBeChecked();
+    await user.click(close);
+    expect(open).toHaveFocus();
   });
 
   it("手机同步收起记录抽屉并聚焦结果；减少动效即时结束、关掉不补播", () => {
