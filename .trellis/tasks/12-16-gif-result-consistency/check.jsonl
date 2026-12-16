@@ -1,0 +1,4 @@
+{"file":".trellis/spec/operations/gateway.md","reason":"开关、回查归属及网关交接"}
+{"file":".trellis/spec/frontend/generation-worker-contracts.md","reason":"生成任务生命周期及附件顺序"}
+{"file":".trellis/spec/frontend/type-safety.md","reason":"客户端投影与类型安全"}
+{"file":".trellis/spec/frontend/quality-guidelines.md","reason":"Vitest、隔离数据库与构建验收"}

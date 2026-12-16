@@ -215,4 +215,9 @@ INSERT INTO "GenerationImage" (
     const { exerciseStudioGifBilling } = await import("./studio-gif-billing");
     await exerciseStudioGifBilling(requiredDisposableDatabaseUrl());
   }, 20_000);
+
+  it("GIF 交接提交间隙可按原 Key 回查，轮询与刷新附件顺序一致", async () => {
+    const { exerciseGifResultConsistency } = await import("./gif-result-consistency");
+    await exerciseGifResultConsistency(requiredDisposableDatabaseUrl());
+  }, 20_000);
 });

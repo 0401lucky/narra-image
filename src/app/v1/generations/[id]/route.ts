@@ -23,21 +23,27 @@ export async function GET(
       return await forwardGenerationQuery({ apiKeyId: auth.apiKey.id, jobId: id });
     }
 
-    const job = await db.generationJob.findFirst({
-      where: {
-        apiKeyId: auth.apiKey.id,
-        clientSource: GenerationClientSource.API,
-        id,
-      },
-      include: {
-        images: { include: imageAvailabilityInclude, orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
-      },
-    });
+    // Go inserts the job and consumes its precharge in one commit. Read both
+    // sides of that handoff from one snapshot, including during gateway rollback.
+    const { job, pending } = await db.$transaction(async (tx) => {
+      const job = await tx.generationJob.findFirst({
+        where: {
+          apiKeyId: auth.apiKey.id,
+          clientSource: GenerationClientSource.API,
+          id,
+        },
+        include: {
+          images: { include: imageAvailabilityInclude, orderBy: [{ createdAt: "asc" }, { id: "asc" }] },
+        },
+      });
+      const pending = job ? null : await tx.gatewayGifPrecharge.findFirst({
+        where: { jobId: id, apiKeyId: auth.apiKey.id, userId: auth.user.id },
+        select: { createdAt: true, model: true },
+      });
+      return { job, pending };
+    }, { isolationLevel: "RepeatableRead" });
 
     if (!job) {
-      const pending = await db.gatewayGifPrecharge.findFirst({
-        where: { jobId: id, apiKeyId: auth.apiKey.id, userId: auth.user.id },
-      });
       if (pending) {
         return NextResponse.json({
           id, created: unixSeconds(pending.createdAt), model: pending.model,
