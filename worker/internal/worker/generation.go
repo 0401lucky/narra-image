@@ -639,10 +639,6 @@ func postJSON(ctx context.Context, rawURL string, provider ProviderConfig, paylo
 	return doRequestWithClient(request, provider.httpClient())
 }
 
-func doRequest(request *http.Request) ([]byte, error) {
-	return doRequestWithClient(request, http.DefaultClient)
-}
-
 func doRequestWithClient(request *http.Request, client *http.Client) ([]byte, error) {
 	if request.Method != http.MethodGet && request.Method != http.MethodHead {
 		// mutation 请求不能依赖 net/http 的透明重放或自动重定向；否则应用层

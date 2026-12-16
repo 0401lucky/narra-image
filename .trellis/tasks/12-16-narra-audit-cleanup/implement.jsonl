@@ -1,0 +1,5 @@
+{"file":".trellis/spec/frontend/component-guidelines.md","reason":"核对创作台组件边界与共享资源"}
+{"file":".trellis/spec/frontend/public-work-data.md","reason":"保留公开、作者与后台投影边界"}
+{"file":".trellis/spec/frontend/generation-worker-contracts.md","reason":"不改任务状态和退款契约"}
+{"file":".trellis/spec/operations/prompt-sync.md","reason":"保留同步事务和三入口"}
+{"file":".trellis/spec/operations/media-storage.md","reason":"保留生效媒体验证和存储"}

@@ -172,17 +172,15 @@ export type UserWorksCounts = {
 export async function getUserWorksCounts(
   userId: string,
 ): Promise<UserWorksCounts> {
-  const [total, statusGroups] = await Promise.all([
-    db.generationImage.count({ where: { job: { userId } } }),
-    db.generationImage.groupBy({
-      by: ["showcaseStatus"],
-      where: { job: { userId } },
-      _count: { _all: true },
-    }),
-  ]);
+  const statusGroups = await db.generationImage.groupBy({
+    by: ["showcaseStatus"],
+    where: { job: { userId } },
+    _count: { _all: true },
+  });
 
-  const counts: UserWorksCounts = { featured: 0, pending: 0, total };
+  const counts: UserWorksCounts = { featured: 0, pending: 0, total: 0 };
   for (const group of statusGroups) {
+    counts.total += group._count._all;
     if (group.showcaseStatus === ShowcaseStatus.PENDING) {
       counts.pending = group._count._all;
     } else if (group.showcaseStatus === ShowcaseStatus.FEATURED) {
@@ -190,11 +188,6 @@ export async function getUserWorksCounts(
     }
   }
   return counts;
-}
-
-export async function listFeaturedWorks(take = 6) {
-  const page = await listFeaturedWorksPage({ limit: take });
-  return page.items;
 }
 
 type FeaturedWorksCursor = {
@@ -338,35 +331,6 @@ export async function listFeaturedWorksPage(
     items: pageItems.map((w) => serializeFeaturedWork(w as unknown as FeaturedWorkRecord)),
     nextCursor,
   };
-}
-
-export async function listAdminWorks(take = 120) {
-  const works = await db.generationImage.findMany({
-    where: {
-      showcaseStatus: {
-        in: [
-          ShowcaseStatus.PENDING,
-          ShowcaseStatus.TAKEDOWN_PENDING,
-          ShowcaseStatus.FEATURED,
-        ],
-      },
-    },
-    include: workAdminInclude,
-    orderBy: [
-      {
-        featuredAt: "desc",
-      },
-      {
-        submittedAt: "desc",
-      },
-      {
-        createdAt: "desc",
-      },
-    ],
-    take,
-  });
-
-  return works.map(serializeAdminWork);
 }
 
 export async function getWorkById(id: string) {

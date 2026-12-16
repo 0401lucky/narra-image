@@ -230,18 +230,6 @@ func retryDelay(base time.Duration, ordinal int) time.Duration {
 	return delay
 }
 
-func handoffAllowsRefund(contractVersion int, handoffState string) bool {
-	if contractVersion < 1 {
-		return true
-	}
-	switch handoffState {
-	case "NOT_STARTED", "RESOLVED":
-		return true
-	default:
-		return false
-	}
-}
-
 func detachedFinalizationContext(parent context.Context, grace time.Duration) (context.Context, context.CancelFunc) {
 	if grace <= 0 {
 		grace = 10 * time.Second

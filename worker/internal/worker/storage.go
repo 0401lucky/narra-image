@@ -23,7 +23,6 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 )
 
-const probeMaxBytes = 64 * 1024
 const remoteImageMaxBytes = 50 * 1024 * 1024
 const sourceImagesTotalMaxBytes = 32 * 1024 * 1024
 const referenceImageMaxRedirects = 5
@@ -525,38 +524,6 @@ func validatedImageMimeType(headerValue string, data []byte) (string, error) {
 		return "", errMismatchedImageMIME
 	}
 	return mediaType, nil
-}
-
-func fetchAndProbeDimensions(ctx context.Context, rawURL string) *ImageDimensions {
-	if !strings.HasPrefix(strings.ToLower(rawURL), "http://") &&
-		!strings.HasPrefix(strings.ToLower(rawURL), "https://") {
-		return nil
-	}
-
-	reqCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-
-	request, err := http.NewRequestWithContext(reqCtx, http.MethodGet, rawURL, nil)
-	if err != nil {
-		return nil
-	}
-	request.Header.Set("Range", fmt.Sprintf("bytes=0-%d", probeMaxBytes-1))
-
-	response, err := http.DefaultClient.Do(request)
-	if err != nil {
-		return nil
-	}
-	defer response.Body.Close()
-	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return nil
-	}
-
-	limited := io.LimitReader(response.Body, probeMaxBytes)
-	data, err := io.ReadAll(limited)
-	if err != nil {
-		return nil
-	}
-	return readImageDimensions(data)
 }
 
 func sourceFileName(rawURL string, mimeType string, index int) string {

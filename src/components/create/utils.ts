@@ -2,6 +2,7 @@
 import {
   getGenerationSizeLabel,
   normalizeGenerationSize,
+  parseImageSize,
 } from "@/lib/generation/sizes";
 import { SIZE_DOWNGRADE_TOLERANCE, SIZE_OPTIONS } from "./constants";
 import type {
@@ -43,15 +44,7 @@ export function getGenerationOptionSummary(generation: GenerationItem) {
 
 // 把请求 size 归一化为 "WxH"；auto / 非法值返回 null。
 export function parseSizePixels(size: string | null | undefined): { width: number; height: number } | null {
-  if (!size) return null;
-  const match = size.trim().match(/^(\d+)\s*[xX×]\s*(\d+)$/);
-  if (!match) return null;
-  const width = Number(match[1]);
-  const height = Number(match[2]);
-  if (!Number.isFinite(width) || !Number.isFinite(height) || width <= 0 || height <= 0) {
-    return null;
-  }
-  return { height, width };
+  return size ? parseImageSize(size) : null;
 }
 
 // 实际尺寸与请求尺寸像素数差异 > SIZE_DOWNGRADE_TOLERANCE 视为渠道降级/缩水。
@@ -66,7 +59,6 @@ export function describeSizeDowngrade(generation: GenerationItem, image: Generat
 
   const requestedPixels = requested.width * requested.height;
   const actualPixels = actual.width * actual.height;
-  if (requestedPixels === 0) return null;
 
   const delta = Math.abs(requestedPixels - actualPixels) / requestedPixels;
   if (delta <= SIZE_DOWNGRADE_TOLERANCE) return null;

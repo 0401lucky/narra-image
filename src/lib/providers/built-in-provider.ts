@@ -247,36 +247,3 @@ export async function getGenerationChannelForModel(
 export function generationChannelModelSnapshot(channel: ResolvedChannel) {
   return normalizeProviderModels(channel.defaultModel, channel.models);
 }
-
-/**
- * Backwards-compat: get the first active channel as "built-in config"
- * Used by generate route when no channelId is provided.
- */
-export async function getBuiltInProviderConfig() {
-  const channels = await getActiveChannels();
-  const first = channels[0];
-  if (!first) {
-    const env = getEnv();
-    return {
-      apiKey: env.BUILTIN_PROVIDER_API_KEY || "",
-      baseUrl: env.BUILTIN_PROVIDER_BASE_URL || "",
-      creditCost: env.BUILTIN_PROVIDER_CREDIT_COST,
-      videoCreditCost: env.BUILTIN_PROVIDER_VIDEO_CREDIT_COST,
-      id: "__env__",
-      model: env.BUILTIN_PROVIDER_MODEL,
-      models: [] as string[],
-      name: env.BUILTIN_PROVIDER_NAME,
-    };
-  }
-
-  return {
-    apiKey: first.apiKey,
-    baseUrl: first.baseUrl,
-    creditCost: first.creditCost,
-    videoCreditCost: first.videoCreditCost,
-    id: first.id,
-    model: first.defaultModel,
-    models: first.models,
-    name: first.name,
-  };
-}
