@@ -782,6 +782,10 @@ describe("canvas run integration with the existing generation route", () => {
     }) }));
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({ data: { generation: { prompt: "legacy prompt", contractVersion: 0, conversationId: "conversation_owned" } } });
+    expect(mocks.conversation).toHaveBeenCalledWith({
+      where: { id: "conversation_owned", userId: ownerId },
+      select: { id: true },
+    });
     expect(state.runs.size).toBe(0); expect(state.jobs.size).toBe(1); expect(state.credits).toBe(45);
     expect(mocks.detachJob).toHaveBeenCalledWith(expect.objectContaining({ where: { conversationId: "conversation_owned", id: "failed_legacy_job", status: "FAILED", userId: ownerId } }));
     expect(mocks.updateConversation).toHaveBeenCalled(); expect(mocks.getUser).not.toHaveBeenCalled(); expect(events).not.toContain("reserve");

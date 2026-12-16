@@ -842,10 +842,6 @@ FOR UPDATE
 	return locked, err
 }
 
-func lifecycleError(code string, message string) error {
-	return ContractFailure{Code: code, Message: message}
-}
-
 func wrapResultPersist(operation string, err error) error {
 	if err == nil {
 		return nil

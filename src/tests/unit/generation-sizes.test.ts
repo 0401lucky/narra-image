@@ -1,3 +1,4 @@
+import { parseSizePixels } from "@/components/create/utils";
 import {
   calculateImageSize,
   getAspectRatio,
@@ -5,6 +6,15 @@ import {
 } from "@/lib/generation/sizes";
 
 describe("生图尺寸规整", () => {
+  it("创作台展示解析保留原始像素，不按生成限制重算", () => {
+    for (const text of [" 2050 x 1150 ", "2050X1150", "2050×1150"]) {
+      expect(parseSizePixels(text)).toEqual({ width: 2050, height: 1150 });
+    }
+    for (const text of [null, undefined, "", "auto", "16:9", "0x8", "3x-1", "2.5x3", "9".repeat(400) + "x2"]) {
+      expect(parseSizePixels(text)).toBeNull();
+    }
+  });
+
   it("支持 gpt-image-2 的高分辨率尺寸", () => {
     expect(normalizeGenerationSize("3840x2160")).toBe("3840x2160");
     expect(normalizeGenerationSize("2160x3840")).toBe("2160x3840");

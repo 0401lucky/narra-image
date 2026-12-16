@@ -208,7 +208,7 @@ export async function POST(request: Request) {
     if (inputConversationId) {
       const owned = await db.conversation.findFirst({
         where: { id: inputConversationId, userId: user.id },
-        select: { id: true, generations: { select: { id: true }, take: 1 } },
+        select: { id: true },
       });
       if (!owned) {
         return jsonError("会话不存在或不属于当前用户", 400);

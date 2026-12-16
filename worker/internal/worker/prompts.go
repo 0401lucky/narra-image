@@ -348,19 +348,6 @@ func scanPromptSources(rows pgx.Rows) ([]PromptSource, error) {
 	return items, rows.Err()
 }
 
-func (s *PromptSyncer) replacePromptItems(ctx context.Context, sourceID string, items []PromptItem) error {
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		return err
-	}
-	defer func() { _ = tx.Rollback(ctx) }()
-
-	if err := s.replacePromptItemsTx(ctx, tx, sourceID, items); err != nil {
-		return err
-	}
-	return tx.Commit(ctx)
-}
-
 func (s *PromptSyncer) replacePromptItemsTx(ctx context.Context, tx pgx.Tx, sourceID string, items []PromptItem) error {
 	remoteIDs := make([]string, 0, len(items))
 	for _, item := range items {
