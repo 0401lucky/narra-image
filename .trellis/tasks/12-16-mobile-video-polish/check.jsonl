@@ -1,0 +1,2 @@
+{"file":".trellis/spec/frontend/quality-guidelines.md","reason":"隔离的单测、类型检查、构建与真入口浏览器验收"}
+{"file":".trellis/spec/frontend/hook-guidelines.md","reason":"检查资源、提交和轮询生命周期"}

@@ -2,17 +2,18 @@
 
 /* eslint-disable @next/next/no-img-element */
 import { Film, ImagePlus, Send, Sparkles, Type, X } from "lucide-react";
-import { forwardRef, useRef, type ReactNode } from "react";
+import { forwardRef, useId, useRef, type ReactNode } from "react";
 
 import { Alert } from "@/components/ui/alert";
 import { GENERATION_PROMPT_MAX_LENGTH } from "@/lib/generation/limits";
-import type { ViewerUser } from "@/components/create/types";
+import { cn } from "@/lib/utils";
 
 import { VIDEO_ASPECT_OPTIONS, VIDEO_DURATION_OPTIONS, VIDEO_RESOLUTION_OPTIONS } from "../constants";
 import type { VideoAspectRatio, VideoChannelInfo, VideoReferenceImage, VideoResolution } from "../types";
 
 type VideoComposerProps = {
-  currentUser: ViewerUser;
+  active: boolean;
+  notice: string | null;
   generationType: "text_to_video" | "image_to_video";
   onChangeGenerationType: (type: "text_to_video" | "image_to_video") => void;
   prompt: string;
@@ -43,6 +44,7 @@ type VideoComposerProps = {
 
 export const VideoComposer = forwardRef<HTMLTextAreaElement, VideoComposerProps>(
   function VideoComposer(props, ref) {
+    const id = useId();
     const fileInputRef = useRef<HTMLInputElement | null>(null);
     const {
       generationType,
@@ -73,8 +75,27 @@ export const VideoComposer = forwardRef<HTMLTextAreaElement, VideoComposerProps>
     } = props;
 
     return (
-      <aside className="flex h-full w-full max-w-sm shrink-0 flex-col overflow-y-auto border-r border-[var(--line)]/70 bg-[#fffaf2]/60 px-5 py-6 backdrop-blur-md">
+      <aside
+        aria-label="视频参数"
+        className={cn(
+          "h-full w-full min-w-0 shrink-0 flex-col overflow-y-auto border-[var(--line)]/70 bg-[#fffaf2]/60 px-4 py-4 backdrop-blur-md lg:flex lg:max-w-sm lg:border-r lg:px-5 lg:py-6 [&>*]:shrink-0",
+          props.active ? "flex" : "hidden",
+        )}
+      >
         <h2 className="mb-4 text-base font-semibold text-[var(--ink)]">视频参数</h2>
+
+        {props.notice && <Alert variant="info" className="mb-3 text-xs">{props.notice}</Alert>}
+
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept="image/*"
+          className="hidden"
+          onChange={(e) => {
+            onPickReference(e.target.files?.[0] ?? null);
+            e.target.value = "";
+          }}
+        />
 
         {/* 类型切换 */}
         <div role="group" aria-label="生成模式" className="mb-4 flex items-center rounded-xl border border-[var(--line)] bg-[#f7efe4]/78 p-1 shadow-sm">
@@ -86,7 +107,7 @@ export const VideoComposer = forwardRef<HTMLTextAreaElement, VideoComposerProps>
               generationType === "text_to_video" ? "bg-white text-black shadow-sm" : "text-[var(--ink-soft)] hover:text-[var(--ink)]"
             }`}
           >
-            <Type className="size-3.5" /> 文生视频
+            <Type aria-hidden className="size-3.5" /> 文生视频
           </button>
           <button
             type="button"
@@ -99,32 +120,23 @@ export const VideoComposer = forwardRef<HTMLTextAreaElement, VideoComposerProps>
               generationType === "image_to_video" ? "bg-white text-black shadow-sm" : "text-[var(--ink-soft)] hover:text-[var(--ink)]"
             }`}
           >
-            <Film className="size-3.5" /> 图生视频
+            <Film aria-hidden className="size-3.5" /> 图生视频
           </button>
         </div>
 
         {/* 首帧上传（图生视频） */}
         {generationType === "image_to_video" && (
           <div className="mb-4">
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/*"
-              className="hidden"
-              onChange={(e) => {
-                onPickReference(e.target.files?.[0] ?? null);
-                e.target.value = "";
-              }}
-            />
             {referenceImage ? (
               <div className="group relative overflow-hidden rounded-xl border border-[var(--line)]">
                 <img src={referenceImage.previewUrl} alt="首帧" className="h-32 w-full object-cover" />
                 <button
                   type="button"
+                  aria-label="移除首帧"
                   onClick={() => onPickReference(null)}
                   className="absolute right-2 top-2 rounded-full bg-black/60 p-1 text-white transition hover:bg-rose-500"
                 >
-                  <X className="size-4" />
+                  <X aria-hidden className="size-4" />
                 </button>
               </div>
             ) : (
@@ -133,7 +145,7 @@ export const VideoComposer = forwardRef<HTMLTextAreaElement, VideoComposerProps>
                 onClick={() => fileInputRef.current?.click()}
                 className="flex h-32 w-full flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-[var(--line)] bg-[#f7efe4]/45 text-xs text-[var(--ink-soft)] transition hover:bg-[#f7efe4]/70"
               >
-                <ImagePlus className="size-6" />
+                <ImagePlus aria-hidden className="size-6" />
                 上传首帧 / 参考图
               </button>
             )}
@@ -141,8 +153,9 @@ export const VideoComposer = forwardRef<HTMLTextAreaElement, VideoComposerProps>
         )}
 
         {/* 提示词 */}
-        <label className="mb-1.5 block text-xs font-semibold text-[var(--ink-soft)]">提示词</label>
+        <label htmlFor={id} className="mb-1.5 block text-xs font-semibold text-[var(--ink-soft)]">提示词</label>
         <textarea
+          id={id}
           ref={ref}
           value={prompt}
           maxLength={GENERATION_PROMPT_MAX_LENGTH}
@@ -194,7 +207,7 @@ export const VideoComposer = forwardRef<HTMLTextAreaElement, VideoComposerProps>
 
         {error && (
           <div className="mt-3">
-            <Alert variant="error" onDismiss={onDismissError}>{error}</Alert>
+            <Alert variant="error" className="[overflow-wrap:anywhere]" onDismiss={onDismissError}>{error}</Alert>
           </div>
         )}
 
@@ -205,7 +218,7 @@ export const VideoComposer = forwardRef<HTMLTextAreaElement, VideoComposerProps>
             disabled={isPending || !canSubmit}
             className="flex w-full items-center justify-center gap-2 rounded-2xl bg-[#5a4a3b] px-4 py-3 text-sm font-semibold text-white shadow-[0_14px_28px_rgba(84,52,29,0.22)] transition hover:-translate-y-0.5 hover:bg-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {isPending ? <Sparkles className="size-4 animate-spin" /> : <Send className="size-4" />}
+            {isPending ? <Sparkles aria-hidden className="size-4 animate-spin" /> : <Send aria-hidden className="size-4" />}
             生成视频{videoCreditCost != null ? `（${videoCreditCost} 积分）` : ""}
           </button>
         </div>

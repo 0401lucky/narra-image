@@ -27,8 +27,8 @@ export function VideoGeneratingProgress({ startedAt }: VideoGeneratingProgressPr
   const remainingSeconds = Math.max(0, Math.ceil(ESTIMATED_SECONDS - elapsedSeconds));
 
   return (
-    <div className="flex aspect-video w-full flex-col items-center justify-center gap-4 rounded-2xl border border-[var(--line)] bg-[#1c1714] px-6 text-white/90">
-      <Loader2 className="size-10 animate-spin text-[var(--accent)]" />
+    <div className="flex w-full py-6 lg:aspect-video flex-col items-center justify-center gap-4 rounded-2xl border border-[var(--line)] bg-[#1c1714] px-6 text-white/90">
+      <Loader2 aria-hidden className="size-10 animate-spin text-[var(--accent)]" />
       <p className="text-sm">视频生成中，请稍候…</p>
 
       <div className="w-full max-w-xs">

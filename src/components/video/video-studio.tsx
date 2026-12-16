@@ -2,19 +2,22 @@
 
 // 视频工作区容器：左参数面板 · 中预览舞台 · 底部历史时间线。
 // 复用 create 的 useImagePoller（仅看 status，媒体类型无关）；提交沿用 /api/generate。
-import { useCallback, useMemo, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { Film, SlidersHorizontal } from "lucide-react";
 import { useRouter } from "next/navigation";
 
 import { useImagePoller } from "@/components/create/hooks/use-image-poller";
 import type { GenerationItem, StudioTurnstile, ViewerUser } from "@/components/create/types";
-import type { GenerationType } from "@/lib/types";
+import { Alert } from "@/components/ui/alert";
+import { cn } from "@/lib/utils";
 import {
   TurnstileWidget,
   type TurnstileWidgetHandle,
 } from "@/components/auth/turnstile-widget";
 
 import { resolveVideoSize } from "./constants";
-import type { VideoAspectRatio, VideoChannelInfo, VideoReferenceImage, VideoResolution } from "./types";
+import type { VideoChannelInfo } from "./types";
+import { initialVideoDraft, restoreVideoDraft, type VideoDraft } from "./video-draft";
 import { VideoComposer } from "./parts/video-composer";
 import { VideoStage } from "./parts/video-stage";
 import { VideoHistoryRail } from "./parts/video-history-rail";
@@ -29,11 +32,16 @@ type VideoStudioProps = {
 const EMPTY_GENERATIONS: GenerationItem[] = [];
 const EMPTY_CHANNELS: VideoChannelInfo[] = [];
 
-type VideoSnapshot = {
-  prompt: string;
-  generationType: Extract<GenerationType, "text_to_video" | "image_to_video">;
-  referenceImage: VideoReferenceImage | null;
-};
+// 与 lg:flex 一致；切换参数时卸载不可见播放器，避免后台继续放音。
+const MOBILE_VIDEO = "(width < 64rem)";
+function subscribeLayout(notify: () => void) {
+  const media = window.matchMedia?.(MOBILE_VIDEO);
+  media?.addEventListener("change", notify);
+  return () => media?.removeEventListener("change", notify);
+}
+function isMobileLayout() {
+  return window.matchMedia?.(MOBILE_VIDEO)?.matches ?? false;
+}
 
 export function VideoStudio({
   currentUser,
@@ -42,27 +50,28 @@ export function VideoStudio({
   turnstile = null,
 }: VideoStudioProps) {
   const router = useRouter();
-  const [isPending, startTransition] = useTransition();
+  const mobile = useSyncExternalStore(subscribeLayout, isMobileLayout, () => false);
+  const [panel, setPanel] = useState<"parameters" | "result">("parameters");
+  const resultButton = useRef<HTMLButtonElement>(null);
+  const [isPending, setPending] = useState(false);
+  const submitting = useRef(false);
+  const revision = useRef(0);
+  const [notice, setNotice] = useState<string | null>(null);
+  const [dirty, setDirty] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const clearToken = useCallback(() => setTurnstileToken(null), []);
   const turnstileWidgetRef = useRef<TurnstileWidgetHandle>(null);
   const needsTurnstile = Boolean(
     turnstile?.isEnabled && turnstile?.siteKey && turnstile?.protectGenerate,
   );
 
-  const [generationType, setGenerationType] = useState<VideoSnapshot["generationType"]>("text_to_video");
-  const [prompt, setPrompt] = useState("");
-  const [referenceImage, setReferenceImage] = useState<VideoReferenceImage | null>(null);
-
-  const [selectedChannelId, setSelectedChannelId] = useState<string | null>(channels[0]?.id ?? null);
-  const selectedChannel = useMemo(
-    () => channels.find((c) => c.id === selectedChannelId) ?? channels[0] ?? null,
-    [channels, selectedChannelId],
-  );
-  const [model, setModel] = useState(selectedChannel?.defaultModel || "sora-2");
-  const [durationSeconds, setDurationSeconds] = useState(8);
-  const [aspectRatio, setAspectRatio] = useState<VideoAspectRatio>("16:9");
-  const [resolution, setResolution] = useState<VideoResolution>("720p");
+  const [draft, setDraft] = useState(() => initialVideoDraft(channels[0]));
+  const { generationType, prompt, referenceImage, selectedChannelId, model, durationSeconds, aspectRatio, resolution } = draft;
+  const selectedChannel = channels.find((channel) => channel.id === selectedChannelId);
+  useEffect(() => {
+    if (referenceImage) return () => URL.revokeObjectURL(referenceImage.previewUrl);
+  }, [referenceImage]);
 
   const [generations, setGenerations] = useState<GenerationItem[]>(initialGenerations);
   const [selectedId, setSelectedId] = useState<string | null>(initialGenerations[0]?.id ?? null);
@@ -93,47 +102,68 @@ export function VideoStudio({
     (generationType === "text_to_video" || referenceImage !== null) &&
     (!needsTurnstile || turnstileToken !== null);
 
-  function handleChannelChange(newChannelId: string) {
-    setSelectedChannelId(newChannelId);
-    const ch = channels.find((c) => c.id === newChannelId);
-    if (ch && !ch.models.includes(model)) setModel(ch.defaultModel);
+  function editDraft(patch: Partial<VideoDraft>) {
+    revision.current++;
+    setDirty(true);
+    setNotice(null);
+    setDraft((current) => ({ ...current, ...patch }));
+  }
+
+  function handleChannelChange(id: string) {
+    const channel = channels.find((candidate) => candidate.id === id);
+    if (channel) editDraft({
+      selectedChannelId: id,
+      model: channel.models.includes(model) ? model : channel.defaultModel,
+    });
   }
 
   function handlePickReference(file: File | null) {
-    if (referenceImage) URL.revokeObjectURL(referenceImage.previewUrl);
-    if (!file) {
-      setReferenceImage(null);
-      return;
-    }
-    setReferenceImage({ file, previewUrl: URL.createObjectURL(file) });
-    setGenerationType("image_to_video");
+    editDraft(file
+      ? { generationType: "image_to_video", referenceImage: { file, previewUrl: URL.createObjectURL(file) } }
+      : { referenceImage: null });
   }
 
-  function handleSubmit() {
+  function showResult(id: string) {
+    revision.current++;
+    setSelectedId(id);
+    setPanel("result");
+    if (mobile) resultButton.current?.focus({ preventScroll: true });
+  }
+
+  function loadFailedParameters() {
+    if (!selectedGeneration) return;
+    const restored = restoreVideoDraft(selectedGeneration, channels);
+    if (restored && dirty && !window.confirm("载入这次失败的参数会替换当前草稿和首帧，是否继续？")) return;
+    setPanel("parameters");
+    if (!restored) {
+      setNotice("原渠道、模型或参数已不可用，未更改当前草稿。");
+    } else {
+      editDraft(restored);
+      setError(null);
+      setNotice(restored.generationType === "image_to_video"
+        ? "已载入参数，请重新上传首帧，确认后再生成。"
+        : "已载入参数，确认后再生成。");
+    }
+    requestAnimationFrame(() => {
+      const input = textareaRef.current;
+      input?.closest("aside")?.scrollTo?.({ top: 0 });
+      input?.focus({ preventScroll: true });
+    });
+  }
+
+  async function handleSubmit() {
     if (!currentUser) {
       router.push("/login");
       return;
     }
+    if (!canSubmit || submitting.current) return;
+    submitting.current = true;
+    setPending(true);
+    setNotice(null);
     setError(null);
-    if (generationType === "image_to_video" && !referenceImage) {
-      setError("图生视频请先上传首帧");
-      return;
-    }
-    if (!prompt.trim()) return;
-
-    const snapshot: VideoSnapshot = { prompt, generationType, referenceImage };
-    setPrompt("");
-    startTransition(() => {
-      void handleGenerate(snapshot);
-    });
-  }
-
-  async function handleGenerate(snapshot: VideoSnapshot) {
-    function restore(message: string) {
-      setError(message);
-      setPrompt((current) => current || snapshot.prompt);
-    }
-
+    const submittedAt = revision.current;
+    // 保留草稿至收到明确的入队回执；在途改稿、载入或历史选择优先。
+    const snapshot = draft;
     try {
       const size = resolveVideoSize(aspectRatio, resolution);
       let response: Response;
@@ -170,37 +200,37 @@ export function VideoStudio({
         });
       }
 
-      // Turnstile token 一次性有效，无论成败都要重置以便下次提交
-      if (needsTurnstile) {
-        setTurnstileToken(null);
-        turnstileWidgetRef.current?.reset();
-      }
-
       const result = (await response.json()) as {
         data?: { generation: GenerationItem };
         error?: string;
       };
 
       if (!response.ok) {
-        restore(result.error || "生成失败，请稍后再试");
+        setError(result.error || "生成失败，请稍后再试");
         return;
       }
       const generation = result.data?.generation;
       if (!generation) {
-        restore("服务端没有返回任务");
+        setError("服务端没有返回任务");
         return;
       }
 
-      if (snapshot.referenceImage) {
-        URL.revokeObjectURL(snapshot.referenceImage.previewUrl);
-        setReferenceImage(null);
-        setGenerationType("text_to_video");
-      }
       setGenerations((current) => [generation, ...current]);
-      setSelectedId(generation.id);
+      if (revision.current === submittedAt) {
+        setDraft({ ...snapshot, prompt: "", referenceImage: null, generationType: "text_to_video" });
+        setDirty(false);
+        showResult(generation.id);
+      }
       router.refresh();
     } catch (err) {
-      restore(err instanceof Error ? err.message : "生成失败，请稍后再试");
+      setError(err instanceof Error ? err.message : "生成失败，请稍后再试");
+    } finally {
+      submitting.current = false;
+      setPending(false);
+      if (needsTurnstile) {
+        clearToken();
+        turnstileWidgetRef.current?.reset();
+      }
     }
   }
 
@@ -227,14 +257,39 @@ export function VideoStudio({
 
   return (
     <div className="flex h-full w-full flex-col overflow-hidden bg-[linear-gradient(180deg,#faf6ef_0%,#f2e9dc_100%)]">
+      <div role="group" aria-label="视频工作区" className="mx-3 my-1.5 flex shrink-0 rounded-xl border border-[var(--line)] bg-[#f4ebde] p-0.5 lg:hidden">
+        <button
+          type="button"
+          aria-pressed={panel === "parameters"}
+          onClick={() => setPanel("parameters")}
+          className={cn("flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-lg text-sm font-semibold transition-colors", panel === "parameters" ? "bg-white shadow-2xs" : "text-[var(--ink-soft)]")}
+        >
+          <SlidersHorizontal aria-hidden className="size-4" /> 参数
+        </button>
+        <button
+          type="button"
+          ref={resultButton}
+          aria-pressed={panel === "result"}
+          onClick={() => setPanel("result")}
+          className={cn("flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-lg text-sm font-semibold transition-colors", panel === "result" ? "bg-white shadow-2xs" : "text-[var(--ink-soft)]")}
+        >
+          <Film aria-hidden className="size-4" /> 结果
+        </button>
+      </div>
+      {mobile && panel === "result" && error && (
+        <Alert className="mx-3 mb-2 max-h-[25dvh] shrink-0 overflow-auto text-xs [overflow-wrap:anywhere]" onDismiss={() => setError(null)}>
+          {error}
+        </Alert>
+      )}
       <div className="flex min-h-0 flex-1 overflow-hidden">
         <VideoComposer
           ref={textareaRef}
-          currentUser={currentUser}
+          active={panel === "parameters"}
+          notice={notice}
           generationType={generationType}
-          onChangeGenerationType={setGenerationType}
+          onChangeGenerationType={(value) => editDraft({ generationType: value })}
           prompt={prompt}
-          onChangePrompt={setPrompt}
+          onChangePrompt={(value) => editDraft({ prompt: value })}
           referenceImage={referenceImage}
           onPickReference={handlePickReference}
           channels={channels}
@@ -242,16 +297,16 @@ export function VideoStudio({
           onChangeChannel={handleChannelChange}
           modelOptions={modelOptions}
           model={model}
-          onChangeModel={setModel}
+          onChangeModel={(value) => editDraft({ model: value })}
           durationSeconds={durationSeconds}
-          onChangeDuration={setDurationSeconds}
+          onChangeDuration={(value) => editDraft({ durationSeconds: value })}
           aspectRatio={aspectRatio}
-          onChangeAspectRatio={setAspectRatio}
+          onChangeAspectRatio={(value) => editDraft({ aspectRatio: value })}
           resolution={resolution}
-          onChangeResolution={setResolution}
+          onChangeResolution={(value) => editDraft({ resolution: value })}
           videoCreditCost={selectedChannel?.videoCreditCost ?? null}
           isPending={isPending}
-          error={error}
+          error={mobile && panel === "result" ? null : error}
           onDismissError={() => setError(null)}
           canSubmit={canSubmit}
           onSubmit={handleSubmit}
@@ -260,25 +315,30 @@ export function VideoStudio({
               <TurnstileWidget
                 ref={turnstileWidgetRef}
                 siteKey={turnstile.siteKey}
-                onVerify={(token) => setTurnstileToken(token)}
-                onExpire={() => setTurnstileToken(null)}
-                onError={() => setTurnstileToken(null)}
+                onVerify={setTurnstileToken}
+                onExpire={clearToken}
+                onError={clearToken}
               />
             ) : undefined
           }
         />
 
-        <VideoStage
-          generation={selectedGeneration}
-          onDownload={handleDownload}
-          onRetry={() => handleSubmit()}
-        />
+        <div className={cn("min-h-0 min-w-0 flex-1 lg:flex", panel === "result" ? "flex" : "hidden")}>
+          {(!mobile || panel === "result") && (
+            <VideoStage
+              key={selectedGeneration?.id}
+              generation={selectedGeneration}
+              onDownload={handleDownload}
+              onRetry={loadFailedParameters}
+            />
+          )}
+        </div>
       </div>
 
       <VideoHistoryRail
         generations={generations}
         selectedId={selectedGeneration?.id ?? null}
-        onSelect={setSelectedId}
+        onSelect={showResult}
       />
     </div>
   );

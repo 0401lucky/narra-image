@@ -34,6 +34,8 @@ return <MyWorksBoard currentUser={currentUser} ... />;
 
 - 交互后需要刷新列表/结果时，client 调 `/api/*` 拿到结果后更新本地 `useState`，或触发轮询 hook。
 - 长任务（图片/视频生成）用轮询 hook（`useImagePoller`）消费 `GET /api/me/generations/{id}`，命中终态停止；刷新数据不从数据库直连。
+- 视频工作台（`VideoStudio`）的历史选中项和草稿独立：切换面板或选择历史不覆盖草稿。仅显式「载入失败参数」可回填，替换已有草稿须确认，图生视频要求重选首帧；此操作不能发起 `POST /api/generate`。显式提交的迟到回执不能覆盖在途编辑或新的历史选择。
+- `restoreVideoDraft(job, channels)` 还原旧视频时同时匹配原尺寸和 `normalizeGenerationSize` 后的尺寸（如 1080×1920 → 1088×1920、720×720 → 816×816）。模型、时长、尺寸或原渠道不能唯一匹配时保留现有草稿并提示，不静默换用默认值。回归见 `video-studio.test.tsx`。
 - 需要在多个子组件间共享的派生状态由**容器组件**（如 `create/generator-studio.tsx`）持有，经 props 下发，不引入全局 store。
 
 ## 5. 服务端 props → 本地状态：同步边界
