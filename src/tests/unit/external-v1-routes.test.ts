@@ -4,6 +4,8 @@ const {
   mockCheckGenerationInput,
   mockDownloadExternalImage,
   mockFindGeneration,
+  mockFindPrecharge,
+  mockTransaction,
   mockGetActiveChannels,
   mockIsGatewayEnabled,
   mockRequireApiUser,
@@ -13,6 +15,8 @@ const {
   mockCheckGenerationInput: vi.fn(),
   mockDownloadExternalImage: vi.fn(),
   mockFindGeneration: vi.fn(),
+  mockFindPrecharge: vi.fn(),
+  mockTransaction: vi.fn(),
   mockGetActiveChannels: vi.fn(),
   mockIsGatewayEnabled: vi.fn(),
   mockRequireApiUser: vi.fn(),
@@ -20,14 +24,7 @@ const {
   mockRunViaGateway: vi.fn(),
 }));
 
-vi.mock("@/lib/db", () => ({
-  db: {
-    gatewayGifPrecharge: { findFirst: vi.fn(async () => null) },
-    generationJob: {
-      findFirst: mockFindGeneration,
-    },
-  },
-}));
+vi.mock("@/lib/db", () => ({ db: { $transaction: mockTransaction } }));
 
 vi.mock("@/lib/moderation/check", () => ({
   checkGenerationInput: mockCheckGenerationInput,
@@ -148,6 +145,11 @@ describe("OpenAI 兼容外部 API", () => {
 
     mockDownloadExternalImage.mockReset();
     mockFindGeneration.mockReset();
+    mockFindPrecharge.mockReset().mockResolvedValue(null);
+    mockTransaction.mockReset().mockImplementation((read) => read({
+      generationJob: { findFirst: mockFindGeneration },
+      gatewayGifPrecharge: { findFirst: mockFindPrecharge },
+    }));
     mockGetActiveChannels.mockReset();
     mockRequireApiUser.mockReset();
     mockRunExternalGeneration.mockReset();
@@ -734,6 +736,24 @@ describe("OpenAI 兼容外部 API", () => {
     });
   });
 
+  it("回查缺失任务与待认领预扣共享同一个快照，只返回当前 Key 的待办", async () => {
+    mockFindGeneration.mockResolvedValue(null);
+    mockFindPrecharge.mockResolvedValueOnce({ model: "gif", createdAt: completedJob.createdAt });
+    const read = () => generationGet(jsonRequest("/v1/generations/job_1", undefined, "GET"), {
+      params: Promise.resolve({ id: "job_1" }),
+    });
+    const pending = await read();
+    expect(pending.status).toBe(200);
+    expect(await pending.json()).toMatchObject({ id: "job_1", status: "pending", images: [], model: "gif" });
+    expect(mockTransaction).toHaveBeenCalledWith(expect.any(Function), { isolationLevel: "RepeatableRead" });
+    expect(mockFindPrecharge).toHaveBeenCalledWith(expect.objectContaining({
+      where: { jobId: "job_1", apiKeyId: auth.apiKey.id, userId: auth.user.id },
+    }));
+    const missing = await read();
+    expect(missing.status).toBe(404);
+    expect(await missing.json()).toMatchObject({ error: { code: "GENERATION_NOT_FOUND" } });
+  });
+
   it("/v1/generations/:id 只查询当前 API Key 创建的任务", async () => {
     mockFindGeneration.mockResolvedValue({
       createdAt: new Date("2026-05-05T12:00:00.000Z"),
@@ -759,6 +779,7 @@ describe("OpenAI 兼容外部 API", () => {
     );
 
     expect(response.status).toBe(200);
+    expect(mockFindPrecharge).not.toHaveBeenCalled();
     expect(mockFindGeneration).toHaveBeenCalledWith(
       expect.objectContaining({
         where: expect.objectContaining({

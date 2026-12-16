@@ -411,6 +411,13 @@ export function serializeGeneration(
     ? Math.max(0, completedAt.getTime() - job.createdAt.getTime())
     : null;
 
+  // Only GIF batches receive ascending IDs in provider order. Preserve the
+  // original order of ordinary images, including legacy jobs with random IDs.
+  const images = job.outputFormat === "gif" && job.images.length > 1
+    ? [...job.images].sort((a, b) =>
+      a.createdAt.getTime() - b.createdAt.getTime() || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    : job.images;
+
   return {
     cancelRequestedAt:
       "cancelRequestedAt" in job && job.cancelRequestedAt instanceof Date
@@ -447,7 +454,7 @@ export function serializeGeneration(
       "handoffState" in job && typeof job.handoffState === "string"
         ? job.handoffState
         : null,
-    images: job.images.map((image) => {
+    images: images.map((image) => {
       const width = "width" in image && typeof image.width === "number" ? image.width : null;
       const height = "height" in image && typeof image.height === "number" ? image.height : null;
       const actualSize = width && height ? `${width}x${height}` : null;

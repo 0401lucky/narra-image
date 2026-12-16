@@ -45,7 +45,7 @@
 - images：`{ created, data:[{url|b64_json,width,height}], generation_id }`；`b64_json` 由 Go 下载 URL 转换，上限 25MB，兼容开发期 data URL fallback。
 - chat completions：非 stream JSON；stream 由 Go 生成 SSE（chunk role/content/stop + `[DONE]`）；失败时即使请求 stream 也返回 JSON 错误。
 - responses：非 stream JSON；stream 返回 SSE（`response.created` → `response.output_item.done` → `response.completed` + `[DONE]`）；失败时 stream 返回 SSE `response.failed`。
-- generations 查询：按 `apiKeyId + clientSource=API` 校验归属，非本人返回 404。
+- generations 查询：按 `apiKeyId + clientSource=API` 校验归属，非本人返回 404。Go 在同一事务建单并认领 GIF 预扣；Next 关闭网关或回切后，真实任务和预扣必须在同一查询快照读取。优先返回任务，仅未命中时查同 Key、同用户的预扣并投影为 pending。不可由查询触发重发或退款。
 
 ## 7. 灰度与回滚
 

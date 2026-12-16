@@ -3,6 +3,23 @@ import { GenerationStatus, ProviderMode } from "@prisma/client";
 import { serializeGeneration } from "@/lib/prisma-mappers";
 
 describe("生成记录序列化", () => {
+  it("按时间与同批 ID 还原 GIF 附件，不修改输入或普通静态图顺序", () => {
+    const createdAt = new Date("2026-12-15T00:00:00Z");
+    const images = ["c3", "c1", "c4", "c2"].map((id) => ({
+      id, createdAt, url: "https://media.invalid/" + id + (id === "c2" ? ".gif" : ".png"),
+    }));
+    const original = images.map(({ id }) => id);
+    const serialize = (outputFormat: string) => serializeGeneration({
+      id: "job", status: "SUCCEEDED", generationType: "TEXT_TO_IMAGE", providerMode: ProviderMode.BUILT_IN,
+      updatedAt: createdAt, createdAt, images, outputFormat,
+    } as Parameters<typeof serializeGeneration>[0]).images.map((image) => image.id);
+    expect(serialize("gif")).toEqual(["c1", "c2", "c3", "c4"]);
+    expect(images.map(({ id }) => id)).toEqual(original);
+    expect(serialize("png")).toEqual(original);
+    images[0].createdAt = new Date(createdAt.getTime() - 1);
+    expect(serialize("gif")).toEqual(["c3", "c1", "c2", "c4"]);
+  });
+
   it("返回生成类型和来源图信息，供前后台统一展示", () => {
     const result = serializeGeneration({
       count: 1,
