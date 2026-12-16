@@ -264,7 +264,7 @@ function CanvasEditor({ snapshot, active, controller, editor, touchPresentation 
         onRename={() => onDialog({ kind: "rename", canvasId, title: active.document.title })}
         onDelete={() => onDialog({ kind: "delete", canvasId, title: active.document.title })}
         onSave={save} />
-      <div className={styles.workspace} data-canvas-view={viewMode}>
+      <div className={styles.workspace} data-canvas-view={viewMode} data-blank={!readOnly && active.scene.nodes.length === 0}>
         <div ref={viewportElement} className={styles.viewport} data-testid="canvas-viewport"
           data-interaction-mode={moveMode ? "move" : "browse"}
           data-canvas-tool={touchPresentation ? "browse" : tool}

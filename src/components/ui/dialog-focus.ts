@@ -5,10 +5,13 @@ type FocusLayer = {
 
 const layers: FocusLayer[] = [];
 
-// 仅用于直接挂到 body 的对话框。只有最上层拥有事件监听和页面锁，
+// 兼容 body 传送门及留在原位置的抽屉。只有最上层拥有事件监听和页面锁，
 // 后台层先卸载时不去恢复另一层的 inert/overflow 快照。
 export function containDialogFocus(
-  dialog: HTMLElement, portal: HTMLElement, trigger: HTMLElement | null, onClose: () => void,
+  dialog: HTMLElement,
+  portal: HTMLElement,
+  trigger: HTMLElement | null | (() => HTMLElement | null),
+  onClose: () => void,
   fallback?: HTMLElement | null,
 ) {
   const layer: FocusLayer = { activate: () => activateFocus(dialog, portal, onClose) };
@@ -26,9 +29,10 @@ export function containDialogFocus(
       previous.release = previous.activate();
       return;
     }
-    if (trigger?.isConnected) trigger.focus({ preventScroll: true });
+    const target = typeof trigger === "function" ? trigger() : trigger;
+    if (target?.isConnected) target.focus({ preventScroll: true });
     // 触发器可能已因清理被卸载，或在断点切换后处于 display:none。
-    if (document.activeElement !== trigger && fallback?.isConnected) fallback.focus({ preventScroll: true });
+    if (document.activeElement !== target && fallback?.isConnected) fallback.focus({ preventScroll: true });
   };
 }
 
@@ -36,11 +40,25 @@ function activateFocus(dialog: HTMLElement, portal: HTMLElement, onClose: () => 
   const previousOverflow = document.body.style.overflow;
   const previousPadding = document.body.style.paddingRight;
   const scrollbar = Math.max(0, window.innerWidth - document.documentElement.clientWidth);
-  const inertSiblings = Array.from(document.body.children).filter((node): node is HTMLElement => node instanceof HTMLElement && node !== portal && !["SCRIPT", "STYLE", "LINK"].includes(node.tagName));
+  // 只隔离所在分支之外的内容，不能把内嵌抽屉的祖先设为 inert。
+  const inertSiblings: HTMLElement[] = [];
+  for (let root = portal; root !== document.body && root.parentElement; root = root.parentElement) {
+    for (const node of Array.from(root.parentElement.children)) {
+      if (node instanceof HTMLElement && node !== root && !["SCRIPT", "STYLE", "LINK"].includes(node.tagName)) {
+        inertSiblings.push(node);
+      }
+    }
+  }
   const previousInert = inertSiblings.map((node) => ({ node, value: node.getAttribute("inert") }));
   document.body.style.overflow = "hidden";
   if (scrollbar > 0 && scrollbar < 100) document.body.style.paddingRight = `${parseFloat(getComputedStyle(document.body).paddingRight || "0") + scrollbar}px`;
-  const focusable = () => Array.from(dialog.querySelectorAll<HTMLElement>('a[href], button:not([disabled]), textarea:not([disabled]), [tabindex="0"]')).filter((node) => !node.closest("[hidden], [inert]") && getComputedStyle(node).visibility !== "hidden" && getComputedStyle(node).display !== "none");
+  const focusable = () => Array.from(dialog.querySelectorAll<HTMLElement>(
+    'a[href], button, input:not([type="hidden"]), select, textarea, [tabindex="0"]',
+  )).filter((node) => {
+    if (node.matches(':disabled, [tabindex="-1"]') || node.closest("[hidden], [inert]")) return false;
+    const style = getComputedStyle(node);
+    return style.visibility !== "hidden" && style.display !== "none";
+  });
   const focusFirst = () => (focusable()[0] ?? dialog).focus();
   focusFirst();
   inertSiblings.forEach((node) => node.setAttribute("inert", ""));
@@ -54,7 +72,8 @@ function activateFocus(dialog: HTMLElement, portal: HTMLElement, onClose: () => 
       const first = targets[0];
       const last = targets.at(-1);
       if (!first || !last) { event.preventDefault(); dialog.focus(); return; }
-      if (event.shiftKey && (document.activeElement === first || document.activeElement === dialog)) { event.preventDefault(); last.focus(); }
+      if (!dialog.contains(document.activeElement)) { event.preventDefault(); (event.shiftKey ? last : first).focus(); }
+      else if (event.shiftKey && (document.activeElement === first || document.activeElement === dialog)) { event.preventDefault(); last.focus(); }
       else if (!event.shiftKey && document.activeElement === last) { event.preventDefault(); first.focus(); }
     }
   };

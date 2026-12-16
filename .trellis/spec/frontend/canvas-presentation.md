@@ -32,6 +32,7 @@ canvasFlowEdges(scene, readOnly, selectedEdgeId, selectedNodeId, view);
 - 关闭 editor 不清除 selection；再次点击同一 generation 或合法的低于拖动阈值的 pointer release，必须显式 reopen。不能只依赖 selected ID 变化的 effect，否则同卡无法重新打开。拖动结束、第二指和取消不被当成这次点击，且不触发 Run/Save。
 - `CanvasGenerationSettings` 是从 inspector 提取的唯一参数 UI，复用原 CommitField/registry；主区展示模型与尺寸，更多设置/连接用原生 details。非法隐藏字段先展开再 focus，Run/Save 仍先验证全部捕获字段。primary 只有一个 prompt textarea 和显式 Generate，卡片预览不是第二套编辑状态。
 - `CanvasDock` 提供实际选择/平移、新建、捕获导入、图谱和所选操作；文档名称/保存留在上方，节点查找是紧凑浮层，camera 控件位于角落。按钮是实际能力，不添加尚未实现的撤销/视频等占位。真实只读时不挂载导入 input。
+- 触控空画布按实际工作区高度压缩说明，极短横屏为“创作第一张图片”留出中间一列。只在可编辑且原始 scene 无节点时收起空节点选择器；不能把折叠后的零可见节点当作空文档。React Flow 仍占原视口，工具避让不得改变坐标。320×568、568×320 和 844×390 需检查按钮中心及工具的实际命中，并用触摸新建卡片、不自动生成。
 - 桌面 select 允许选中/整卡拖动，空白仍可平移；pan 可从卡片表面平移而不写 node position，不能只切换光标。tool/view 切换取消未完成移动；手机 Browse/显式 Move 不因桌面工具切换而改变。graph 端口修改还需 editable、非 preview、graph view 与非 pan，保留字段/键盘 opt-out。
 - editor 和所选图片 toolbar 必须测量 `[data-canvas-dock]`、`[data-canvas-camera]`，保留可见区域中的 dock 顶部间隔。图片 toolbar 还测量自身高度并监听自身/dock resize、visualViewport；固定 62px 假设不足以处理换行/小屏。低处或部分离屏图片的 View/Download/Continue 不能落到更高 z-index 的 dock 下面，布局只改 CSS 不移动图片。
 - 布局与工具分组改编自 `basketikun/infinite-canvas` MIT 源码时，维护 `THIRD_PARTY_NOTICES.md` 的上游 commit/文件和完整许可。不能借 UI 复用引入上游 provider/store/文档格式或覆盖现有保存机制。

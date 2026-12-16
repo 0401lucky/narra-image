@@ -3,13 +3,14 @@
 /* eslint-disable @next/next/no-img-element */
 
 import Link from "next/link";
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { Download, Expand, FileText } from "lucide-react";
 
 import type { SerializedPublicWorkDetail, SerializedWork } from "@/lib/prisma-mappers";
 import { buildPromptPreview } from "@/lib/prompt-preview";
 import { getThumbUrl } from "@/lib/image-url";
 import { isImageAvailable } from "@/lib/storage/image-availability";
+import { useLocalTime } from "@/components/ui/use-local-time";
 import { ImageUnavailable } from "@/components/ui/image-unavailable";
 import { canShowWorkPrompt, isFeaturedWork } from "@/lib/work-showcase";
 import { downloadImage } from "@/components/works/download-image";
@@ -21,12 +22,13 @@ import {
   WorkStatusBadge,
 } from "@/components/works/work-showcase-controls";
 
-function formatTime(value: string | null) {
+function formatTime(value: string | null, localTime: boolean) {
   if (!value) {
     return null;
   }
 
   return new Intl.DateTimeFormat("zh-CN", {
+    timeZone: localTime ? undefined : "UTC",
     day: "numeric",
     hour: "2-digit",
     minute: "2-digit",
@@ -47,7 +49,9 @@ export function WorkDetailPanel({
   isOwner,
   work,
 }: WorkDetailPanelProps) {
-  const [zoomed, setZoomed] = useState(false);
+  const localTime = useLocalTime();
+  const [zoomTrigger, setZoomTrigger] = useState<HTMLButtonElement | null>(null);
+  const closeZoom = useCallback(() => setZoomTrigger(null), []);
   const [showPromptModal, setShowPromptModal] = useState(false);
 
   const showPrompt = work.prompt !== null && canShowWorkPrompt({
@@ -65,7 +69,9 @@ export function WorkDetailPanel({
         <div className="studio-card overflow-hidden rounded-[1.8rem] p-3 md:p-4" data-testid="work-image" data-availability={work.availability ?? "available"}>
           {imageAvailable ? <button
             type="button"
-            onClick={() => setZoomed(true)}
+            aria-haspopup="dialog"
+            title="查看大图"
+            onClick={(event) => setZoomTrigger(event.currentTarget)}
             className="group relative block w-full overflow-hidden rounded-[1.4rem] border border-[var(--line)] bg-[var(--surface-strong)]/40"
           >
             <img
@@ -74,8 +80,8 @@ export function WorkDetailPanel({
               decoding="async"
               className="mx-auto max-h-[56vh] w-auto max-w-full object-contain transition duration-500 group-hover:scale-[1.01] md:max-h-[62vh]"
             />
-            <span className="absolute right-4 top-4 rounded-full bg-black/55 p-2 text-white opacity-0 transition group-hover:opacity-100">
-              <Expand className="size-4" />
+            <span className="absolute right-4 top-4 rounded-full bg-black/55 p-2 text-white opacity-0 transition group-hover:opacity-100 group-focus-visible:opacity-100 [@media(hover:none)]:opacity-100">
+              <Expand aria-hidden className="size-4" />
             </span>
           </button> : <ImageUnavailable availability={work.availability} className="min-h-80 rounded-[1.4rem]" />}
         </div>
@@ -98,8 +104,8 @@ export function WorkDetailPanel({
             <div className="mt-4 grid gap-2.5 text-sm text-[var(--ink-soft)]">
               <p>模型：{work.model}</p>
               <p>尺寸：{work.size}</p>
-              <p>作品创建时间：{formatTime(work.createdAt)}</p>
-              {work.featuredAt ? <p>公开时间：{formatTime(work.featuredAt)}</p> : null}
+              <p>作品创建时间：{formatTime(work.createdAt, localTime)}</p>
+              {work.featuredAt ? <p>公开时间：{formatTime(work.featuredAt, localTime)}</p> : null}
             </div>
 
             <div className="mt-5 flex flex-wrap gap-2">
@@ -161,8 +167,8 @@ export function WorkDetailPanel({
         </aside>
       </div>
 
-      {zoomed && imageAvailable ? (
-        <ImageLightbox src={work.url} onClose={() => setZoomed(false)}>
+      {zoomTrigger && imageAvailable ? (
+        <ImageLightbox src={work.url} returnFocus={zoomTrigger} onClose={closeZoom}>
           <button
             type="button"
             onClick={() => void downloadImage(work.url)}

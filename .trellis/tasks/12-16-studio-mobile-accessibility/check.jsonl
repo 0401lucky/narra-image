@@ -1,0 +1,5 @@
+{"file": ".trellis/spec/frontend/component-guidelines.md", "reason": "保持中文交互、可访问性和组件边界"}
+{"file": ".trellis/spec/frontend/canvas-presentation.md", "reason": "画布控件与展示层避让"}
+{"file": ".trellis/spec/frontend/canvas-studio.md", "reason": "触控布局不改变权限与文档"}
+{"file": ".trellis/spec/frontend/public-work-data.md", "reason": "保持作品公开与清理后状态"}
+{"file": ".trellis/spec/frontend/quality-guidelines.md", "reason": "入口验证与隔离要求"}

@@ -75,7 +75,7 @@ describe("生图工作台：扁平生成记录、翻页与批量隐藏", () => {
     expect(screen.getByRole("status", { name: "图片生成中" })).toBeInTheDocument();
   });
 
-  it("支持全选批量删除隐藏终态记录、跳过生成中任务，且刷新不复活", async () => {
+  it("支持全选批量移出终态记录、跳过生成中任务，且刷新不复活", async () => {
     const user = userEvent.setup();
     const fetchMock = vi.mocked(globalThis.fetch as ReturnType<typeof vi.fn>);
     fetchMock.mockResolvedValueOnce(
@@ -88,7 +88,7 @@ describe("生图工作台：扁平生成记录、翻页与批量隐藏", () => {
 
     const rail = screen.getByRole("complementary", { name: "生成记录" });
     await user.click(within(rail).getByRole("button", { name: "全选" }));
-    await user.click(within(rail).getByRole("button", { name: /删除\(2\)/ }));
+    await user.click(within(rail).getByRole("button", { name: /移出\(2\)/ }));
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith(
       "/api/me/generations/hide",

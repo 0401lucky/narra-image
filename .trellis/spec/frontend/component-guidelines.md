@@ -74,6 +74,8 @@ const variantStyles: Record<AlertVariant, {
 - 按语义设置 `role`：错误用 `role="alert"` + `aria-live="assertive"`，状态用 `role="status"` + `aria-live="polite"`。
 - 图标按钮必须有中文 `aria-label`。
 - 交互按钮显式 `type="button"`（避免表单内默认 submit）。
+- 用 `containDialogFocus` 管理模态背景、键盘与回焦。第二个参数是完整弹层根（含遮罩），内嵌抽屉只隔离祖先链两侧，不对祖先本身设 inert。关闭回原入口；选择记录后等锁释放再聚焦结果 Tab，不以重挂侧栏换取焦点，也不在普通刷新时重置焦点。
+- 客户端要显示浏览器时区时，使用 `useLocalTime` 区分 SSR/水合首帧（显式 UTC）和挂载后（本地时区），不要依赖服务器默认时区或用 suppressHydrationWarning 掩盖差异。
 
 ## 6. 组合与文件边界
 

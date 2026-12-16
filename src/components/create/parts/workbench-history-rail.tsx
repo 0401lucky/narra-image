@@ -9,16 +9,18 @@ import {
   CheckSquare,
   Clock3,
   ImageOff,
+  ListMinus,
   Loader2,
   PanelLeftClose,
   Plus,
   Sparkles,
   Square,
-  Trash2,
 } from "lucide-react";
 
-import { useSyncExternalStore, type RefObject } from "react";
+import { useEffect, useEffectEvent, useRef, type RefObject } from "react";
 
+import { containDialogFocus } from "@/components/ui/dialog-focus";
+import { useLocalTime } from "@/components/ui/use-local-time";
 import { Alert } from "@/components/ui/alert";
 import { getThumbUrl } from "@/lib/image-url";
 import { isImageAvailable } from "@/lib/storage/image-availability";
@@ -34,6 +36,7 @@ type WorkbenchHistoryRailProps = {
   inert: boolean;
   cancellingIds: ReadonlySet<string>;
   selectedId: string | null;
+  returnFocus?: RefObject<HTMLButtonElement | null>;
   markerRef: RefObject<HTMLSpanElement | null>;
   checkedIds: ReadonlySet<string>;
   allChecked: boolean;
@@ -64,10 +67,6 @@ function formatDurationShort(ms: number | null | undefined) {
   return `${minutes}分${seconds}秒`;
 }
 
-const subscribeToLocalTime = () => () => {};
-const localTimeSnapshot = () => true;
-const serverTimeSnapshot = () => false;
-
 function formatRecordTimestamp(dateStr: string, local: boolean) {
   const date = new Date(dateStr);
   if (Number.isNaN(date.getTime())) return "";
@@ -84,6 +83,7 @@ export function WorkbenchHistoryRail({
   inert,
   cancellingIds,
   selectedId,
+  returnFocus,
   markerRef,
   checkedIds,
   allChecked,
@@ -104,11 +104,21 @@ export function WorkbenchHistoryRail({
   onDismissNotice,
 }: WorkbenchHistoryRailProps) {
   const checkedCount = checkedIds.size;
-  // Keep the first render consistent across server and browser time zones.
-  const localTime = useSyncExternalStore(subscribeToLocalTime, localTimeSnapshot, serverTimeSnapshot);
+  const localTime = useLocalTime();
+  const layerRef = useRef<HTMLDivElement>(null);
+  const drawerRef = useRef<HTMLElement>(null);
+  const closeDrawer = useEffectEvent(onClose);
+
+  useEffect(() => {
+    const drawer = drawerRef.current;
+    const layer = layerRef.current;
+    if (!open || !drawer || !layer) return;
+    // 保留原侧栏的滚动节点与切换动画，仅移动抽屉打开时隔离背景。
+    return containDialogFocus(drawer, layer, () => returnFocus?.current ?? null, () => closeDrawer());
+  }, [open, returnFocus]);
 
   return (
-    <>
+    <div ref={layerRef} className="contents">
       {open && (
         <div
           aria-hidden
@@ -118,6 +128,10 @@ export function WorkbenchHistoryRail({
       )}
 
       <aside
+        ref={drawerRef}
+        role={open ? "dialog" : undefined}
+        aria-modal={open || undefined}
+        tabIndex={open ? -1 : undefined}
         aria-label="生成记录"
         inert={inert}
         className={cn(
@@ -137,7 +151,7 @@ export function WorkbenchHistoryRail({
               type="button"
               aria-label="关闭生成记录"
               onClick={onClose}
-              className="rounded-lg p-1.5 text-[var(--ink-soft)] transition hover:bg-white/70 hover:text-[var(--ink)] lg:hidden"
+              className="inline-flex size-11 items-center justify-center rounded-lg p-1.5 text-[var(--ink-soft)] transition hover:bg-white/70 hover:text-[var(--ink)] lg:hidden"
             >
               <PanelLeftClose aria-hidden className="size-4" />
             </button>
@@ -147,7 +161,7 @@ export function WorkbenchHistoryRail({
             <button
               type="button"
               onClick={onNewDraft}
-              className="inline-flex h-8 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#24170f] px-2.5 text-xs font-semibold text-white shadow-[0_8px_18px_rgba(36,23,15,0.16)] transition hover:bg-[var(--accent)]"
+              className="inline-flex h-11 lg:h-8 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#24170f] px-2.5 text-xs font-semibold text-white shadow-[0_8px_18px_rgba(36,23,15,0.16)] transition hover:bg-[var(--accent)]"
             >
               <Plus aria-hidden className="size-3.5" />
               新建
@@ -157,7 +171,7 @@ export function WorkbenchHistoryRail({
               disabled={records.length === 0}
               onClick={onToggleSelectAll}
               className={cn(
-                "inline-flex h-8 cursor-pointer items-center justify-center gap-1 rounded-xl border px-2.5 text-xs font-medium transition disabled:cursor-not-allowed disabled:opacity-45",
+                "inline-flex h-11 lg:h-8 cursor-pointer items-center justify-center gap-1 rounded-xl border px-2.5 text-xs font-medium transition disabled:cursor-not-allowed disabled:opacity-45",
                 allChecked
                   ? "border-[var(--accent)] bg-[#fff4e8] text-[var(--accent)]"
                   : "border-[var(--line)] bg-[#fffaf2]/80 text-[var(--ink-soft)] hover:border-[#c78f55] hover:text-[var(--ink)]",
@@ -173,11 +187,12 @@ export function WorkbenchHistoryRail({
             <button
               type="button"
               disabled={checkedCount === 0 || hiding}
+              title="从生成记录中移出（作品页图片仍保留）"
               onClick={onDeleteSelected}
-              className="inline-flex h-8 cursor-pointer items-center justify-center gap-1 rounded-xl border border-[var(--line)] bg-[#fffaf2]/80 px-2.5 text-xs font-medium text-[var(--ink-soft)] transition hover:border-rose-300 hover:bg-rose-50 hover:text-rose-600 disabled:cursor-not-allowed disabled:opacity-45"
+              className="inline-flex h-11 lg:h-8 cursor-pointer items-center justify-center gap-1 rounded-xl border border-[var(--line)] bg-[#fffaf2]/80 px-2.5 text-xs font-medium text-[var(--ink-soft)] transition hover:border-rose-300 hover:bg-rose-50 hover:text-rose-600 disabled:cursor-not-allowed disabled:opacity-45"
             >
-              <Trash2 aria-hidden className="size-3.5" />
-              {checkedCount > 0 ? `删除(${checkedCount})` : "删除"}
+              <ListMinus aria-hidden className="size-3.5" />
+              {checkedCount > 0 ? `移出(${checkedCount})` : "移出"}
             </button>
           </div>
         </div>
@@ -243,9 +258,9 @@ export function WorkbenchHistoryRail({
                         className="pointer-events-none absolute -left-px top-1/2 hidden h-7 w-1 -translate-y-1/2 rounded-full bg-[var(--accent)] lg:block"
                       />
                     )}
-                    <div className="flex items-start gap-2 p-2.5">
+                    <div className="flex items-start py-2.5 lg:gap-2 lg:px-2.5">
                       <label
-                        className="mt-0.5 flex size-5 shrink-0 cursor-pointer items-center justify-center"
+                        className="flex size-11 shrink-0 lg:mt-0.5 lg:size-5 cursor-pointer items-center justify-center"
                         onClick={(event) => event.stopPropagation()}
                       >
                         <input
@@ -323,7 +338,7 @@ export function WorkbenchHistoryRail({
                             )}
                           </div>
 
-                          <div className="mt-1 flex items-center gap-1.5">
+                          <div className="mt-1 flex flex-wrap items-center gap-1.5">
                             <p className="text-[10px] tabular-nums text-[var(--ink-soft)]/80">
                               {formatRecordTimestamp(record.createdAt, localTime)}
                             </p>
@@ -340,15 +355,15 @@ export function WorkbenchHistoryRail({
                         <button
                           type="button"
                           disabled={hiding}
-                          aria-label={`删除记录 ${record.prompt.slice(0, 20) || record.id}`}
-                          title="从生成记录中移除（作品页图片仍保留）"
+                          aria-label={`移出记录 ${record.prompt.slice(0, 20) || record.id}`}
+                          title="从生成记录中移出（作品页图片仍保留）"
                           onClick={(event) => {
                             event.stopPropagation();
                             onDeleteSingle(record.id);
                           }}
-                          className="shrink-0 rounded-lg p-1 text-[var(--ink-soft)]/40 opacity-100 transition hover:bg-rose-50 hover:text-rose-600 focus:opacity-100 lg:opacity-0 lg:group-hover:opacity-100"
+                          className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg p-1 text-[var(--ink-soft)] lg:size-auto opacity-100 transition hover:bg-rose-50 hover:text-rose-600 focus:opacity-100 lg:opacity-0 lg:group-hover:opacity-100"
                         >
-                          <Trash2 aria-hidden className="size-3.5" />
+                          <ListMinus aria-hidden className="size-3.5" />
                         </button>
                       )}
                     </div>
@@ -364,7 +379,7 @@ export function WorkbenchHistoryRail({
                 type="button"
                 disabled={loadingMore}
                 onClick={onLoadMore}
-                className="inline-flex w-full cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-[var(--line)] bg-[#fffaf2]/80 px-3 py-2 text-xs font-medium text-[var(--ink-soft)] transition hover:border-[#cfa27a] hover:bg-white hover:text-[var(--ink)] disabled:cursor-not-allowed disabled:opacity-60"
+                className="inline-flex min-h-11 w-full cursor-pointer lg:min-h-0 items-center justify-center gap-1.5 rounded-xl border border-[var(--line)] bg-[#fffaf2]/80 px-3 py-2 text-xs font-medium text-[var(--ink-soft)] transition hover:border-[#cfa27a] hover:bg-white hover:text-[var(--ink)] disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {loadingMore && <Loader2 aria-hidden className="size-3.5 animate-spin" />}
                 {loadingMore ? "加载中..." : "加载更多记录"}
@@ -373,6 +388,6 @@ export function WorkbenchHistoryRail({
           )}
         </div>
       </aside>
-    </>
+    </div>
   );
 }

@@ -4,7 +4,7 @@
 // 1) 初始数据仅在挂载时初始化本地列表；后续 router.refresh() 只按同 ID 窄合并图片可用性与当前地址，
 //    绝不覆盖分页、选中态或复活已隐藏记录；
 // 2) 分页加载带 STUDIO_READ_TIMEOUT_MS 截止与 AbortController，防止迟到响应回写；
-// 3) 删除仅调用 POST /api/me/generations/hide 隐藏终态记录，进行中任务跳过并提示，失败自动回滚。
+// 3) 移出仅调用 POST /api/me/generations/hide 隐藏终态记录，进行中任务跳过并提示，失败自动回滚。
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { mergeImageAvailability } from "@/lib/storage/image-availability";
@@ -340,7 +340,7 @@ export function useWorkbenchRecords({
 
     if (terminalIds.length === 0) {
       const msg = skippedPendingIds.length > 0
-        ? "生成中的任务无法直接删除，请先取消生成"
+        ? "生成中的任务无法直接移出，请先取消生成"
         : undefined;
       if (msg) setNotice(msg);
       return { hiddenCount: 0, skippedPendingCount: skippedPendingIds.length };
@@ -410,7 +410,7 @@ export function useWorkbenchRecords({
       }
 
       if (!ok) {
-        const message = body?.error || "删除生成记录失败，请稍后重试";
+        const message = body?.error || "移出生成记录失败，请稍后重试";
         restore(message);
         return { hiddenCount: 0, skippedPendingCount: skippedPendingIds.length, error: message };
       }
@@ -431,7 +431,7 @@ export function useWorkbenchRecords({
       if (!activeRef.current || epochRef.current !== epoch || controller.signal.aborted) {
         return { hiddenCount: 0, skippedPendingCount: skippedPendingIds.length };
       }
-      const message = error instanceof Error ? error.message : "删除生成记录失败，请稍后重试";
+      const message = error instanceof Error ? error.message : "移出生成记录失败，请稍后重试";
       restore(message);
       return { hiddenCount: 0, skippedPendingCount: skippedPendingIds.length, error: message };
     } finally {
