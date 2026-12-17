@@ -189,6 +189,8 @@ jobs:
 
   publish-images:
     name: Publish verified images
+    outputs:
+      app_digest: ${{ steps.push.outputs.app_digest || steps.release.outputs.app_digest }}
     needs: [verify-ci, verify-migrations, verify-e2e]
     if: >-
       github.event_name == 'push' &&
@@ -266,3 +268,39 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           APP_EXPECTED_DIGEST: ${{ steps.push.outputs.app_digest || steps.release.outputs.app_digest }}
           WORKER_EXPECTED_DIGEST: ${{ steps.push.outputs.worker_digest || steps.release.outputs.worker_digest }}
+
+  sign-app:
+    name: Sign verified App
+    needs: publish-images
+    if: >-
+      github.event_name == 'push' &&
+      github.ref == 'refs/heads/main' &&
+      github.repository == '0401lucky/narra-image'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      packages: write
+      id-token: write
+    steps:
+      - name: Install checksum-pinned Cosign
+        run: |
+          curl -fsSL --retry 3 --max-time 120 https://github.com/sigstore/cosign/releases/download/v3.1.6/cosign-linux-amd64 -o cosign
+          echo '318a99ade4156a0c4113aa983b46c0a0830fa7896a096c63121ee47b610a94c6  cosign' | sha256sum -c -
+          chmod 700 cosign
+      - name: Authenticate for signature upload
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Sign published App digest and verify workflow identity
+        env:
+          DIGEST: ${{ needs.publish-images.outputs.app_digest }}
+        run: |
+          [[ "$DIGEST" =~ ^sha256:[0-9a-f]{64}$ ]]
+          image="ghcr.io/0401lucky/narra-image-app@$DIGEST"
+          ./cosign sign --yes "$image"
+          ./cosign verify --certificate-identity "https://github.com/$GITHUB_WORKFLOW_REF" \
+            --certificate-oidc-issuer https://token.actions.githubusercontent.com \
+            --certificate-github-workflow-trigger push \
+            --certificate-github-workflow-sha "$GITHUB_SHA" "$image"

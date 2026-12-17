@@ -242,8 +242,8 @@ Actions 的 `Publish verified images` 摘要提供同一提交的两份 digest �
 或摘要中的 digest。首次发布可能需要仓库维护者将两个 GHCR 包设为 Public。
 
 具体配置、备份、拉取、停服迁移、启动和回滚命令见
-[预构建镜像更新](docs/production-operations.md#预构建镜像与后续更新)。发布镜像不会自动
-更新任何生产服务器。
+[预构建镜像更新](docs/production-operations.md#预构建镜像与后续更新)。App 发布后通过
+Cosign 签名，只有单独配置拉取部署的主机会检查并应用更新。
 
 ### 从源码构建
 
