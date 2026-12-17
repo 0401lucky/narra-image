@@ -390,6 +390,9 @@
 }
 .loadMore:focus-visible { outline: 2px solid var(--home-accent, #c85a32); outline-offset: 4px; }
 
+/* Static cards have no depth. Otherwise the detail link's +2px plane can
+   intercept drawer controls once .info drops its +24px transform. */
+.tilt[data-motion-enabled="false"] { transform-style: flat; }
 .tilt[data-motion-enabled="false"], .tilt[data-motion-enabled="false"] .image, .tilt[data-motion-enabled="false"] .info {
   transform: none;
   transition: none;
@@ -404,5 +407,6 @@
 }
 @media (pointer: coarse), (hover: none) { .promptText { font-size: 1rem; } }
 @media (prefers-reduced-motion: reduce) {
+  .tilt { transform-style: flat; }
   .tilt, .image, .info, .drawer, .glare { transform: none; transition: none; }
 }

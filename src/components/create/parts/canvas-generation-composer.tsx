@@ -1,12 +1,13 @@
 "use client";
 
-import { ArrowDown, ArrowUp, ImagePlus, Replace, Unplug } from "lucide-react";
+import { ArrowDown, ArrowUp, Replace, Unplug } from "lucide-react";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { CANVAS_IMPORT_IMAGE_TYPES, CANVAS_LIMITS, type CanvasGenerationNodeV1 } from "@/lib/canvas/contracts";
 
 import type { CanvasController } from "../canvas/controller";
 import { canvasGenerationPrompt, canvasSourceStatus } from "../canvas/renderer-adapter";
+import { StudioGlyph } from "./studio-glyph";
 import { CanvasSourceSummary } from "./canvas-node-picker";
 import { CanvasPromptField } from "./canvas-prompt-field";
 import type { CanvasNodeInspectorProps } from "./canvas-node-inspector";
@@ -65,7 +66,7 @@ export function CanvasGenerationComposer({ active, node, target, actions, contro
     </ol>
     {!readOnly && <div className={styles.nodeActions}>
       <button type="button" className={styles.smallButton} disabled={inputs.length >= CANVAS_LIMITS.referencesPerRun} onClick={() => setPicker({})}>从画布选择</button>
-      <button type="button" className={styles.smallButton} disabled={inputs.length >= CANVAS_LIMITS.referencesPerRun} onClick={() => { chooser.current = onCaptureImport(); fileInput.current?.click(); }}><ImagePlus aria-hidden className="size-4" />导入并连接</button>
+      <button type="button" className={styles.smallButton} disabled={inputs.length >= CANVAS_LIMITS.referencesPerRun} onClick={() => { chooser.current = onCaptureImport(); fileInput.current?.click(); }}><StudioGlyph mark="reference" className="size-4" />导入并连接</button>
       <input ref={fileInput} type="file" multiple accept={CANVAS_IMPORT_IMAGE_TYPES.join(",")} className="hidden" aria-label="导入生成节点参考图文件" onChange={(event) => {
         const files = Array.from(event.currentTarget.files ?? []), captured = chooser.current;
         event.currentTarget.value = ""; chooser.current = null;

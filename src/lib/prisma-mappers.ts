@@ -16,9 +16,9 @@ import type { GenerationType as UiGenerationType } from "@/lib/types";
 import { canShowWorkPrompt, type WorkShowcaseStatus } from "@/lib/work-showcase";
 import { isImageAvailable, type ImageAvailabilitySource } from "@/lib/storage/image-availability";
 import { presentGenerationImage } from "@/lib/storage/image-presentation";
-import { projectGenerationSourceUrls, type ImageSourceUrlReader } from "@/lib/storage/image-source-presentation";
+import { projectGenerationSourceUrls, type ImageSourceUrlReader, type PresentedSourceInfo } from "@/lib/storage/image-source-presentation";
 
-export type SerializedGeneration = {
+export type SerializedGeneration = PresentedSourceInfo & {
   cancelRequestedAt: string | null;
   completedAt: string | null;
   contractVersion: number;
@@ -376,7 +376,7 @@ export function serializeFeaturedVideo(video: FeaturedVideoRecord): SerializedFe
 }
 
 export function serializeGeneration(
-  job: GenerationJob & { images: Array<GenerationImage & ImageAvailabilitySource>; videos?: GeneratedVideo[] },
+  job: GenerationJob & PresentedSourceInfo & { images: Array<GenerationImage & ImageAvailabilitySource>; videos?: GeneratedVideo[] },
 ): SerializedGeneration {
   const generationType = fromPrismaGenerationType(
     "generationType" in job && job.generationType
@@ -505,6 +505,7 @@ export function serializeGeneration(
     size: job.size,
     sourceImageUrl: sourceImageUrls[0] ?? null,
     sourceImageUrls,
+    ...(generationType === "image_to_image" ? { unavailableSourceCount: job.unavailableSourceCount ?? 0 } : {}),
     startedAt: startedAt?.toISOString() ?? null,
     status:
       job.status === GenerationStatus.SUCCEEDED

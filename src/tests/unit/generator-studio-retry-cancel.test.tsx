@@ -131,6 +131,49 @@ describe("生图工作台：失败重新生成与取消生成", () => {
     expect(await screen.findByRole("status", { name: "图片生成中" })).toBeInTheDocument();
   });
 
+  it.each([
+    { format: "png", urls: [] as string[], missing: undefined },
+    { format: "webp", urls: ["/media/kept"], missing: 1 },
+    { format: "gif", urls: ["/media/kept"], missing: 1 },
+  ])("图生图参考图缺失：不改草稿、不提交；可主动复用（$format）", ({ format, urls, missing }) => {
+    const send = vi.fn();
+    vi.stubGlobal("fetch", send);
+    const record = makeJob({ status: "failed", generationType: "image_to_image",
+      sourceImageUrls: urls, unavailableSourceCount: missing, outputFormat: format, providerChannelId: "local" });
+    render(<GeneratorStudio ownerId="owner_test" currentUser={baseUser} checkInSummary={baseCheckIn}
+      channels={[{ id: "local", name: "本地测试", defaultModel: record.model, models: [record.model],
+        gifModels: [record.model], creditCost: 5, gifFrameCount: 4, gifFrameCreditCost: 1 }]}
+      initialPrompt="保留我自己的草稿" initialGenerations={[record]} />);
+    const stage = within(screen.getByRole("region", { name: "生成结果" }));
+    fireEvent.click(stage.getAllByRole("button", { name: /重新生成/ })[0]);
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      missing ? "未重新生成。点「复用参数」后补齐参考图。" : "未重新生成。点「复用参数」后添加参考图。",
+    );
+    expect(screen.getByLabelText("提示词")).toHaveValue("保留我自己的草稿");
+    expect(send).not.toHaveBeenCalled();
+    fireEvent.click(stage.getByRole("button", { name: /^复用参数$/ }));
+    expect(screen.getByLabelText("提示词")).toHaveValue(record.prompt);
+    expect(screen.getByText(missing ? /还有 1 张参考图不可用/ : /原记录的参考图已清理或不可用/)).toBeInTheDocument();
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it("参考图齐全：仍按原顺序（含重复项）原样重试图生图", async () => {
+    const send = vi.fn<typeof fetch>().mockResolvedValue(Response.json({ error: "测试请求未提交" }, { status: 400 }));
+    vi.stubGlobal("fetch", send);
+    const urls = ["/media/original-b", "/media/original-a", "/media/original-b"];
+    render(<GeneratorStudio ownerId="owner_test" currentUser={baseUser} checkInSummary={baseCheckIn}
+      initialGenerations={[makeJob({ status: "failed", generationType: "image_to_image", sourceImageUrls: urls })]} />);
+    const stage = within(screen.getByRole("region", { name: "生成结果" }));
+    fireEvent.click(stage.getAllByRole("button", { name: "重新生成" })[0]);
+    await screen.findByText("测试请求未提交");
+    expect(send).toHaveBeenCalledTimes(1);
+    const [path, init] = send.mock.calls[0];
+    expect(path).toBe("/api/generate");
+    expect(init?.method).toBe("POST");
+    expect((init?.body as FormData).get("generationType")).toBe("image_to_image");
+    expect((init?.body as FormData).getAll("referenceImageUrls")).toEqual(urls);
+  });
+
   it("生成中任务支持取消生成并回写终态", async () => {
     const user = userEvent.setup();
     const cancelled = makeJob({

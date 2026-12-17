@@ -231,6 +231,25 @@ describe("mounted studio canvas integration", () => {
     expect(requests.some((request) => request.path === "/api/me/conversations")).toBe(false);
   });
 
+  it("leaves the saved canvas and draft alone until a gallery import is explicitly accepted", async () => {
+    const modeKey = "narra_studio_mode_v1:owner-a";
+    preferences.set(modeKey, "canvas");
+    const view = render(<GeneratorStudio {...baseProps} initialPrompt="unsent text"
+      remixOffer={{ id: "first", prompt: "first public prompt", truncated: false }} />);
+    expect(await screen.findByRole("region", { name: "画布工作区" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "切到工作台并替换当前提示词" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "暂不使用" }));
+    expect(preferences.get(modeKey)).toBe("canvas");
+    expect(screen.getByRole("region", { name: "画布工作区" })).toBeInTheDocument();
+
+    view.rerender(<GeneratorStudio {...baseProps} initialPrompt="unsent text"
+      remixOffer={{ id: "second", prompt: "chosen public prompt", truncated: false }} />);
+    fireEvent.click(screen.getByRole("button", { name: "切到工作台并替换当前提示词" }));
+    expect(composer()).toHaveValue("chosen public prompt");
+    expect(preferences.get(modeKey)).toBe("conversation");
+    expect(sends()).toEqual([]);
+  });
+
   it("reads owner-qualified mode/media preferences only after mount, not in SSR", async () => {
     preferences.set("narra_studio_mode_v1:owner-a", "canvas");
     const markup = renderToString(<GeneratorStudio {...baseProps} initialPrompt="SSR chat" />);

@@ -10,10 +10,9 @@ import {
   ChevronDown,
   ClipboardPaste,
   GripVertical,
-  ImagePlus,
   Images,
+  LoaderCircle,
   SlidersHorizontal,
-  Sparkles,
   Upload,
   X,
 } from "lucide-react";
@@ -59,6 +58,7 @@ import type {
   StudioGifQuote,
   StudioOutputFormat,
 } from "../types";
+import { StudioGlyph } from "./studio-glyph";
 import styles from "./workbench-composer.module.css";
 import { WorkbenchSizePanel } from "./workbench-size-panel";
 
@@ -439,7 +439,7 @@ export const WorkbenchComposer = forwardRef<HTMLTextAreaElement, WorkbenchCompos
                   onClick={() => fileInputRef.current?.click()}
                   className="flex w-full cursor-pointer flex-col items-center justify-center gap-1.5 py-4 text-center text-xs text-[var(--ink-soft)] transition hover:text-[var(--ink)]"
                 >
-                  <ImagePlus aria-hidden className="size-5 text-[var(--ink-soft)]/55" />
+                  <StudioGlyph mark="reference" className="size-5 text-[var(--ink-soft)]/55" />
                   <span>暂无参考图，可拖拽、粘贴或点击上传</span>
                   <span className="text-[11px] text-[var(--ink-soft)]/70">
                     放入参考图后将自动以图生图方式生成
@@ -517,7 +517,7 @@ export const WorkbenchComposer = forwardRef<HTMLTextAreaElement, WorkbenchCompos
                       aria-label="继续添加参考图"
                       className="flex aspect-square cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-[var(--line)] bg-white/60 text-[11px] font-medium text-[var(--ink-soft)] transition hover:border-[var(--accent)] hover:bg-white hover:text-[var(--accent)]"
                     >
-                      <ImagePlus aria-hidden className="size-4" />
+                      <StudioGlyph mark="reference" className="size-4" />
                       添加
                     </button>
                   )}
@@ -916,7 +916,11 @@ export const WorkbenchComposer = forwardRef<HTMLTextAreaElement, WorkbenchCompos
               isPending ? "disabled:cursor-wait" : "disabled:opacity-50",
             )}
           >
-            <Sparkles aria-hidden className={cn("size-4", isPending && "motion-safe:animate-spin")} />
+            {isPending ? (
+              <LoaderCircle aria-hidden className="size-4 motion-safe:animate-spin" />
+            ) : (
+              <StudioGlyph mark="expose" className="size-4" />
+            )}
             <span>{isPending ? "正在提交任务..." : "开始生成"}</span>
             <span className="rounded-full bg-white/15 px-2 py-0.5 text-[11px] font-medium">
               {gifSelected && !gifQuote ? "GIF 不可用" : providerMode === "custom" ? "免积分" : `${totalCreditCost} 积分`}

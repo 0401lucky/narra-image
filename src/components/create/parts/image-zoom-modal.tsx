@@ -1,12 +1,13 @@
 "use client";
 
 // 图片放大遮罩。完全独立的展示组件，无内部状态（除动画）。
-import { Download, ImagePlus, X } from "lucide-react";
+import { Download, X } from "lucide-react";
 import { AnimatePresence, motion } from "motion/react";
 import { MOTION_TRANSITION } from "@/lib/motion";
 import { useEffect } from "react";
 import { cn } from "@/lib/utils";
 import { useCanvasMobileViewport } from "../hooks/use-canvas-mobile-viewport";
+import { StudioGlyph } from "./studio-glyph";
 import styles from "./canvas-stage.module.css";
 
 type ImageZoomModalProps = {
@@ -105,7 +106,7 @@ export function ImageZoomModal({ src, meta, onClose, onDownload, onUseForEdit }:
                 }}
                 className="inline-flex cursor-pointer items-center gap-2 rounded-full bg-white px-6 py-3 text-sm font-medium text-black shadow-lg transition-all duration-200 ease-out hover:bg-[var(--accent)] hover:text-white hover:shadow-xl"
               >
-                <ImagePlus aria-hidden className="size-4" />
+                <StudioGlyph mark="reference" className="size-4" />
                 加入参考图
               </button>
             )}

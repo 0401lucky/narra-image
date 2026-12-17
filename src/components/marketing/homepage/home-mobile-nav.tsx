@@ -7,7 +7,7 @@ import { createPortal } from "react-dom";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { motion } from "motion/react";
-import { ArrowUpRight, Menu, X } from "lucide-react";
+import { Menu, X } from "lucide-react";
 
 import { LogoutButton } from "@/components/auth/logout-button";
 import { CheckInButton } from "@/components/benefits/check-in-button";
@@ -18,7 +18,8 @@ import { cn } from "@/lib/utils";
 import { GITHUB_URL, HOME_MOTION } from "./constants";
 import { GithubMark } from "./github-mark";
 import { useHomeMotion } from "./hooks/use-home-motion";
-import { useHomeNavDialog } from "./hooks/use-home-nav-dialog";
+import { NavNarraIcon } from "../nav-narra-icons";
+import { useMobileNavDialog } from "../hooks/use-mobile-nav-dialog";
 import type { HomeHeaderProps } from "./types";
 import styles from "./header.module.css";
 import homeStyles from "./homepage.module.css";
@@ -26,7 +27,7 @@ import homeStyles from "./homepage.module.css";
 export function HomeMobileNav({ currentUser, links, activeHref, checkInSummary }: HomeHeaderProps) {
   const [open, setOpen] = useState(false);
   const onClose = useCallback(() => setOpen(false), []);
-  const { triggerRef, dialogRef, portalRef } = useHomeNavDialog({ open, onClose });
+  const { triggerRef, dialogRef, portalRef } = useMobileNavDialog({ open, onClose });
   const motionState = useHomeMotion();
   const pathname = usePathname();
   const id = useId();
@@ -55,7 +56,7 @@ export function HomeMobileNav({ currentUser, links, activeHref, checkInSummary }
               <button type="button" onClick={onClose} className={styles.menuTrigger} aria-label="关闭导航菜单"><X aria-hidden /></button>
             </div>
             <nav className={styles.drawerLinks} aria-label="移动端主导航">
-              {links.map((link) => <Link key={link.href} href={link.href} prefetch={false} onClick={onClose} aria-current={(activeHref || pathname) === link.href ? "page" : undefined}><span>{link.label}</span><ArrowUpRight aria-hidden /></Link>)}
+              {links.map((link) => <Link key={link.href} href={link.href} prefetch={false} onClick={onClose} aria-current={(activeHref || pathname) === link.href ? "page" : undefined}><span>{link.label}</span><NavNarraIcon href={link.href} /></Link>)}
               <a href={GITHUB_URL} target="_blank" rel="noopener noreferrer" onClick={onClose}><span>GitHub 仓库</span><GithubMark /></a>
             </nav>
             {currentUser ? (

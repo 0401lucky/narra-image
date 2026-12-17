@@ -71,6 +71,7 @@ export function isGenerationItem(value: unknown): value is GenerationItem {
     && optional(value.durationMs, isNumber, true)
     && optional(value.durationSeconds, isNumber, true)
     && optional(value.providerChannelId, isIdentity, true)
+    && optional(value.unavailableSourceCount, (count) => isNumber(count) && Number.isInteger(count) && count >= 0)
     && optional(value.sourceImageUrl, isString, true)
     && optional(value.sourceImageUrls, (urls) => Array.isArray(urls) && urls.every(isString));
 }

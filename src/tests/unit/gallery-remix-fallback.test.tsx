@@ -62,7 +62,7 @@ function expectManualBranch(article: HTMLElement, viewer: typeof viewers[number]
   expect(explanation).toHaveTextContent("复制完整内容");
   expect(explanation).toHaveTextContent("手动粘贴");
   expect(explanation).toHaveTextContent("不会携带提示词");
-  expect(explanation).toHaveTextContent("手动切回「对话」粘贴");
+  expect(explanation).toHaveTextContent("手动切回「工作台」粘贴");
   expect(manual).toHaveAttribute("href", viewer.manualHref);
   expect(manual).toHaveAttribute("data-gallery-manual-create");
   expect(new URL(manual.getAttribute("href")!, "https://unit.invalid").search).toBe("");
@@ -120,7 +120,7 @@ describe.each(viewers)("bounded gallery remix for $viewer", (viewer) => {
     if (bytes <= 8192) {
       const direct = within(article).getByRole("link", { name: viewer.directLabel });
       expect(direct).toHaveAttribute("data-gallery-remix");
-      expect(direct).toHaveAttribute("href", viewer.authenticated ? target : "/login");
+      expect(direct).toHaveAttribute("href", viewer.authenticated ? target : "/login?remix=remix");
       expect(article.querySelector("[data-gallery-manual-create]")).toBeNull();
       expect(article.querySelector("[data-gallery-remix-fallback]")).toBeNull();
       if (viewer.authenticated) {
@@ -162,7 +162,7 @@ describe.each(viewers)("bounded gallery remix for $viewer", (viewer) => {
       expect(explanation).not.toHaveTextContent("请先缩短再粘贴");
     }
     if (!viewer.authenticated) {
-      expect(screen.getByText(/登录后请返回首页社区精选，重新选择作品/)).toBeInTheDocument();
+      expect(screen.getByText(GALLERY_MESSAGES.guestRemix)).toBeInTheDocument();
     }
     await user.click(copy);
     expect(write).toHaveBeenCalledTimes(1);

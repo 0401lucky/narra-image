@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   studioGenerations: vi.fn(),
   provider: vi.fn(),
   studio: vi.fn(),
+  remixWork: vi.fn(),
   stale: vi.fn(),
   redirect: vi.fn(),
   env: vi.fn(),
@@ -14,7 +15,7 @@ vi.mock("@/lib/server/current-user", () => ({ getCurrentUserRecord: mocks.user }
 vi.mock("@/lib/server/studio-generations", () => ({
   listStudioGenerations: mocks.studioGenerations,
 }));
-vi.mock("@/lib/db", () => ({ db: { savedProviderConfig: { findUnique: mocks.provider } } }));
+vi.mock("@/lib/db", () => ({ db: { savedProviderConfig: { findUnique: mocks.provider }, generationImage: { findFirst: mocks.remixWork } } }));
 vi.mock("@/lib/env", () => ({ getEnv: mocks.env }));
 vi.mock("@/lib/generation/job-refund", () => ({ failStalePendingGenerationJobs: mocks.stale }));
 vi.mock("@/lib/benefits/config", () => ({ getCheckInSummary: async () => ({ checkInReward: 50, checkedInToday: false }) }));
@@ -43,6 +44,7 @@ beforeEach(() => {
     oauthProvider: null,
   });
   mocks.provider.mockResolvedValue(null);
+  mocks.remixWork.mockResolvedValue(null);
   mocks.studio.mockReturnValue(null);
   mocks.studioGenerations.mockResolvedValue({
     generations: [conversationGeneration("initial_job")],
@@ -85,6 +87,47 @@ describe("create page workbench bootstrap", () => {
     expect(studioProps().initialGenerations).toEqual([]);
     expect(studioProps().initialHasMore).toBe(false);
     expect(studioProps().initialNextCursor).toBeNull();
+  });
+
+  it("offers only the currently public prompt fetched by ID, never the incoming draft query", async () => {
+    mocks.remixWork.mockResolvedValue({ job: { prompt: "  新的公开版本  " } });
+    render(await CreatePage({ searchParams: { remix: "work_1", prompt: "ignored" } }));
+    expect(mocks.remixWork).toHaveBeenCalledExactlyOnceWith({
+      where: { id: "work_1", showcaseStatus: "FEATURED", featuredAt: { not: null }, showPromptPublic: true },
+      select: { job: { select: { prompt: true } } },
+    });
+    expect(studioProps().initialPrompt).toBe("");
+    expect(studioProps().remixOffer).toEqual({ id: "work_1", prompt: "  新的公开版本  ", truncated: false });
+  });
+
+  it.each([null, { job: { prompt: "   " } }])("keeps unavailable and empty public prompts out of the editor", async (work) => {
+    mocks.remixWork.mockResolvedValue(work);
+    render(await CreatePage({ searchParams: { remix: "work_1" } }));
+    expect(studioProps().remixOffer).toEqual({ id: "work_1", prompt: null, truncated: false });
+    expect(studioProps().initialPrompt).toBe("");
+  });
+
+  it("offers bounded text with a warning without prepopulating the draft", async () => {
+    mocks.remixWork.mockResolvedValue({ job: { prompt: "a".repeat(8001) } });
+    render(await CreatePage({ searchParams: { remix: "work_1" } }));
+    expect(studioProps().remixOffer).toEqual({ id: "work_1", prompt: "a".repeat(8000), truncated: true });
+    expect(studioProps().initialPrompt).toBe("");
+  });
+
+  it("ignores malformed and duplicate intents without querying the work", async () => {
+    for (const remix of ["bad/id", ["a", "b"]]) {
+      render(await CreatePage({ searchParams: { remix, prompt: "ignored" } }));
+      expect(studioProps().initialPrompt).toBe("");
+      expect(studioProps().remixOffer).toBeUndefined();
+    }
+    expect(mocks.remixWork).not.toHaveBeenCalled();
+  });
+
+  it("preserves just the ID when a create intent requires authentication", async () => {
+    mocks.user.mockResolvedValue(null);
+    await expect(CreatePage({ searchParams: { remix: "work_1", prompt: "ignored" } })).rejects.toThrow("redirected");
+    expect(mocks.redirect).toHaveBeenCalledWith("/login?remix=work_1");
+    expect(mocks.remixWork).not.toHaveBeenCalled();
   });
 
   it("does not mask loader failures as an empty bootstrap", async () => {

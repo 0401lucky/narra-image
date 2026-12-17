@@ -5,6 +5,8 @@ import { db } from "@/lib/db";
 import { serializeUser } from "@/lib/prisma-mappers";
 import { getCurrentUserRecord } from "@/lib/server/current-user";
 import { getPublicTurnstileConfig } from "@/lib/auth/turnstile";
+import { GENERATION_PROMPT_MAX_LENGTH } from "@/lib/generation/limits";
+import { loginRemixHref, readRemixWorkId } from "@/lib/remix-intent";
 import { getEnv } from "@/lib/env";
 import { GeneratorStudio } from "@/components/create/generator-studio";
 import { SiteHeader } from "@/components/marketing/site-header";
@@ -19,14 +21,16 @@ type CreatePageProps = {
 };
 
 export default async function CreatePage({ searchParams }: CreatePageProps) {
+  const params = await searchParams;
+  const remixId = readRemixWorkId(params?.remix);
   const user = await getCurrentUserRecord();
   if (!user) {
-    redirect("/login");
+    redirect(loginRemixHref(remixId));
   }
 
   await failStalePendingGenerationJobs({ userId: user.id });
 
-  const [channels, checkInSummary, studioPage, savedProvider, turnstileConfig] = await Promise.all([
+  const [channels, checkInSummary, studioPage, savedProvider, turnstileConfig, remixWork] = await Promise.all([
     getActiveChannels(),
     getCheckInSummary(user.id),
     listStudioGenerations({ ownerId: user.id }),
@@ -42,12 +46,17 @@ export default async function CreatePage({ searchParams }: CreatePageProps) {
       },
     }),
     getPublicTurnstileConfig(),
+    // Treat every visitor, including the author, as a public viewer for this handoff.
+    remixId ? db.generationImage.findFirst({
+      where: { id: remixId, showcaseStatus: "FEATURED", featuredAt: { not: null }, showPromptPublic: true },
+      select: { job: { select: { prompt: true } } },
+    }) : null,
   ]);
 
   const currentUser = serializeUser(user);
-  const params = await searchParams;
+  const publicPrompt = remixWork?.job.prompt;
   const rawPrompt = Array.isArray(params?.prompt) ? params?.prompt[0] : params?.prompt;
-  const initialPrompt = typeof rawPrompt === "string" ? rawPrompt.slice(0, 8000) : "";
+  const initialPrompt = params?.remix === undefined && typeof rawPrompt === "string" ? rawPrompt.slice(0, GENERATION_PROMPT_MAX_LENGTH) : "";
   const env = getEnv();
   const serializedChannels = channels.map((ch) => ({
     gifModels: env.WORKER_CONTRACTS_V1_ENABLED ? ch.gifModels : [],
@@ -71,6 +80,11 @@ export default async function CreatePage({ searchParams }: CreatePageProps) {
           checkInSummary={checkInSummary}
           currentUser={currentUser}
           initialPrompt={initialPrompt}
+          remixOffer={remixId ? {
+            id: remixId,
+            prompt: publicPrompt?.trim() ? publicPrompt.slice(0, GENERATION_PROMPT_MAX_LENGTH) : null,
+            truncated: (publicPrompt?.length ?? 0) > GENERATION_PROMPT_MAX_LENGTH,
+          } : undefined}
           initialGenerations={studioPage.generations}
           initialHasMore={studioPage.hasMore}
           initialNextCursor={studioPage.nextCursor}

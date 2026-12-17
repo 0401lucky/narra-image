@@ -5,6 +5,7 @@ import { AuthForm } from "@/components/marketing/auth-form";
 import { AuthShell } from "@/components/marketing/auth-shell";
 import { getEnabledOAuthProviders } from "@/lib/auth/oauth-config";
 import { getPublicTurnstileConfig } from "@/lib/auth/turnstile";
+import { postLoginHref, readRemixWorkId } from "@/lib/remix-intent";
 import { fromPrismaRole } from "@/lib/prisma-mappers";
 import { getCurrentUserRecord } from "@/lib/server/current-user";
 import { getLoginCoverDisplayConfig } from "@/lib/server/login-cover";
@@ -15,16 +16,17 @@ export const dynamic = "force-dynamic";
 type LoginPageProps = {
   searchParams?: Promise<{
     error?: string;
+    remix?: string | string[];
   }>;
 };
 
 export default async function LoginPage({ searchParams }: LoginPageProps) {
-  const user = await getCurrentUserRecord();
+  const [user, resolvedParams] = await Promise.all([getCurrentUserRecord(), searchParams]);
+  const remixWorkId = readRemixWorkId(resolvedParams?.remix);
   if (user) {
-    redirect(fromPrismaRole(user.role) === "admin" ? "/admin" : "/create");
+    redirect(postLoginHref(fromPrismaRole(user.role), remixWorkId));
   }
 
-  const resolvedParams = searchParams ? await searchParams : undefined;
   const oauthError =
     typeof resolvedParams?.error === "string" ? resolvedParams.error : null;
 
@@ -54,7 +56,9 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
     <AuthShell
       eyebrow="Secure Access"
       title="Welcome Back"
-      description="使用你的账户继续进入 Narra Image 创作台。我们会自动同步积分与作品。"
+      description={remixWorkId
+        ? "登录后回到创作台，确认是否使用这件作品仍公开的提示词。不会自动生成或扣分。"
+        : "使用你的账户继续进入 Narra Image 创作台。我们会自动同步积分与作品。"}
       cover={cover}
       coverImageUrl={coverImageUrl}
       coverCaption="Featured Vision"
@@ -73,6 +77,7 @@ export default async function LoginPage({ searchParams }: LoginPageProps) {
     >
       <AuthForm
         mode="login"
+        remixWorkId={remixWorkId}
         oauthProviders={oauthProviders}
         oauthError={oauthError}
         turnstile={{

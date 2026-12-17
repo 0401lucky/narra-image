@@ -133,15 +133,17 @@ describe("homepage header variant and account behavior", () => {
     expect(screen.getByRole("button", { name: "打开导航菜单" }).parentElement).toHaveClass("lg:hidden");
   });
 
-  it("portals the home dialog outside ancestors, traps keyboard focus and returns focus/scroll on Escape", async () => {
+  it.each(["home", "default"] as const)("%s nav: isolates background, traps keyboard focus and restores focus/scroll", async (variant) => {
     const keyboard = userEvent.setup();
     document.body.style.overflow = "auto";
-    const { container } = render(<HomeMotionProvider><MobileNav variant="home" currentUser={null} links={[{ href: "/", label: "首页" }, { href: "/create", label: "创作台" }]} checkInSummary={null} /></HomeMotionProvider>);
+    const { container } = render(<HomeMotionProvider><MobileNav variant={variant} currentUser={null} links={[{ href: "/", label: "首页" }, { href: "/create", label: "创作台" }]} checkInSummary={null} /></HomeMotionProvider>);
     const trigger = screen.getByRole("button", { name: "打开导航菜单" });
     fireEvent.click(trigger);
     const dialog = screen.getByRole("dialog", { name: /导航菜单/ });
-    expect(dialog.closest("[data-home-nav-portal]")?.parentElement).toBe(document.body);
-    expect(container.querySelector("[data-home-nav-portal]")).toBeNull();
+    const portalSelector = variant === "home" ? "[data-home-nav-portal]" : "[data-default-nav-portal]";
+    expect(dialog.closest(portalSelector)?.parentElement).toBe(document.body);
+    expect(container.querySelector(portalSelector)).toBeNull();
+    expect(trigger).toHaveAttribute("aria-controls", dialog.id);
     expect(container).toHaveAttribute("inert");
     expect(document.body.style.overflow).toBe("hidden");
     const close = screen.getByRole("button", { name: "关闭导航菜单" });
@@ -173,13 +175,13 @@ describe("homepage header variant and account behavior", () => {
     outside.remove();
   });
 
-  it("closes the mobile portal at the desktop breakpoint without clearing preexisting inert state", () => {
+  it.each(["home", "default"] as const)("%s nav: crossing the desktop breakpoint releases the page lock and preserves existing inert state", (variant) => {
     const alreadyInert = document.createElement("div");
     alreadyInert.setAttribute("inert", "existing");
     document.body.append(alreadyInert);
     try {
       document.body.style.overflow = "auto";
-      const { container } = render(<MobileNav variant="home" currentUser={null} links={[{ href: "/", label: "首页" }]} checkInSummary={null} />);
+      const { container } = render(<MobileNav variant={variant} currentUser={null} links={[{ href: "/", label: "首页" }]} checkInSummary={null} />);
       const trigger = screen.getByRole("button", { name: "打开导航菜单" });
       fireEvent.click(trigger);
       expect(screen.getByRole("dialog")).toBeInTheDocument();

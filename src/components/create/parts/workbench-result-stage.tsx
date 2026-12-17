@@ -5,11 +5,8 @@ import {
   AlertTriangle,
   Clock3,
   Download,
-  ImagePlus,
   RotateCcw,
   Ruler,
-  SlidersHorizontal,
-  Sparkles,
   X,
 } from "lucide-react";
 import { useEffect, useState, type RefObject } from "react";
@@ -27,6 +24,7 @@ import {
   getImageDimensionLabel,
   getImageRatioLabel,
 } from "../utils";
+import { StudioGlyph } from "./studio-glyph";
 import { WorkbenchResultMedia } from "./workbench-result-media";
 import styles from "./workbench-result-stage.module.css";
 
@@ -175,7 +173,7 @@ export function WorkbenchResultStage({
               onClick={() => onReuseConfig(record)}
               className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[var(--line)] bg-white/85 px-3 py-1.5 text-xs font-semibold text-[var(--ink)] shadow-2xs transition hover:border-[var(--accent)] hover:text-[var(--accent)]"
             >
-              <SlidersHorizontal aria-hidden className="size-3.5" />
+              <StudioGlyph mark="reuse" className="size-3.5" />
               复用参数
             </button>
             {pending && (
@@ -211,7 +209,7 @@ export function WorkbenchResultStage({
         {!record ? (
           <div className="motion-fade-up mx-auto flex h-full max-w-md flex-col items-center justify-center text-center">
             <div className="mb-4 flex size-16 items-center justify-center rounded-3xl border border-[var(--line)] bg-[#fffaf2] shadow-[0_14px_30px_rgba(84,52,29,0.08)]">
-              <Sparkles aria-hidden className="size-7 text-[var(--accent)]" />
+              <StudioGlyph mark="expose" className="size-7 text-[var(--accent)]" />
             </div>
             <h3 className="text-base font-semibold text-[var(--ink)]">准备好开始创作了吗</h3>
             <p className="mt-2 text-xs leading-relaxed text-[var(--ink-soft)]">
@@ -255,7 +253,7 @@ export function WorkbenchResultStage({
                 onClick={() => onReuseConfig(record)}
                 className="inline-flex cursor-pointer items-center gap-1.5 rounded-xl border border-[var(--line)] bg-white px-3.5 py-2 text-xs font-semibold text-[var(--ink)] transition hover:border-[var(--accent)] hover:text-[var(--accent)]"
               >
-                <SlidersHorizontal aria-hidden className="size-3.5" />
+                <StudioGlyph mark="reuse" className="size-3.5" />
                 复用参数修改
               </button>
             </div>
@@ -332,7 +330,7 @@ export function WorkbenchResultStage({
                           onClick={() => onAddToReference(image.url)}
                           className="inline-flex flex-auto cursor-pointer whitespace-nowrap items-center justify-center gap-1.5 rounded-xl border border-[var(--line)] bg-[#f4ebde] px-2.5 py-1.5 text-xs font-semibold text-[var(--ink)] transition hover:border-[var(--accent)] hover:bg-[#fff4e8] hover:text-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-45"
                         >
-                          <ImagePlus aria-hidden className="size-3.5" />
+                          <StudioGlyph mark="reference" className="size-3.5" />
                           <span className={styles.referenceText}>加入参考图</span>
                         </button>
                         <button
