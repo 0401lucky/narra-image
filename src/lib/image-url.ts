@@ -1,3 +1,4 @@
+import { FEATURED_IMAGE_WIDTHS } from "@/lib/featured-media-widths";
 import { getPublicEnv } from "@/lib/public-env";
 
 /**
@@ -51,7 +52,25 @@ function getOptimizerBypassHosts() {
     : DEFAULT_OPTIMIZER_BYPASS_HOSTS;
 }
 
+// Local media endpoints re-check visibility (or the caller's session)
+// on each request. Do not put them behind the shared Next optimizer.
+const FEATURED_IMAGE = /^\/api\/works\/[^/?]+\/image\?v=[a-f0-9]{64}$/;
+const FEATURED_AVATAR = /^\/api\/(?:avatars\/[^/?]+|me\/avatar)\?v=[a-f0-9]{64}(?:&video=1)?$/;
+
+// A legacy data URL already represented the original at zoom/detail size.
+// Keep that fidelity, including animation, but only download it on demand.
+export function getDetailImageUrl(src: string) {
+  return FEATURED_IMAGE.test(src) ? src : getThumbUrl(src, 1920, 90);
+}
+
+function resolveThumbWidth(src: string, width: number) {
+  if (!FEATURED_IMAGE.test(src)) return resolveAllowedImageWidth(width);
+  return FEATURED_IMAGE_WIDTHS.find((candidate) => candidate >= width)
+    ?? FEATURED_IMAGE_WIDTHS[FEATURED_IMAGE_WIDTHS.length - 1];
+}
+
 function shouldBypassOptimizer(src: string) {
+  if (FEATURED_AVATAR.test(src)) return true;
   try {
     const url = new URL(src);
     return getOptimizerBypassHosts().includes(url.hostname.toLowerCase());
@@ -75,7 +94,8 @@ export function getThumbUrl(
   // 对这些域名直接使用原图 URL，避免创作台结果图变成破图。
   if (shouldBypassOptimizer(imageSrc)) return imageSrc;
 
-  const safeWidth = resolveAllowedImageWidth(width);
+  const safeWidth = resolveThumbWidth(imageSrc, width);
+  if (FEATURED_IMAGE.test(imageSrc)) return `${imageSrc}&thumb=${safeWidth}`;
   const params = new URLSearchParams({
     url: imageSrc,
     w: String(safeWidth),
@@ -99,6 +119,6 @@ export function getThumbSrcSet(
   if (!src) return "";
   if (src.startsWith("data:") || src.startsWith("blob:")) return "";
   if (shouldBypassOptimizer(src)) return "";
-  const uniqueWidths = [...new Set(widths.map(resolveAllowedImageWidth))];
+  const uniqueWidths = [...new Set(widths.map((width) => resolveThumbWidth(src, width)))];
   return uniqueWidths.map((w) => `${getThumbUrl(src, w, quality)} ${w}w`).join(", ");
 }

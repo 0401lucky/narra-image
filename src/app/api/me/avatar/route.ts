@@ -7,9 +7,13 @@ import { getEnv } from "@/lib/env";
 import { serializeUser } from "@/lib/prisma-mappers";
 import { getCurrentUserRecord } from "@/lib/server/current-user";
 import { jsonError, jsonOk, getErrorMessage } from "@/lib/server/http";
+import { MAX_AVATAR_BYTES, serveInlineMedia } from "@/lib/server/inline-media";
+
+export function GET(request: Request) {
+  return serveInlineMedia(request, { kind: "self" });
+}
 
 const ALLOWED_TYPES = ["image/jpeg", "image/png", "image/webp"];
-const MAX_SIZE = 2 * 1024 * 1024; // 2MB
 
 function createS3Client() {
   const env = getEnv();
@@ -50,7 +54,7 @@ export async function POST(request: Request) {
       return jsonError("头像仅支持 JPG、PNG、WebP 格式");
     }
 
-    if (file.size > MAX_SIZE) {
+    if (file.size > MAX_AVATAR_BYTES) {
       return jsonError("头像文件大小不能超过 2MB");
     }
 

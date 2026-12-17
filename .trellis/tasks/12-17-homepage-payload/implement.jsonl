@@ -1,0 +1,4 @@
+{"file":".trellis/spec/frontend/public-work-data.md","reason":"公开、私密、清理与提示词授权"}
+{"file":".trellis/spec/frontend/homepage-interactions.md","reason":"保留列表播放及独立显示、放大、详情交互"}
+{"file":".trellis/spec/frontend/quality-guidelines.md","reason":"生产构建、浏览器与回归验收"}
+{"file":".trellis/spec/operations/image-storage.md","reason":"兼容历史存储及受管理文件"}

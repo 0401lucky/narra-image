@@ -9,7 +9,7 @@ import { MOTION_TRANSITION } from "@/lib/motion";
 import { X } from "lucide-react";
 
 import { containDialogFocus } from "@/components/ui/dialog-focus";
-import { getThumbUrl } from "@/lib/image-url";
+import { getDetailImageUrl } from "@/lib/image-url";
 
 type ImageLightboxProps = {
   alt?: string;
@@ -34,7 +34,7 @@ export function ImageLightbox({
   returnFocus,
   src,
 }: ImageLightboxProps) {
-  const displaySrc = rawSrc ? src : getThumbUrl(src, 1920, 90);
+  const displaySrc = rawSrc ? src : getDetailImageUrl(src);
   const dialogRef = useRef<HTMLDivElement>(null);
   const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const [isMounted, setIsMounted] = useState(false);

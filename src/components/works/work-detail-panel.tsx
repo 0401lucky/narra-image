@@ -8,7 +8,7 @@ import { Download, Expand, FileText } from "lucide-react";
 
 import type { SerializedPublicWorkDetail, SerializedWork } from "@/lib/prisma-mappers";
 import { buildPromptPreview } from "@/lib/prompt-preview";
-import { getThumbUrl } from "@/lib/image-url";
+import { getDetailImageUrl } from "@/lib/image-url";
 import { isImageAvailable } from "@/lib/storage/image-availability";
 import { useLocalTime } from "@/components/ui/use-local-time";
 import { ImageUnavailable } from "@/components/ui/image-unavailable";
@@ -60,7 +60,7 @@ export function WorkDetailPanel({
     showPromptPublic: work.showPromptPublic,
   });
   const promptPreview = buildPromptPreview(work.prompt ?? "", 150);
-  const displayImageUrl = getThumbUrl(work.url, 1920, 90);
+  const displayImageUrl = getDetailImageUrl(work.url);
   const imageAvailable = isImageAvailable(work.availability);
 
   return (

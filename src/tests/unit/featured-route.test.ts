@@ -13,8 +13,8 @@ vi.mock("@/lib/server/works", () => ({
   listFeaturedWorksPage: mockListFeaturedWorksPage,
 }));
 
-vi.mock("@/lib/server/current-user", () => ({
-  getCurrentUserRecord: vi.fn(async () => null),
+vi.mock("@/lib/server/featured-viewer", () => ({
+  getFeaturedViewerIdentity: vi.fn(async () => null),
 }));
 
 import { GET } from "@/app/api/works/featured/route";

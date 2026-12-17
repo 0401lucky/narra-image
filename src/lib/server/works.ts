@@ -3,14 +3,13 @@ import "server-only";
 import { Prisma, ShowcaseStatus } from "@prisma/client";
 
 import { db } from "@/lib/db";
+import { getFeaturedMedia, mediaReference, resolveMediaReference, type MediaReference } from "@/lib/server/featured-media";
 import { imageAvailabilityInclude } from "@/lib/storage/image-availability";
 import {
   serializeAdminWork,
   serializeFeaturedVideo,
   serializeFeaturedWork,
   serializeWork,
-  type FeaturedVideoRecord,
-  type FeaturedWorkRecord,
   type SerializedWork,
 } from "@/lib/prisma-mappers";
 
@@ -234,6 +233,28 @@ export function isFeaturedWorksCursor(value: string): boolean {
   return encodeFeaturedWorksCursor({ featuredAt: new Date(cursor.featuredAt).toISOString(), id: cursor.id }) === value;
 }
 
+// Limit both the DB read and the DTO. No raw avatar, review metadata,
+// negative prompt or storage fields belong in a gallery-card query.
+function featuredSelect(viewerId?: string | null) {
+  return {
+    id: true,
+    featuredAt: true,
+    showPromptPublic: true,
+    job: {
+      select: {
+        model: true,
+        prompt: true,
+        size: true,
+        user: { select: { id: true, nickname: true } },
+      },
+    },
+    _count: { select: { likes: true } },
+    ...(viewerId
+      ? { likes: { where: { userId: viewerId }, select: { userId: true }, take: 1 } }
+      : {}),
+  } as const;
+}
+
 export async function listFeaturedWorksPage(
   options: ListFeaturedWorksPageOptions = {},
 ): Promise<FeaturedWorksPage> {
@@ -264,45 +285,10 @@ export async function listFeaturedWorksPage(
           }
         : {}),
     },
-    include: {
-      ...workBaseInclude,
-      _count: {
-        select: {
-          likes: true,
-        },
-      },
-      job: {
-        select: {
-          createdAt: true,
-          id: true,
-          model: true,
-          negativePrompt: true,
-          prompt: true,
-          size: true,
-          status: true,
-          user: {
-            select: {
-              avatarUrl: true,
-              id: true,
-              nickname: true,
-            },
-          },
-          userId: true,
-        },
-      },
-      ...(options.viewerId
-        ? {
-            likes: {
-              where: {
-                userId: options.viewerId,
-              },
-              select: {
-                userId: true,
-              },
-              take: 1,
-            },
-          }
-        : {}),
+    select: {
+      ...featuredSelect(options.viewerId),
+      mediaAssetId: true,
+      ...imageAvailabilityInclude,
     },
     orderBy: [
       {
@@ -326,11 +312,47 @@ export async function listFeaturedWorksPage(
         })
       : null;
 
+  const { avatars, images } = await getFeaturedMedia(db, pageItems, "image");
   return {
     hasMore,
-    items: pageItems.map((w) => serializeFeaturedWork(w as unknown as FeaturedWorkRecord)),
+    items: pageItems.flatMap((work) => {
+      const url = images.get(work.id);
+      // An unmanaged row may have been removed, withdrawn or migrated
+      // between the two reads. Never fall back to a stale URL in that case.
+      if (!work.mediaAssetId && url === undefined) return [];
+      const { user } = work.job;
+      return serializeFeaturedWork({
+        ...work,
+        url: url ?? "",
+        job: { ...work.job, user: { ...user, avatarUrl: avatars.get(user.id) ?? null } },
+      });
+    }),
     nextCursor,
   };
+}
+
+// Keep the existing author mutation DTO untouched. The detail page checks
+// canViewWorkDetail on metadata before asking for a legacy media reference.
+export async function getWorkDetailMetadata(id: string) {
+  return db.generationImage.findUnique({
+    where: { id },
+    include: workBaseInclude,
+    omit: { url: true },
+  });
+}
+
+export async function presentWorkDetail(work: NonNullable<Awaited<ReturnType<typeof getWorkDetailMetadata>>>) {
+  if (work.mediaAssetId) return serializeWork({ ...work, url: "" });
+  const [row] = await db.$queryRaw<{ media: MediaReference }[]>(Prisma.sql`
+    SELECT ${mediaReference(Prisma.sql`url`)} AS media FROM "GenerationImage"
+    WHERE id = ${work.id} AND "mediaAssetId" IS NULL
+      AND "showcaseStatus" = ${work.showcaseStatus}::"ShowcaseStatus"
+      AND "showPromptPublic" = ${work.showPromptPublic}
+  `);
+  if (!row) return null;
+  const url = resolveMediaReference(row.media, `/api/works/${encodeURIComponent(work.id)}/image`);
+  const detail = serializeWork({ ...work, url: url ?? "" });
+  return url ? detail : { ...detail, availability: "unavailable" as const };
 }
 
 export async function getWorkById(id: string) {
@@ -366,33 +388,6 @@ export async function getWorkMutationTarget(id: string) {
   });
 }
 
-const videoFeaturedInclude = {
-  job: {
-    select: {
-      createdAt: true,
-      id: true,
-      model: true,
-      negativePrompt: true,
-      prompt: true,
-      size: true,
-      status: true,
-      user: {
-        select: {
-          avatarUrl: true,
-          id: true,
-          nickname: true,
-        },
-      },
-      userId: true,
-    },
-  },
-  _count: {
-    select: {
-      likes: true,
-    },
-  },
-};
-
 export type FeaturedVideosPage = {
   hasMore: boolean;
   items: ReturnType<typeof serializeFeaturedVideo>[];
@@ -420,11 +415,11 @@ export async function listFeaturedVideosPage(
           }
         : {}),
     },
-    include: {
-      ...videoFeaturedInclude,
-      ...(options.viewerId
-        ? { likes: { where: { userId: options.viewerId }, select: { userId: true }, take: 1 } }
-        : {}),
+    select: {
+      ...featuredSelect(options.viewerId),
+      durationSeconds: true,
+      posterUrl: true,
+      url: true,
     },
     orderBy: [{ featuredAt: "desc" }, { id: "desc" }],
     take: limit + 1,
@@ -438,9 +433,16 @@ export async function listFeaturedVideosPage(
       ? encodeFeaturedWorksCursor({ featuredAt: last.featuredAt.toISOString(), id: last.id })
       : null;
 
+  const { avatars } = await getFeaturedMedia(db, pageItems, "video");
   return {
     hasMore,
-    items: pageItems.map((v) => serializeFeaturedVideo(v as unknown as FeaturedVideoRecord)),
+    items: pageItems.map((video) => {
+      const { user } = video.job;
+      return serializeFeaturedVideo({
+        ...video,
+        job: { ...video.job, user: { ...user, avatarUrl: avatars.get(user.id) ?? null } },
+      });
+    }),
     nextCursor,
   };
 }

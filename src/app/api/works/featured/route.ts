@@ -1,7 +1,7 @@
 import { unstable_cache } from "next/cache";
 
 import { listFeaturedVideosPage, listFeaturedWorksPage } from "@/lib/server/works";
-import { getCurrentUserRecord } from "@/lib/server/current-user";
+import { getFeaturedViewerIdentity } from "@/lib/server/featured-viewer";
 
 function parseLimit(value: string | null) {
   const limit = Number.parseInt(value ?? "", 10);
@@ -14,20 +14,20 @@ function parseLimit(value: string | null) {
 const getAnonymousFeaturedPage = unstable_cache(
   async (cursor: string | null, limit: number) =>
     listFeaturedWorksPage({ cursor, limit }),
-  ["featured-api-anonymous"],
+  ["featured-api-anonymous-media-v2"],
   { revalidate: 60, tags: ["featured-works"] },
 );
 
 const getAnonymousFeaturedVideoPage = unstable_cache(
   async (cursor: string | null, limit: number) =>
     listFeaturedVideosPage({ cursor, limit }),
-  ["featured-api-anonymous-video"],
+  ["featured-api-anonymous-video-media-v2"],
   { revalidate: 60, tags: ["featured-works"] },
 );
 
 export async function GET(request: Request) {
   const { searchParams } = new URL(request.url);
-  const user = await getCurrentUserRecord();
+  const user = await getFeaturedViewerIdentity();
   const cursor = searchParams.get("cursor");
   const limit = parseLimit(searchParams.get("limit"));
 
