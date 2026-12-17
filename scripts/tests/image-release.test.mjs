@@ -421,10 +421,21 @@ test("only the read-only E2E job builds the two fixed candidates, then hands off
 test("workflow publication uses all verification jobs, trusted refs, minimal permissions and immutable tags", async () => {
   const workflow = await readFile(new URL("../../.github/workflows/verify.yml", import.meta.url), "utf8");
   assert.match(workflow, /permissions:\s*\n  contents: read\s*\n\s*jobs:/);
-  const publish = workflow.split("  publish-images:")[1]; assert(publish);
+  const [publish, sign] = workflow.split("  publish-images:")[1].split("\n  sign-app:");
+  assert(publish && sign);
   for (const expected of ["needs: [verify-ci, verify-migrations, verify-e2e]", "github.event_name == 'push'", "github.ref == 'refs/heads/main'", "github.repository == '0401lucky/narra-image'", "packages: write", "cancel-in-progress: false", "ref: ${{ github.sha }}", "persist-credentials: false"]) assert(publish.includes(expected), expected);
   assert.doesNotMatch(workflow, /pull_request_target|workflow_run|always\(\)|continue-on-error/);
-  assert.equal(workflow.match(/packages: write/g).length, 1);
+  assert.equal(workflow.match(/packages: write/g).length, 2);
+  assert.equal(workflow.match(/id-token: write/g).length, 1);
+  for (const field of [
+    "needs: publish-images", "github.event_name == 'push'", "github.ref == 'refs/heads/main'",
+    "github.repository == '0401lucky/narra-image'", "packages: write", "id-token: write",
+    "needs.publish-images.outputs.app_digest", "sha256sum -c -", "narra-image-app@$DIGEST",
+    'cosign sign --yes "$image"', "--certificate-github-workflow-sha", "--certificate-github-workflow-trigger push",
+  ]) assert(sign.includes(field), field);
+  assert.doesNotMatch(sign, /checkout|:latest|contents: write/);
+  assert.match(sign, /uses: docker\/login-action@[a-f0-9]{40}/);
+  assert.match(publish, /app_digest: \$\{\{ steps.push.outputs.app_digest \|\| steps.release.outputs.app_digest \}\}/);
   assert.doesNotMatch(publish, /:latest|buildx|build-push-action|docker build|run-id:|github-token:|pattern:/);
   assert.equal(publish.match(/uses: [^\n]+@[a-f0-9]{40}/g).length, 4);
   assert(publish.includes("RELEASE_GATE_RESULTS: ${{ toJSON(needs) }}"));

@@ -39,8 +39,20 @@ Node.js 公告更换运行时。
 
 镜像发布附加在现有 `verify` 工作流中，仅 `0401lucky/narra-image` 的 main push 且
 三个验证 job 全部成功时运行。PR、fork、失败或跳过验证都不能发布。构建目标是
-`linux/amd64`。GitHub job token 仅在发布 job 具有
-packages write 权限，不需要维护 Docker Hub/PAT secret。
+`linux/amd64`。GitHub job token 仅在发布和签名 job 具有 packages write 权限，
+不需要维护 Docker Hub/PAT secret。
+
+#### Embedded 主机可选的拉取部署
+
+发布成功后，独立的 `sign-app` job 使用 GitHub OIDC 和 Cosign 对 App digest 签名，
+不检出源码。签名会公开记录在 Sigstore 透明日志中。只有这个 job 需要 id-token write。
+独立 Worker 不在该签名范围内。签名失败时，即使 GHCR 已有新标签，拉取部署也必须停止。
+
+主机侧独立管理定时器和部署策略，不从镜像或工作区下载执行部署脚本。只接受当前受保护
+main 上成功完成的 verify push，校验固定仓库、工作流、触发方式、提交和 App digest。
+从正在运行的版本累计比较变更，数据库、环境、存储、工作流及部署配置变动转人工处理。
+仅更新 Embedded 应用服务，保留数据库及挂载。备份、任务空闲检查、就绪探针和回滚
+预检仍然适用。单实例替换会短暂中断服务。未配置主机侧定时器的部署不受影响。
 
 `verify-e2e` 使用 Buildx 为本次提交构建 App 和 Worker，分别输出 Docker 归档。
 先计算 SHA-256，加载并核对镜像身份，再在同一台 runner 上分三组验证所有场景。
