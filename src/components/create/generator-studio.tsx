@@ -2,7 +2,7 @@
 
 // 创作台容器组件：三栏生图工作台（左生成记录 · 中参数工作台 · 右生成结果）+ 画布模式共存。
 // 仅负责状态编排、请求生命周期与子组件接线；UI 区块与状态逻辑拆分在同目录 hooks / parts / utils / size-controls 下。
-import { History, Image as ImageIcon, SlidersHorizontal } from "lucide-react";
+import { Image as ImageIcon, SlidersHorizontal } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ClipboardEvent } from "react";
 import { useRouter } from "next/navigation";
 import dynamic from "next/dynamic";
@@ -36,9 +36,11 @@ import { useStudioJobs } from "./hooks/use-studio-jobs";
 import { useStudioMode, type StudioMode } from "./hooks/use-studio-mode";
 import { useWorkbenchHistoryMotion } from "./hooks/use-workbench-history-motion";
 import { useWorkbenchRecords } from "./hooks/use-workbench-records";
+import { GalleryRemixNotice, type GalleryRemixOffer } from "./parts/gallery-remix-notice";
 import { CanvasLazyPane } from "./parts/canvas-lazy-pane";
 import { CanvasRuntimeDialog } from "./parts/canvas-runtime-dialog";
 import type { CanvasNodeTarget } from "./parts/canvas-stage";
+import { StudioGlyph } from "./parts/studio-glyph";
 import { StudioModeSwitch } from "./parts/studio-mode-switch";
 import { WorkbenchComposer } from "./parts/workbench-composer";
 import { WorkbenchHistoryRail } from "./parts/workbench-history-rail";
@@ -96,6 +98,7 @@ type GeneratorStudioProps = {
   initialHasMore?: boolean;
   initialNextCursor?: string | null;
   initialPrompt?: string;
+  remixOffer?: GalleryRemixOffer;
   channels?: ChannelInfo[];
   savedProvider?: SavedProviderInfo | null;
   turnstile?: StudioTurnstile | null;
@@ -180,6 +183,7 @@ function StudioWorkspace({
   initialHasMore = false,
   initialNextCursor = null,
   initialPrompt = "",
+  remixOffer,
   channels = EMPTY_CHANNELS,
   savedProvider = null,
   turnstile = null,
@@ -848,8 +852,11 @@ function StudioWorkspace({
       setError(GIF_UNAVAILABLE);
       return;
     }
-    if (target.outputFormat === "gif" && target.generationType === "image_to_image" && !getGenerationSourceImageUrls(target).length) {
-      setError("原记录的参考图不可用，请复用参数后重新添加参考图。");
+    const availableSources = getGenerationSourceImageUrls(target);
+    if (target.generationType === "image_to_image" && (!availableSources.length || (target.unavailableSourceCount ?? 0) > 0)) {
+      setError(availableSources.length
+        ? "部分参考图不可用，未重新生成。点「复用参数」后补齐参考图。"
+        : "原参考图不可用，未重新生成。点「复用参数」后添加参考图。");
       return;
     }
     if (needsTurnstile && !challengeRef.current.token) {
@@ -865,7 +872,6 @@ function StudioWorkspace({
     }
 
     const config = toReusableGenerationConfig(target, channels.map((ch) => ch.id));
-    const availableSources = getGenerationSourceImageUrls(target);
     const retryGenerationType = availableSources.length > 0 ? "image_to_image" : "text_to_image";
     const retryChannelId = config.channelId ?? selectedChannelId;
     const retryChannel = channels.find((ch) => ch.id === retryChannelId) ?? selectedChannel;
@@ -993,6 +999,8 @@ function StudioWorkspace({
     setError(null);
     if (generation.generationType === "image_to_image" && config.sourceImageUrls.length === 0) {
       setClipboardNotice("原记录的参考图已清理或不可用，已为你回填提示词与其余参数");
+    } else if ((generation.unavailableSourceCount ?? 0) > 0) {
+      setClipboardNotice(`已保留可用参考图和参数，还有 ${generation.unavailableSourceCount} 张参考图不可用，请补齐后再生成。`);
     } else {
       setClipboardNotice(null);
     }
@@ -1075,6 +1083,20 @@ function StudioWorkspace({
 
   return (
     <div className="relative flex h-full w-full flex-col overflow-hidden bg-[linear-gradient(180deg,#faf6ef_0%,#f2e9dc_100%)]">
+      {remixOffer && (
+        <GalleryRemixNotice
+          key={remixOffer.id}
+          offer={remixOffer}
+          hasDraft={prompt.length > 0}
+          fromCanvas={mode === "canvas"}
+          onApply={(text) => {
+            if (mode === "canvas") handleModeChange("conversation");
+            setPrompt(text);
+            setMobileTab("workbench");
+            requestAnimationFrame(() => promptTextareaRef.current?.focus());
+          }}
+        />
+      )}
       {canvasEnabled && <StudioModeSwitch mode={mode} onChange={handleModeChange} />}
 
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
@@ -1121,7 +1143,7 @@ function StudioWorkspace({
                 }}
                 className="inline-flex min-h-11 cursor-pointer items-center gap-1.5 rounded-xl border border-[var(--line)] bg-white px-2.5 py-1.5 text-xs font-semibold text-[var(--ink)] shadow-2xs"
               >
-                <History aria-hidden className="size-3.5 text-[var(--accent)]" />
+                <StudioGlyph mark="history" className="size-3.5 text-[var(--accent)]" />
                 记录 ({records.length})
               </button>
 

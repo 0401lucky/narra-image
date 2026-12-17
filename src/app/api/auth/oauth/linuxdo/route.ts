@@ -8,6 +8,7 @@ import {
   getLinuxDoConfig,
 } from "@/lib/auth/linuxdo-oauth";
 import { getEnv } from "@/lib/env";
+import { readRemixWorkId } from "@/lib/remix-intent";
 
 const OAUTH_STATE_COOKIE = "linuxdo_oauth_state";
 const OAUTH_INVITE_COOKIE = "linuxdo_invite_code";
@@ -21,6 +22,8 @@ export async function GET(request: Request) {
 
   const url = new URL(request.url);
   const inviteCode = url.searchParams.get("inviteCode")?.trim() || "";
+  const remixParams = url.searchParams.getAll("remix");
+  const remixWorkId = remixParams.length === 1 ? readRemixWorkId(remixParams[0]) : null;
 
   const state = randomUUID();
   const redirectUri = getLinuxDoCallbackUrl();
@@ -28,9 +31,9 @@ export async function GET(request: Request) {
 
   const response = NextResponse.redirect(authorizeUrl);
 
-  // 存储 state 到 cookie 防 CSRF
+  // Keep the optional work ID bound to this local transaction, never in the external authorize URL.
   const cookieStore = await cookies();
-  cookieStore.set(OAUTH_STATE_COOKIE, state, {
+  cookieStore.set(OAUTH_STATE_COOKIE, remixWorkId ? `${state}:${remixWorkId}` : state, {
     httpOnly: true,
     maxAge: 300, // 5 分钟有效
     path: "/",

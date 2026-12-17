@@ -110,7 +110,7 @@ describe("live editorial gallery", () => {
     render(<FeaturedGallery works={galleryWorks(65)} currentCursor={galleryCursor(4)} initialHasMore initialNextCursor={galleryCursor(5)} />);
     expect(detailLinks()).toHaveLength(16);
     expect(detailLinks().at(-1)).toHaveAttribute("href", "/works/work_80");
-    expect(screen.getByText(/登录后请返回这一页，重新选择作品/)).toBeInTheDocument();
+    expect(screen.getByText(GALLERY_MESSAGES.guestRemix)).toBeInTheDocument();
     expect(screen.queryByText(/已达首页展示上限/)).not.toBeInTheDocument();
     expect(screen.queryByText(/本次精选已浏览完/)).not.toBeInTheDocument();
     expect(screen.getByRole("link", { name: "下一页" })).toHaveAttribute("href", `/featured?cursor=${galleryCursor(5)}`);
@@ -270,14 +270,13 @@ describe("public prompt controls", () => {
     expect(screen.queryByText("完整提示词已复制。")).not.toBeInTheDocument();
   });
 
-  it("keeps guest copying available and explains login-and-return instead of promising continuation", async () => {
+  it("keeps guest copying available and carries only the chosen work ID across login", async () => {
     const write = vi.fn().mockResolvedValue(undefined);
     clipboard(write);
     render(<FeaturedGallery variant="preview" works={[createGalleryWork("work_1")]} />);
-    expect(screen.getByText(/登录后请返回首页社区精选，重新选择作品/)).toBeInTheDocument();
-    expect(screen.getByText(/手动切回「对话」/)).toBeInTheDocument();
+    expect(screen.getByText(GALLERY_MESSAGES.guestRemix)).toBeInTheDocument();
     disclose();
-    expect(screen.getByRole("link", { name: "登录后做同款" })).toHaveAttribute("href", "/login");
+    expect(screen.getByRole("link", { name: "登录后做同款" })).toHaveAttribute("href", "/login?remix=work_1");
     fireEvent.click(screen.getByRole("button", { name: "复制提示词" }));
     await waitFor(() => expect(write).toHaveBeenCalledWith("public prompt work_1"));
     expect(fetch).not.toHaveBeenCalled();

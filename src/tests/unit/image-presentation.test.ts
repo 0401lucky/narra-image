@@ -133,6 +133,7 @@ describe("batched immutable input URL presentation", () => {
     const rows = Object.freeze([
       Object.freeze({ id: "one", sourceImageUrl: oldUrl, sourceImageUrls: Object.freeze([oldUrl, external, oldUrl]) }),
       Object.freeze({ id: "two", sourceImageUrl: signedVariant, sourceImageUrls: Object.freeze([signedVariant, cleaned]) }),
+      Object.freeze({ id: "three", sourceImageUrl: cleaned, sourceImageUrls: Object.freeze([cleaned, cleaned]) }),
     ]);
     mocks.aliases.mockResolvedValue([
       { url: oldUrl, asset: { id: "logical-image", ...media("verified-local-object") } },
@@ -141,7 +142,8 @@ describe("batched immutable input URL presentation", () => {
     const result = await projectGenerationSourceUrls(rows);
     expect(result).toEqual([
       { id: "one", sourceImageUrl: publicUrl, sourceImageUrls: [publicUrl, external, publicUrl] },
-      { id: "two", sourceImageUrl: signedVariant, sourceImageUrls: [signedVariant] },
+      { id: "two", sourceImageUrl: signedVariant, sourceImageUrls: [signedVariant], unavailableSourceCount: 1 },
+      { id: "three", sourceImageUrl: null, sourceImageUrls: [], unavailableSourceCount: 2 },
     ]);
     expect(rows[0].sourceImageUrls).toEqual([oldUrl, external, oldUrl]);
     expect(rows[1].sourceImageUrls).toEqual([signedVariant, cleaned]);

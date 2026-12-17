@@ -1,6 +1,6 @@
 "use client";
 
-import { Download, ScanEye, Sparkles } from "lucide-react";
+import { Download, ScanEye } from "lucide-react";
 import { useEffect, useRef, useState, type CSSProperties, type RefObject } from "react";
 
 import type { CanvasLocalNodeV1 } from "@/lib/canvas/contracts";
@@ -10,6 +10,7 @@ import { isImageAvailable } from "@/lib/storage/image-availability";
 import type { CanvasActiveView } from "../canvas/controller-types";
 import { CANVAS_INPUT_CLASS } from "../canvas/renderer-constants";
 import type { CanvasImageTarget, CanvasNodeActions } from "../canvas/renderer-types";
+import { StudioGlyph } from "./studio-glyph";
 import styles from "./canvas-stage.module.css";
 
 type CanvasImageToolbarProps = {
@@ -85,7 +86,7 @@ export function CanvasImageToolbar({ active, node, viewport, actions, readOnly, 
   }, [viewport, node.id, node.position.x, node.position.y, active.viewport.x, active.viewport.y, active.viewport.zoom]);
 
   return <div ref={toolbarElement} style={position} className={cn(styles.contextToolbar, CANVAS_INPUT_CLASS)} role="group" aria-label="所选图片操作">
-    {!readOnly && <button type="button" className={styles.saveButton} disabled={!target} onClick={onCreate}><Sparkles aria-hidden className="size-4" />继续创作</button>}
+    {!readOnly && <button type="button" className={styles.saveButton} disabled={!target} onClick={onCreate}><StudioGlyph mark="expose" className="size-4" />继续创作</button>}
     <button type="button" className={styles.smallButton} disabled={!target} aria-label="查看所选原图" onClick={() => { if (target) actions.viewImage(target); }}><ScanEye aria-hidden className="size-4" />查看</button>
     <button type="button" className={styles.iconButton} disabled={!target} aria-label="下载所选原图" onClick={() => { if (target) actions.downloadImage(target); }}><Download aria-hidden className="size-4" /></button>
   </div>;

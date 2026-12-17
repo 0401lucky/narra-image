@@ -4,6 +4,8 @@ import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Sparkles } from "lucide-react";
 
+import { postLoginHref, readRemixWorkId } from "@/lib/remix-intent";
+
 import {
   TurnstileWidget,
   type TurnstileWidgetHandle,
@@ -23,6 +25,7 @@ export type AuthFormTurnstile = {
 
 type AuthFormProps = {
   initialInviteCode?: string;
+  remixWorkId?: string | null;
   mode: "login" | "register";
   oauthError?: string | null;
   oauthProviders?: OAuthProvider[];
@@ -32,11 +35,13 @@ type AuthFormProps = {
 export function AuthForm({
   mode,
   initialInviteCode = "",
+  remixWorkId = null,
   oauthProviders = [],
   oauthError = null,
   turnstile = null,
 }: AuthFormProps) {
   const router = useRouter();
+  const remixId = mode === "login" ? readRemixWorkId(remixWorkId) : null;
   const [isPending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(oauthError);
   const [inviteCode, setInviteCode] = useState(initialInviteCode);
@@ -100,15 +105,17 @@ export function AuthForm({
     }
 
     startTransition(() => {
-      router.push(result.data?.user?.role === "admin" ? "/admin" : "/create");
+      router.push(postLoginHref(result.data?.user?.role, remixId));
       router.refresh();
     });
   }
 
   function buildOAuthHref(providerType: string) {
     const trimmed = inviteCode.trim();
-    if (!trimmed) return `/api/auth/oauth/${providerType}`;
-    return `/api/auth/oauth/${providerType}?inviteCode=${encodeURIComponent(trimmed)}`;
+    const query = new URLSearchParams();
+    if (trimmed) query.set("inviteCode", trimmed);
+    if (remixId) query.set("remix", remixId);
+    return `/api/auth/oauth/${providerType}${query.size ? `?${query}` : ""}`;
   }
 
   const hasOAuth = oauthProviders.length > 0;

@@ -62,6 +62,7 @@ export type GenerationItem = {
   size: string;
   sourceImageUrl?: string | null;
   sourceImageUrls?: string[];
+  unavailableSourceCount?: number;
   startedAt?: string | null;
   status: "pending" | "succeeded" | "failed";
   updatedAt?: string;

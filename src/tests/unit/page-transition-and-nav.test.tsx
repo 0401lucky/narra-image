@@ -139,7 +139,7 @@ describe("DefaultMobileNav portal and accessibility", () => {
     expect(screen.getByRole("link", { name: "个人中心" })).toHaveAttribute("href", "/settings");
 
     await act(async () => {
-      fireEvent.keyDown(window, { key: "Escape" });
+      fireEvent.keyDown(document.activeElement ?? document, { key: "Escape" });
     });
 
     expect(document.body.style.overflow).toBe("auto");

@@ -7,6 +7,7 @@ import Link from "next/link";
 import { ArrowUpRight, Check, ChevronDown, Copy, Expand, Heart, LockKeyhole, User } from "lucide-react";
 
 import { GENERATION_PROMPT_MAX_LENGTH } from "@/lib/generation/limits";
+import { loginRemixHref } from "@/lib/remix-intent";
 import { getThumbSrcSet, getThumbUrl, normalizeImageUrl } from "@/lib/image-url";
 import type { SerializedFeaturedWork } from "@/lib/prisma-mappers";
 import { imageUnavailableMessage, isImageAvailable } from "@/lib/storage/image-availability";
@@ -282,7 +283,7 @@ export function GalleryCard({ work, index, priority, isAuthenticated, remixHintI
                         {remixHref ? (
                           <Link
                             data-gallery-remix
-                            href={isAuthenticated ? remixHref : "/login"}
+                            href={isAuthenticated ? remixHref : loginRemixHref(work.id)}
                             prefetch={false}
                             aria-describedby={remixHintId}
                             className={styles.remixButton}

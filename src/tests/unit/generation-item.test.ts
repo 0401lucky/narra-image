@@ -47,7 +47,7 @@ describe("generation UI DTO guard", () => {
     { images: [{ id: "image", url: "https://media.invalid/a.png", actualSize: {} }] },
     { images: [{ id: "image", url: "https://media.invalid/a.png", actualWidth: Number.NaN }] },
     { videos: {} }, { videos: [null] }, { videos: [{ id: "video", url: "https://media.invalid/a.mp4", posterUrl: {} }] },
-    { sourceImageUrl: {} }, { sourceImageUrls: "https://media.invalid/a.png" }, { sourceImageUrls: [null] },
+    { unavailableSourceCount: -1 }, { unavailableSourceCount: "1" }, { sourceImageUrl: {} }, { sourceImageUrls: "https://media.invalid/a.png" }, { sourceImageUrls: [null] },
     { negativePrompt: {} }, { errorMessage: {} }, { durationMs: "1" }, { outputCompression: [] },
   ])("rejects malformed UI fields %j", (fields) => {
     expect(isGenerationItem({ ...legacy, ...fields })).toBe(false);

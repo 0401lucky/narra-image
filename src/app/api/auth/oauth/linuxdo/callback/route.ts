@@ -12,6 +12,7 @@ import {
 import { attachSessionCookie, readSession } from "@/lib/auth/session";
 import { fromPrismaRole } from "@/lib/prisma-mappers";
 import { getEnv } from "@/lib/env";
+import { loginRemixHref, postLoginHref } from "@/lib/remix-intent";
 import { Role } from "@prisma/client";
 
 const OAUTH_STATE_COOKIE = "linuxdo_oauth_state";
@@ -31,7 +32,8 @@ export async function GET(request: Request) {
 
     // 验证 state 防 CSRF；同时取出邀请码并清理 cookie
     const cookieStore = await cookies();
-    const savedState = cookieStore.get(OAUTH_STATE_COOKIE)?.value;
+    // Accept existing state-only cookies; an ID is used only after the nonce matches.
+    const [savedState, remixWorkId] = (cookieStore.get(OAUTH_STATE_COOKIE)?.value ?? "").split(":");
     const inviteCode = cookieStore.get(OAUTH_INVITE_COOKIE)?.value || null;
     cookieStore.delete(OAUTH_STATE_COOKIE);
     cookieStore.delete(OAUTH_INVITE_COOKIE);
@@ -98,13 +100,13 @@ export async function GET(request: Request) {
           : result.reason === "banned"
             ? "账号已被封禁"
             : "邀请码已失效";
-      return NextResponse.redirect(
-        `${appUrl}/login?error=${encodeURIComponent(message)}`,
-      );
+      const retryUrl = new URL(loginRemixHref(remixWorkId), appUrl);
+      retryUrl.searchParams.set("error", message);
+      return NextResponse.redirect(retryUrl);
     }
 
     // 设置 session
-    const response = NextResponse.redirect(`${appUrl}/create`);
+    const response = NextResponse.redirect(`${appUrl}${postLoginHref(undefined, remixWorkId)}`);
     await attachSessionCookie(response, {
       role: fromPrismaRole(result.user.role as Role),
       userId: result.user.id,

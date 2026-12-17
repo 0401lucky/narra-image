@@ -13,7 +13,6 @@ import {
   Loader2,
   PanelLeftClose,
   Plus,
-  Sparkles,
   Square,
 } from "lucide-react";
 
@@ -30,6 +29,8 @@ import { cn } from "@/lib/utils";
 import { getGenerationDisplayStatus } from "../generation-display-status";
 import type { GenerationItem } from "../types";
 import { getGenerationSourceImageUrls } from "../utils";
+
+import { StudioGlyph } from "./studio-glyph";
 
 type WorkbenchHistoryRailProps = {
   records: GenerationItem[];
@@ -222,7 +223,7 @@ export function WorkbenchHistoryRail({
         <div className="premium-scrollbar flex-1 overflow-y-auto px-3 py-3">
           {records.length === 0 ? (
             <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--line)] bg-[#fffaf2]/55 px-4 py-10 text-center">
-              <Sparkles aria-hidden className="mb-2 size-6 text-[var(--ink-soft)]/35" />
+              <StudioGlyph mark="history" className="mb-2 size-6 text-[var(--ink-soft)]/35" />
               <p className="text-xs font-medium text-[var(--ink)]">暂无生成记录</p>
               <p className="mt-1 text-[11px] leading-relaxed text-[var(--ink-soft)]">
                 在中间工作台输入提示词，点击「开始生成」即可在此查看每条任务。
@@ -280,7 +281,7 @@ export function WorkbenchHistoryRail({
                       >
                         <div className="relative flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-[var(--line)]/80 bg-[#efe5d7]">
                           {status === "pending" ? (
-                            <Sparkles aria-hidden className="size-4 text-[var(--accent)]" />
+                            <StudioGlyph mark="expose" className="size-4 text-[var(--accent)]" />
                           ) : status === "cancelled" || status === "cancelling" ? (
                             <Ban aria-hidden className="size-4 text-[var(--ink-soft)]" />
                           ) : status === "failed" ? (

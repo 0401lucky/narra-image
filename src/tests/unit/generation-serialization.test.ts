@@ -30,6 +30,7 @@ describe("生成记录序列化", () => {
       featuredAt: null,
       featuredById: null,
       generationType: "IMAGE_TO_IMAGE",
+      unavailableSourceCount: 1,
       id: "job_1",
       images: [
         {
@@ -62,6 +63,7 @@ describe("生成记录序列化", () => {
     } as never);
 
     expect(result.generationType).toBe("image_to_image");
+    expect(result.unavailableSourceCount).toBe(1);
     expect(result.sourceImageUrl).toBe("https://example.com/source-a.png");
     expect(result.sourceImageUrls).toEqual([
       "https://example.com/source-a.png",

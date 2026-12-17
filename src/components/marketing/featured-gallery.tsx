@@ -33,10 +33,7 @@ export function FeaturedGallery({ isAuthenticated = false, ...options }: Feature
   return (
     <>
       <p id={remixHintId} className={styles.hint}>
-        {!isAuthenticated ? (
-          <>{preview ? GALLERY_MESSAGES.guestRemix : GALLERY_MESSAGES.guestCollectionRemix}<br /></>
-        ) : null}
-        {GALLERY_MESSAGES.remixHint}
+        {isAuthenticated ? GALLERY_MESSAGES.remixHint : GALLERY_MESSAGES.guestRemix}
       </p>
 
       <div

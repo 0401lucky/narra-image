@@ -3,7 +3,7 @@
 /* eslint-disable @next/next/no-img-element */
 
 // 工作台内嵌「我的作品」选择器弹窗：调用 GET /api/me/works 浏览作品，支持一键加入参考图或填入提示词。
-import { FileText, ImagePlus, Images, Loader2, X } from "lucide-react";
+import { FileText, Images, Loader2, X } from "lucide-react";
 import { useCallback, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
@@ -13,6 +13,8 @@ import { ImageUnavailable } from "@/components/ui/image-unavailable";
 import { getThumbUrl } from "@/lib/image-url";
 import { isImageAvailable } from "@/lib/storage/image-availability";
 import type { ImageAvailability } from "@/lib/types";
+
+import { StudioGlyph } from "./studio-glyph";
 
 type WorkPickerItem = {
   id: string;
@@ -192,7 +194,7 @@ export function WorksPickerModal({
                             }}
                             className="inline-flex min-h-11 cursor-pointer items-center whitespace-nowrap lg:min-h-0 justify-center gap-1 rounded-xl bg-[#24170f] px-2 py-1.5 text-[11px] font-semibold text-white transition hover:bg-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-40"
                           >
-                            <ImagePlus aria-hidden className="size-3" />
+                            <StudioGlyph mark="reference" className="size-3" />
                             参考图
                           </button>
                           <button

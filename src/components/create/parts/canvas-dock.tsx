@@ -1,6 +1,6 @@
 "use client";
 
-import { Check, Focus, Hand, ImagePlus, MousePointer2, Move, Network, Pencil, SlidersHorizontal, Sparkles, Trash2, Type, ZoomIn, ZoomOut } from "lucide-react";
+import { Check, Focus, Hand, MousePointer2, Move, Network, Pencil, SlidersHorizontal, Trash2, Type, ZoomIn, ZoomOut } from "lucide-react";
 import { useEffect, useRef, type ReactNode } from "react";
 
 import { CANVAS_IMPORT_IMAGE_TYPES } from "@/lib/canvas/contracts";
@@ -8,6 +8,7 @@ import { cn } from "@/lib/utils";
 
 import type { CanvasActiveView } from "../canvas/controller-types";
 import type { CanvasTool, CanvasViewMode } from "../canvas/renderer-types";
+import { StudioGlyph } from "./studio-glyph";
 import { CanvasNodePicker } from "./canvas-node-picker";
 import styles from "./canvas-stage.module.css";
 
@@ -63,8 +64,8 @@ export function CanvasDock({ active, editable, touch, tool, view, moving, onTool
           <span className={styles.dockDivider} />
         </>}
         {editable && <>
-          <DockButton label="新建图片" primary onClick={onCreate}><Sparkles aria-hidden className="size-4" /><span className={styles.dockText}>新建图片</span></DockButton>
-          <DockButton label="导入参考图" onClick={() => { chooser.current = onCaptureImport(); fileInput.current?.click(); }}><ImagePlus aria-hidden className="size-4" /></DockButton>
+          <DockButton label="新建图片" primary onClick={onCreate}><StudioGlyph mark="expose" className="size-4" /><span className={styles.dockText}>新建图片</span></DockButton>
+          <DockButton label="导入参考图" onClick={() => { chooser.current = onCaptureImport(); fileInput.current?.click(); }}><StudioGlyph mark="reference" className="size-4" /></DockButton>
           <span className={styles.dockDivider} />
         </>}
         <DockButton label="高级图谱" pressed={view === "graph"} onClick={() => onView(view === "graph" ? "creation" : "graph")}><Network aria-hidden className="size-4" /></DockButton>
