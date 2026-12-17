@@ -53,6 +53,7 @@ export function FeaturedGallery({ isAuthenticated = false, ...options }: Feature
             key={work.id}
             work={work}
             index={index}
+            priority={!preview && index === 0}
             isAuthenticated={isAuthenticated}
             remixHintId={remixHintId}
             onZoom={(trigger) => setTarget({ id: work.id, trigger })}

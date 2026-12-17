@@ -305,8 +305,8 @@ export function serializePublicWorkDetail(work: SerializedWork): SerializedPubli
   };
 }
 
-export type FeaturedWorkRecord = WorkRecord & {
-  job: WorkJobFields & {
+type FeaturedFields = {
+  job: Pick<WorkJobFields, "model" | "prompt" | "size"> & {
     user: WorkAuthorFields;
   };
   _count?: {
@@ -317,11 +317,14 @@ export type FeaturedWorkRecord = WorkRecord & {
   }>;
 };
 
+export type FeaturedWorkRecord = FeaturedFields & ImageAvailabilitySource &
+  Pick<GenerationImage, "id" | "url" | "featuredAt" | "showPromptPublic">;
+
 export function serializeFeaturedWork(work: FeaturedWorkRecord): SerializedFeaturedWork {
   const author = work.job.user;
   const presentation = presentGenerationImage(work);
   return {
-    availability: presentation.availability,
+    availability: presentation.availability === "available" && !presentation.url ? "unavailable" : presentation.availability,
     authorAvatar: author.avatarUrl,
     authorName: author.nickname || "匿名创作者",
     featuredAt: work.featuredAt?.toISOString() ?? null,
@@ -351,17 +354,8 @@ export type SerializedFeaturedVideo = {
   videoUrl: string;
 };
 
-export type FeaturedVideoRecord = GeneratedVideo & {
-  job: WorkJobFields & {
-    user: WorkAuthorFields;
-  };
-  _count?: {
-    likes: number;
-  };
-  likes?: Array<{
-    userId: string;
-  }>;
-};
+export type FeaturedVideoRecord = FeaturedFields &
+  Pick<GeneratedVideo, "id" | "url" | "featuredAt" | "showPromptPublic" | "durationSeconds" | "posterUrl">;
 
 export function serializeFeaturedVideo(video: FeaturedVideoRecord): SerializedFeaturedVideo {
   const author = video.job.user;

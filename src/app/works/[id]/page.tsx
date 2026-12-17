@@ -3,10 +3,10 @@ import { notFound } from "next/navigation";
 import { db } from "@/lib/db";
 import { SiteHeader } from "@/components/marketing/site-header";
 import { WorkDetailPanel } from "@/components/works/work-detail-panel";
-import { serializePublicWorkDetail, serializeUser } from "@/lib/prisma-mappers";
+import { serializePublicWorkDetail } from "@/lib/prisma-mappers";
 import { getEnv } from "@/lib/env";
-import { getCurrentUserRecord } from "@/lib/server/current-user";
-import { getWorkById } from "@/lib/server/works";
+import { getFeaturedViewer } from "@/lib/server/featured-viewer";
+import { getWorkDetailMetadata, presentWorkDetail } from "@/lib/server/works";
 import { canViewWorkDetail } from "@/lib/work-showcase";
 
 export const dynamic = "force-dynamic";
@@ -17,9 +17,9 @@ export default async function WorkDetailPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
-  const [user, work] = await Promise.all([getCurrentUserRecord(), getWorkById(id)]);
+  const [user, record] = await Promise.all([getFeaturedViewer(), getWorkDetailMetadata(id)]);
 
-  if (!work) {
+  if (!record) {
     const video = await db.generatedVideo.findUnique({
       where: { id },
       include: { job: { select: { prompt: true, userId: true } } },
@@ -30,7 +30,7 @@ export default async function WorkDetailPage({
     }
     return (
       <main className="pb-20">
-        <SiteHeader currentUser={user ? serializeUser(user) : null} />
+        <SiteHeader currentUser={user} />
         <section className="mx-auto grid max-w-5xl gap-6 px-5 pb-12 pt-8 md:px-8">
           <video
             src={video.url}
@@ -47,16 +47,19 @@ export default async function WorkDetailPage({
     );
   }
 
-  const isOwner = user?.id === work.ownerId;
-  if (!canViewWorkDetail({ isOwner, showcaseStatus: work.showcaseStatus })) {
+  const isOwner = user?.id === record.job.userId;
+  if (!canViewWorkDetail({ isOwner, showcaseStatus: record.showcaseStatus })) {
     notFound();
   }
+
+  const work = await presentWorkDetail(record);
+  if (!work) notFound();
 
   const detailUrl = new URL(`/works/${work.id}`, getEnv().APP_URL).toString();
 
   return (
     <main className="pb-20">
-      <SiteHeader currentUser={user ? serializeUser(user) : null} />
+      <SiteHeader currentUser={user} />
 
       <section className="mx-auto grid max-w-7xl gap-6 px-5 pb-12 pt-8 md:px-8">
         <div>

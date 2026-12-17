@@ -5,6 +5,7 @@ import { useState } from "react";
 import { createPortal } from "react-dom";
 
 import { PublicationNotice } from "./publication-notice";
+import { useLocalTime } from "@/components/ui/use-local-time";
 import type { SerializedWork } from "@/lib/prisma-mappers";
 import { isImageAvailable } from "@/lib/storage/image-availability";
 import {
@@ -19,7 +20,7 @@ const statusToneClasses: Record<WorkShowcaseStatus, string> = {
   TAKEDOWN_PENDING: "border-orange-200 bg-orange-50 text-orange-700",
 };
 
-function formatWorkTime(value: string | null) {
+function formatWorkTime(value: string | null, localTime: boolean) {
   if (!value) {
     return null;
   }
@@ -29,10 +30,11 @@ function formatWorkTime(value: string | null) {
     hour: "2-digit",
     minute: "2-digit",
     month: "numeric",
+    timeZone: localTime ? undefined : "UTC",
   }).format(new Date(value));
 }
 
-function getStatusHint(work: SerializedWork) {
+function getStatusHint(work: SerializedWork, localTime: boolean) {
   if (work.showcaseStatus === "PRIVATE" && work.reviewedAt && work.submittedAt) {
     return work.reviewNote || "本次投稿未通过审核，你可以调整后重新投稿。";
   }
@@ -42,11 +44,11 @@ function getStatusHint(work: SerializedWork) {
   }
 
   if (work.showcaseStatus === "PENDING") {
-    return `投稿已提交${work.submittedAt ? `，提交时间 ${formatWorkTime(work.submittedAt)}` : ""}。`;
+    return `投稿已提交${work.submittedAt ? `，提交时间 ${formatWorkTime(work.submittedAt, localTime)}` : ""}。`;
   }
 
   if (work.showcaseStatus === "FEATURED") {
-    return `作品已公开${work.featuredAt ? `，公开时间 ${formatWorkTime(work.featuredAt)}` : ""}。公开页统一显示为匿名创作者。`;
+    return `作品已公开${work.featuredAt ? `，公开时间 ${formatWorkTime(work.featuredAt, localTime)}` : ""}。公开页统一显示为匿名创作者。`;
   }
 
   if (work.showcaseStatus === "TAKEDOWN_PENDING") {
@@ -82,6 +84,7 @@ function ImageShowcaseControls({
   onWorkUpdated,
 }: WorkShowcaseControlsProps) {
   const router = useRouter();
+  const localTime = useLocalTime();
   const [isPending, setIsPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showSubmitModal, setShowSubmitModal] = useState(false);
@@ -130,7 +133,7 @@ function ImageShowcaseControls({
       <div className={`grid gap-3 ${compact ? "" : "rounded-[1.4rem] border border-[var(--line)] bg-[var(--surface-strong)]/30 p-4"}`}>
         <div className="flex flex-wrap items-center gap-2">
           <WorkStatusBadge status={work.showcaseStatus} />
-          <span className="text-xs text-[var(--ink-soft)]">{getStatusHint(work)}</span>
+          <span className="text-xs text-[var(--ink-soft)]">{getStatusHint(work, localTime)}</span>
         </div>
 
         {work.showcaseStatus === "FEATURED" ? (

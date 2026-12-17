@@ -1,5 +1,7 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { hydrateRoot } from "react-dom/client";
+import { renderToString } from "react-dom/server";
 
 const mocks = vi.hoisted(() => ({ download: vi.fn(), refresh: vi.fn() }));
 
@@ -82,6 +84,36 @@ describe("public image detail consumer", () => {
 });
 
 describe("owner detail management compatibility", () => {
+  it.each([
+    { showcaseStatus: "PENDING", label: "提交时间", timeField: "submittedAt" },
+    { showcaseStatus: "FEATURED", label: "公开时间", timeField: "featuredAt" },
+  ] as const)("hydrates the owner’s $label across time zones before switching to local time",
+    async ({ showcaseStatus, label, timeField }) => {
+      const NativeDateTimeFormat = Intl.DateTimeFormat;
+      const timestamp = new Date("2026-12-17T23:15:00Z");
+      let defaultTimeZone = "America/Los_Angeles";
+      const dateTimeFormat = vi.spyOn(Intl, "DateTimeFormat").mockImplementation(function (locales, options) {
+        return new NativeDateTimeFormat(locales, { ...options, timeZone: options?.timeZone ?? defaultTimeZone });
+      });
+      const work = serializeWork(createPrivacyWork({ showcaseStatus, [timeField]: timestamp }));
+      const panel = <WorkDetailPanel detailUrl={detailUrl} isOwner work={work} />;
+      const container = document.createElement("div");
+      document.body.append(container);
+      let hydrated: ReturnType<typeof hydrateRoot> | undefined;
+      try {
+        container.innerHTML = renderToString(panel);
+        expect(container.textContent).toContain(`${label} 12/17 23:15`);
+        defaultTimeZone = "Asia/Shanghai";
+        const recover = vi.fn();
+        await act(async () => { hydrated = hydrateRoot(container, panel, { onRecoverableError: recover }); });
+        expect(recover).not.toHaveBeenCalled();
+        expect(container.textContent).toContain(`${label} 12/18 07:15`);
+      } finally {
+        await act(async () => { hydrated?.unmount(); });
+        container.remove();
+        dateTimeFormat.mockRestore();
+      }
+    });
   it("retains cleaned image history and private prompts without requesting or reusing its file", async () => {
     const user = userEvent.setup();
     const fetchMock = vi.fn();
@@ -210,4 +242,16 @@ describe("owner detail management compatibility", () => {
     }));
     await waitFor(() => expect(mocks.refresh).toHaveBeenCalled());
   });
+});
+
+it("retains the exact legacy original URL for detail, enlargement and download", async () => {
+  const user = userEvent.setup();
+  const url = `/api/works/work_1/image?v=${"a".repeat(64)}`;
+  const work = serializePublicWorkDetail(serializeWork(createPrivacyWork({ url })));
+  render(<WorkDetailPanel detailUrl={detailUrl} isOwner={false} work={work} />);
+  expect(screen.getByAltText("作品图片")).toHaveAttribute("src", url);
+  await user.click(screen.getByRole("button", { name: "下载图片" }));
+  expect(mocks.download).toHaveBeenCalledWith(url);
+  await user.click(screen.getByRole("button", { name: "作品图片" }));
+  expect(await screen.findByAltText("作品大图")).toHaveAttribute("src", url);
 });

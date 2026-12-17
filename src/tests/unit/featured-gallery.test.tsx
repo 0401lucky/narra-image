@@ -347,3 +347,20 @@ describe("public prompt controls", () => {
     expect(router.push).not.toHaveBeenCalled();
   });
 });
+
+it("keeps all homepage previews lazy, then requests the original only on zoom", async () => {
+  const image = `/api/works/work_1/image?v=${"d".repeat(64)}`;
+  const { container } = render(
+    <FeaturedGallery variant="preview" works={[createGalleryWork("work_1", { image }), ...galleryWorks(2, 7)]} />,
+  );
+  const previews = container.querySelectorAll("img[data-gallery-image]");
+  expect(previews).toHaveLength(8);
+  for (const preview of previews) {
+    expect(preview).toHaveAttribute("loading", "lazy");
+    expect(preview).not.toHaveAttribute("fetchpriority", "high");
+  }
+  expect(previews[0]).toHaveAttribute("src", `${image}&thumb=1080`);
+  expect(previews[0]).toHaveAttribute("srcset", expect.stringContaining(`${image}&thumb=384 384w`));
+  fireEvent.click(screen.getByRole("button", { name: "放大图片 title-work_1" }));
+  expect(await screen.findByAltText("作品大图 title-work_1")).toHaveAttribute("src", image);
+});

@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   currentUser: vi.fn(),
   findMany: vi.fn(),
   findUnique: vi.fn(),
+  media: vi.fn(),
   findVideo: vi.fn(),
   notFound: vi.fn(),
   panel: vi.fn(),
@@ -16,10 +17,12 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock("@/lib/db", () => ({
   db: {
+    $queryRaw: mocks.media,
     generationImage: { findMany: mocks.findMany, findUnique: mocks.findUnique },
     generatedVideo: { findUnique: mocks.findVideo },
   },
 }));
+vi.mock("@/lib/server/featured-viewer", () => ({ getFeaturedViewer: mocks.currentUser }));
 vi.mock("@/lib/server/current-user", () => ({
   getCurrentUserRecord: mocks.currentUser,
   requireAdminRecord: mocks.requireAdmin,
@@ -68,6 +71,7 @@ beforeEach(() => {
     isSuperAdmin: false,
   });
   mocks.findUnique.mockResolvedValue(createPrivacyWork());
+  mocks.media.mockResolvedValue([{ media: { url: createPrivacyWork().url } }]);
   mocks.findMany.mockResolvedValue([]);
   mocks.findVideo.mockResolvedValue(null);
   mocks.panel.mockReturnValue(null);
@@ -134,6 +138,7 @@ describe.each(viewers)("image detail transfer: $label", ({ user }) => {
     mocks.findUnique.mockResolvedValue(createPrivacyWork(options));
 
     await expect(renderDetail()).rejects.toThrow("NEXT_NOT_FOUND");
+    expect(mocks.media).not.toHaveBeenCalled();
     expect(mocks.panel).not.toHaveBeenCalled();
     expect(mocks.findVideo).not.toHaveBeenCalled();
   });
@@ -201,6 +206,7 @@ describe("missing-image and video fallback compatibility", () => {
   it("returns 404 when neither an image nor a video exists", async () => {
     mocks.findUnique.mockResolvedValue(null);
     await expect(renderDetail()).rejects.toThrow("NEXT_NOT_FOUND");
+    expect(mocks.media).not.toHaveBeenCalled();
     expect(mocks.panel).not.toHaveBeenCalled();
   });
 
@@ -225,6 +231,33 @@ describe("missing-image and video fallback compatibility", () => {
     mocks.findUnique.mockResolvedValue(null);
     mocks.findVideo.mockResolvedValue({ showcaseStatus: "PRIVATE", job: { userId: "video_owner" } });
     await expect(renderDetail()).rejects.toThrow("NEXT_NOT_FOUND");
+    expect(mocks.media).not.toHaveBeenCalled();
     expect(mocks.panel).not.toHaveBeenCalled();
   });
+});
+
+it.each([false, true])("defers inline image bytes on the real detail page, owner=%s", async (owner) => {
+  const record = createPrivacyWork({
+    url: "data:image/png;base64," + "A".repeat(500_000),
+    showcaseStatus: owner ? "PRIVATE" : "FEATURED",
+  });
+  const version = "f".repeat(64);
+  mocks.currentUser.mockResolvedValue(owner ? createPrivacyUser(record.job.userId) : null);
+  mocks.findUnique.mockResolvedValue(record);
+  mocks.media.mockResolvedValue([{ media: { version } }]);
+  await renderDetail();
+  expect(mocks.findUnique.mock.calls[0][0].omit).toEqual({ url: true });
+  expect(panelProps().isOwner).toBe(owner);
+  expect(panelProps().work.url).toBe(`/api/works/${record.id}/image?v=${version}`);
+  expect(JSON.stringify(panelProps())).not.toContain("data:image");
+  expect(record.url.startsWith("data:image")).toBe(true);
+});
+
+it("does not read legacy media after cleanup or revive it from the original URL", async () => {
+  mocks.findUnique.mockResolvedValue(createPrivacyWork({
+    mediaAssetId: "managed", mediaAsset: { state: "DELETED", activeObjectId: null },
+  }));
+  await renderDetail();
+  expect(mocks.media).not.toHaveBeenCalled();
+  expect(panelProps().work).toMatchObject({ url: "", availability: "cleaned" });
 });

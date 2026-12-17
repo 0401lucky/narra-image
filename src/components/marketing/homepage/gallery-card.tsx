@@ -24,6 +24,7 @@ import styles from "./gallery.module.css";
 type GalleryCardProps = {
   work: SerializedFeaturedWork;
   index: number;
+  priority: boolean;
   isAuthenticated: boolean;
   remixHintId: string;
   onZoom: (trigger: HTMLButtonElement) => void;
@@ -57,7 +58,7 @@ function promptHref(prompt: string | null) {
   }
 }
 
-export function GalleryCard({ work, index, isAuthenticated, remixHintId, onZoom }: GalleryCardProps) {
+export function GalleryCard({ work, index, priority, isAuthenticated, remixHintId, onZoom }: GalleryCardProps) {
   const promptId = useId();
   const titleId = `${promptId}-title`;
   const remixFallbackId = `${promptId}-remix-fallback`;
@@ -72,7 +73,7 @@ export function GalleryCard({ work, index, isAuthenticated, remixHintId, onZoom 
   const [dismissed, setDismissed] = useState(false);
   const [failedImage, setFailedImage] = useState<string | null>(null);
   const imageFailed = failedImage === work.image;
-  const [avatarFailed, setAvatarFailed] = useState(false);
+  const [failedAvatar, setFailedAvatar] = useState<string | null>(null);
   const open = pinned || (!dismissed && (hovered || focused));
   const publicPrompt = work.showPromptPublic === true && typeof work.prompt === "string" && work.prompt.trim()
     ? work.prompt
@@ -140,14 +141,14 @@ export function GalleryCard({ work, index, isAuthenticated, remixHintId, onZoom 
                 key={work.image}
                 data-gallery-image
                 src={getThumbUrl(work.image, 1080)}
-                srcSet={getThumbSrcSet(work.image, [640, 828, 1080, 1200, 1920]) || undefined}
+                srcSet={getThumbSrcSet(work.image, [384, 640, 828, 1080, 1200, 1920]) || undefined}
                 sizes="(min-width: 1024px) 25vw, (min-width: 640px) 50vw, 100vw"
                 alt={work.title}
                 width={640}
                 height={800}
-                loading={index < 4 ? "eager" : "lazy"}
+                loading={priority ? "eager" : "lazy"}
                 decoding="async"
-                fetchPriority={index < 2 ? "high" : "auto"}
+                fetchPriority={priority ? "high" : "auto"}
                 className={styles.image}
                 onError={(event) => fallbackToOriginalImage(event, work.image, () => setFailedImage(work.image))}
               />
@@ -202,8 +203,9 @@ export function GalleryCard({ work, index, isAuthenticated, remixHintId, onZoom 
             <h3 id={titleId} className={styles.title}>{work.title}</h3>
             <div className={styles.byline}>
               <span className={styles.author}>
-                {work.authorAvatar && !avatarFailed ? (
+                {work.authorAvatar && failedAvatar !== work.authorAvatar ? (
                   <img
+                    key={work.authorAvatar}
                     src={getThumbUrl(work.authorAvatar, 48)}
                     alt=""
                     width={24}
@@ -211,7 +213,7 @@ export function GalleryCard({ work, index, isAuthenticated, remixHintId, onZoom 
                     loading="lazy"
                     decoding="async"
                     className={styles.avatar}
-                    onError={(event) => fallbackToOriginalImage(event, work.authorAvatar ?? "", () => setAvatarFailed(true))}
+                    onError={(event) => fallbackToOriginalImage(event, work.authorAvatar ?? "", () => setFailedAvatar(work.authorAvatar))}
                   />
                 ) : <span className={styles.avatar}><User aria-hidden className={styles.smallIcon} /></span>}
                 <span className={styles.authorName}>{work.authorName}</span>

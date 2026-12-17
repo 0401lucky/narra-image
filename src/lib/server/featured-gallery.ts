@@ -2,7 +2,6 @@ import "server-only";
 
 import { unstable_cache } from "next/cache";
 
-import { serializeUser } from "@/lib/prisma-mappers";
 import type { FeaturedWorksPage } from "@/lib/server/works";
 import { featuredCursorResponseSchema } from "@/lib/validators";
 
@@ -14,15 +13,14 @@ const getAnonymousFeaturedPage = unstable_cache(
     const { listFeaturedWorksPage } = await import("@/lib/server/works");
     return listFeaturedWorksPage({ limit });
   },
-  ["featured-home-anonymous"],
+  ["featured-home-anonymous-media-v2"],
   { revalidate: 60, tags: ["featured-works"] },
 );
 
 async function getViewer() {
   try {
-    const { getCurrentUserRecord } = await import("@/lib/server/current-user");
-    const user = await getCurrentUserRecord();
-    return user ? serializeUser(user) : null;
+    const { getFeaturedViewer } = await import("@/lib/server/featured-viewer");
+    return await getFeaturedViewer();
   } catch (error) {
     console.error("[FeaturedGallery] Failed to load current user", error);
     return null;

@@ -2,6 +2,7 @@ import { z } from "zod";
 
 import { creatorRuleIdSchema } from "@/lib/benefits/creator-rules";
 import { ADMIN_PERMISSIONS } from "@/lib/admin-permissions";
+import { FEATURED_IMAGE_WIDTHS } from "@/lib/featured-media-widths";
 import { GENERATION_PROMPT_MAX_LENGTH } from "@/lib/generation/limits";
 
 import type { GenerationSizeToken } from "@/lib/types";
@@ -591,6 +592,14 @@ export const canvasWorkerCapabilitySchema = z.object({
   const valid = value.provider === "LOCAL" ? value.storage === "local" && /^local-v1:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}(?![\s\S])/.test(value.locationId)
     : value.storage === "unversioned" && /^s3-v1:[0-9a-f]{64}(?![\s\S])/.test(value.locationId);
   if (!valid) context.addIssue({ code: "custom", message: "画布存储能力不匹配" });
+});
+
+export const featuredMediaIdSchema = z.string().max(128).regex(/^[a-zA-Z0-9][a-zA-Z0-9_.:-]*$/);
+const mediaVersion = z.string().length(64).regex(/^[0-9a-f]+$/);
+export const selfAvatarQuerySchema = z.strictObject({ v: mediaVersion });
+export const featuredAvatarQuerySchema = selfAvatarQuerySchema.extend({ video: z.literal("1").optional() });
+export const featuredImageQuerySchema = selfAvatarQuerySchema.extend({
+  thumb: z.string().refine((width) => FEATURED_IMAGE_WIDTHS.some((w) => String(w) === width)).transform(Number).optional(),
 });
 
 // 游标内容由服务端解释；客户端只检查传输形状，不另建排序/解码规则。

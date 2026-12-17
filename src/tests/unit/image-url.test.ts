@@ -89,3 +89,20 @@ describe("图片缩略 URL", () => {
     );
   });
 });
+
+it("routes versioned thumbnails directly and only offers supported widths", () => {
+  const version = "a".repeat(64);
+  for (const avatar of [
+    `/api/me/avatar?v=${version}`,
+    `/api/avatars/test?v=${version}`,
+    `/api/avatars/test?v=${version}&video=1`,
+  ]) {
+    expect(getThumbUrl(avatar, 48)).toBe(avatar);
+    expect(getThumbSrcSet(avatar, [48, 96])).toBe("");
+  }
+  const image = `/api/works/test/image?v=${version}`;
+  expect(getThumbUrl(image, 720)).toBe(`${image}&thumb=828`);
+  expect(getThumbSrcSet(image, [384, 640, 1200, 1920])).toBe(
+    [384, 640, 1200].map((width) => `${image}&thumb=${width} ${width}w`).join(", "),
+  );
+});

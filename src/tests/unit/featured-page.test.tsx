@@ -1,12 +1,12 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 
-const mocks = vi.hoisted(() => ({ currentUser: vi.fn(), findMany: vi.fn() }));
+const mocks = vi.hoisted(() => ({ currentUser: vi.fn(), findMany: vi.fn(), queryRaw: vi.fn() }));
 vi.mock("next/cache", () => ({
   unstable_cache: <T extends (...args: never[]) => unknown>(callback: T) => callback,
 }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
-vi.mock("@/lib/db", () => ({ db: { generationImage: { findMany: mocks.findMany } } }));
-vi.mock("@/lib/server/current-user", () => ({ getCurrentUserRecord: mocks.currentUser }));
+vi.mock("@/lib/db", () => ({ db: { $queryRaw: mocks.queryRaw, generationImage: { findMany: mocks.findMany } } }));
+vi.mock("@/lib/server/featured-viewer", () => ({ getFeaturedViewer: mocks.currentUser }));
 vi.mock("@/components/marketing/site-header", () => ({ SiteHeader: () => null }));
 
 import FeaturedPage, { dynamic } from "@/app/featured/page";
@@ -37,6 +37,7 @@ it("serves every public page after row 72 without accumulating DOM, duplicates, 
   const works = Array.from({ length: 83 }, (_, index) => createPrivacyWork({
     id: `work-${String(83 - index).padStart(3, "0")}`, showPromptPublic: false,
   }));
+  mocks.queryRaw.mockResolvedValue(works.map(({ id, url }) => ({ id, kind: "image", media: { url } })));
   mocks.findMany.mockImplementation(({ where, take }) => {
     const after = where.OR?.[1]?.id.lt;
     return works.filter((work) => !after || work.id < after).slice(0, take);
@@ -47,7 +48,7 @@ it("serves every public page after row 72 without accumulating DOM, duplicates, 
     const query = mocks.findMany.mock.calls[page][0];
     expect(query.take).toBe(17);
     expect(query.where.showcaseStatus).toBe("FEATURED");
-    expect(query.include.likes).toBeUndefined();
+    expect(query.select.likes).toBeUndefined();
     expect(query.orderBy).toEqual([{ featuredAt: "desc" }, { id: "desc" }]);
     const cards = screen.getAllByRole("article");
     expect(cards).toHaveLength(page === 5 ? 3 : 16);
@@ -75,7 +76,7 @@ it("does not treat an expired, empty page as a globally empty gallery", async ()
   const rendered = render(await load());
   expect(screen.getByText(/精选作品还在筹备中/)).toBeInTheDocument();
   rendered.rerender(await load(galleryCursor(1)));
-  expect(mocks.findMany.mock.calls[1][0].include.likes.where).toEqual({ userId: "viewer" });
+  expect(mocks.findMany.mock.calls[1][0].select.likes.where).toEqual({ userId: "viewer" });
   expect(screen.getByRole("status")).toHaveTextContent(GALLERY_MESSAGES.expiredPage);
   expect(screen.getByRole("link", { name: "返回第一页" })).toHaveAttribute("href", "/featured");
   expect(screen.queryByRole("link", { name: "下一页" })).not.toBeInTheDocument();
