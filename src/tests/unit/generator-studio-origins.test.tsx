@@ -54,6 +54,7 @@ function makeJob(id: string, overrides: Partial<GenerationItem> = {}): Generatio
 }
 
 const baseProps: ComponentProps<typeof GeneratorStudio> = {
+  channels: [{ id: "test", name: "本地测试", defaultModel: "gpt-image-2", models: ["gpt-image-2"], creditCost: 5 }],
   ownerId: "owner_a",
   currentUser: { credits: 500, role: "user" },
   checkInSummary: { checkInReward: 50, checkedInToday: false },

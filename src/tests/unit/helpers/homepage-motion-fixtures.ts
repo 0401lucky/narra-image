@@ -87,25 +87,6 @@ export function installHomeMotionEnvironment() {
   };
 }
 
-export function installControlledImages() {
-  const images: ControlledImage[] = [];
-  class ControlledImage {
-    src = "";
-    complete = false;
-    naturalWidth = 0;
-    onload: (() => void) | null = null;
-    onerror: (() => void) | null = null;
-    resolveDecode: () => void = () => {};
-    rejectDecode: () => void = () => {};
-    decode = vi.fn(() => new Promise<void>((resolve, reject) => { this.resolveDecode = resolve; this.rejectDecode = () => reject(new Error("decode failed")); }));
-    constructor() { images.push(this); }
-    load() { this.complete = true; this.naturalWidth = 1200; this.onload?.(); }
-    fail() { this.onerror?.(); }
-  }
-  vi.stubGlobal("Image", ControlledImage);
-  return images;
-}
-
 export function pointerMove(element: Element, clientX: number, clientY: number, pointerType = "mouse") {
   const event = new Event("pointermove", { bubbles: true });
   Object.defineProperties(event, { clientX: { value: clientX }, clientY: { value: clientY }, pointerType: { value: pointerType } });

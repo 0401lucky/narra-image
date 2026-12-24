@@ -13,7 +13,6 @@ export function HomeFooter({ isAuthenticated }: HomeFooterProps) {
         <div className={styles.footerGrid}>
           <div className={styles.footerBrand}>
             <a href="#hero" className={styles.footerWordmark} aria-label="Narra Image 返回首页顶部"><strong>NARRA</strong><span>Image</span></a>
-            <p>在“叙事性”的光影中，编织属于你的灵感画面。融合视觉生成与温暖的画布交互，让每一帧想象找到自己的故事。</p>
           </div>
           <nav className={styles.footerColumns} aria-label="页脚导航">
             <div>
@@ -35,8 +34,7 @@ export function HomeFooter({ isAuthenticated }: HomeFooterProps) {
           </nav>
         </div>
         <div className={styles.footerBottom}>
-          <span>Narra Image · 为每一帧想象留一束光</span>
-          <span>Crafted for visual storytellers &amp; dreamers.</span>
+          <span>Narra Image</span>
         </div>
       </div>
     </footer>

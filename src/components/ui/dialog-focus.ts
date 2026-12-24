@@ -12,7 +12,7 @@ export function containDialogFocus(
   portal: HTMLElement,
   trigger: HTMLElement | null | (() => HTMLElement | null),
   onClose: () => void,
-  fallback?: HTMLElement | null,
+  fallback?: HTMLElement | null | (() => HTMLElement | null),
 ) {
   const layer: FocusLayer = { activate: () => activateFocus(dialog, portal, onClose) };
   layers.at(-1)?.release?.();
@@ -32,7 +32,8 @@ export function containDialogFocus(
     const target = typeof trigger === "function" ? trigger() : trigger;
     if (target?.isConnected) target.focus({ preventScroll: true });
     // 触发器可能已因清理被卸载，或在断点切换后处于 display:none。
-    if (document.activeElement !== target && fallback?.isConnected) fallback.focus({ preventScroll: true });
+    const fallbackTarget = typeof fallback === "function" ? fallback() : fallback;
+    if (document.activeElement !== target && fallbackTarget?.isConnected) fallbackTarget.focus({ preventScroll: true });
   };
 }
 
@@ -59,11 +60,11 @@ function activateFocus(dialog: HTMLElement, portal: HTMLElement, onClose: () => 
     const style = getComputedStyle(node);
     return style.visibility !== "hidden" && style.display !== "none";
   });
-  const focusFirst = () => (focusable()[0] ?? dialog).focus();
+  const focusFirst = () => (focusable()[0] ?? dialog).focus({ preventScroll: true });
   focusFirst();
   inertSiblings.forEach((node) => node.setAttribute("inert", ""));
   const handleKey = (event: KeyboardEvent) => {
-    if (event.key === "Escape" && !event.isComposing) {
+    if (event.key === "Escape" && !event.isComposing && event.keyCode !== 229) {
       event.preventDefault();
       event.stopPropagation();
       onClose();

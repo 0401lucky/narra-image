@@ -73,10 +73,10 @@ describe("live editorial gallery", () => {
 
   it("shows an honest empty feed separately from an initial failure and retries the first page", async () => {
     const { rerender } = render(<FeaturedGallery key="empty" works={[]} />);
-    expect(screen.getByText(/精选作品还在筹备中/)).toBeInTheDocument();
+    expect(screen.getByText(/暂无精选作品/)).toBeInTheDocument();
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
     rerender(<FeaturedGallery key="failed" works={[]} initialError />);
-    expect(screen.queryByText(/精选作品还在筹备中/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/暂无精选作品/)).not.toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent(GALLERY_MESSAGES.bootstrapError);
     vi.mocked(fetch).mockResolvedValue(jsonResponse(galleryPage([createGalleryWork("recovered")])));
     fireEvent.click(screen.getByRole("button", { name: "重新加载" }));
@@ -187,14 +187,17 @@ describe("live editorial gallery", () => {
     },
   );
 
-  it("separates the entrance/tilt/clipping/depth layers and the six controls", () => {
+  it("separates the entrance, image clipping and explicit caption controls without idle depth effects", () => {
     const { container } = render(<FeaturedGallery works={[createGalleryWork("work_1")]} isAuthenticated />);
     disclose();
-    const tilt = container.querySelector("[data-gallery-tilt]")!;
-    expect(tilt.closest("[data-home-reveal]")).not.toBe(tilt);
-    const clipping = tilt.querySelector("[data-gallery-image-layer]")!;
-    expect(clipping).not.toContainElement(tilt.querySelector("[data-gallery-info]"));
-    expect(clipping).not.toContainElement(tilt.querySelector("[data-gallery-glare]"));
+    const frame = container.querySelector("[data-gallery-frame]")!;
+    expect(frame.closest("[data-home-reveal]")).not.toBe(frame);
+    const clipping = frame.querySelector("[data-gallery-image-layer]")!;
+    const info = frame.querySelector<HTMLElement>("[data-gallery-info]")!;
+    expect(clipping).not.toContainElement(info);
+    expect(info).toContainElement(frame.querySelector("[data-gallery-zoom]"));
+    expect(info).toContainElement(frame.querySelector("[data-gallery-like]"));
+    expect(frame.querySelector("[data-gallery-glare]")).toBeNull();
     expect(container.querySelector("a button, button a")).toBeNull();
     expect(within(card()).getByRole("link", { name: "做同款" })).toBeInTheDocument();
     expect(within(card()).getByRole("button", { name: "复制提示词" })).toBeInTheDocument();
@@ -231,10 +234,10 @@ describe("public prompt controls", () => {
     fireEvent.click(screen.getByRole("button", { name: "复制提示词" }));
     await waitFor(() => expect(screen.getByText("完整提示词已复制。")).toBeInTheDocument());
     expect(write).toHaveBeenCalledWith("作者未公开提示词");
-    expect(screen.getByRole("link", { name: "做同款" })).toHaveAttribute("href", `/create?prompt=${encodeURIComponent("作者未公开提示词")}`);
+    expect(screen.getByRole("link", { name: "做同款" })).toHaveAttribute("href", "/create?remix=work_1");
   });
 
-  it("copies and encodes the entire selected positive prompt verbatim, never the title or a preview", async () => {
+  it("copies the entire positive prompt verbatim and links via opaque work ID", async () => {
     const full = `  光影 & ? # + %\n${"长提示词".repeat(70)}\n终章 🦊  `;
     const write = vi.fn().mockResolvedValue(undefined);
     clipboard(write);
@@ -244,8 +247,8 @@ describe("public prompt controls", () => {
     const remix = screen.getByRole("link", { name: "做同款" });
     const url = new URL(remix.getAttribute("href")!, "https://unit.invalid");
     expect(url.pathname).toBe("/create");
-    expect([...url.searchParams.keys()]).toEqual(["prompt"]);
-    expect(url.searchParams.get("prompt")).toBe(full);
+    expect([...url.searchParams.keys()]).toEqual(["remix"]);
+    expect(url.searchParams.get("remix")).toBe("work_1");
     fireEvent.click(screen.getByRole("button", { name: "复制提示词" }));
     await waitFor(() => expect(screen.getByText("完整提示词已复制。")).toBeInTheDocument());
     expect(write).toHaveBeenCalledWith(full);
@@ -288,7 +291,7 @@ describe("public prompt controls", () => {
     disclose();
     expect(screen.getByText(/创作台仅预填前 8000 个字符/)).toBeInTheDocument();
     expect(screen.getByRole("textbox")).toHaveValue(full);
-    expect(new URL(screen.getByRole("link", { name: "做同款" }).getAttribute("href")!, "https://unit.invalid").searchParams.get("prompt")).toBe(full);
+    expect(new URL(screen.getByRole("link", { name: "做同款" }).getAttribute("href")!, "https://unit.invalid").searchParams.get("remix")).toBe("work_1");
   });
 
   it("makes public/old-cache retried cards obey the same permission contract", async () => {
@@ -312,8 +315,10 @@ describe("public prompt controls", () => {
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
     await user.tab();
     expect(screen.getByRole("link", { name: "查看作品 title-work_1" })).toHaveFocus();
-    expect(screen.getByRole("textbox")).toBeInTheDocument();
-    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+    await user.tab(); // zoom
+    await user.tab(); // like
+    await user.tab(); // disclosure
     const disclosure = screen.getByRole("button", { name: "查看提示词 title-work_1" });
     expect(disclosure).toHaveFocus();
     expect(disclosure).toHaveAttribute("aria-expanded", "false");
@@ -326,7 +331,7 @@ describe("public prompt controls", () => {
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
   });
 
-  it("opens from mouse hover, but touch can open without hover and without following the detail link", () => {
+  it("does not obscure art on mouse hover; touch explicitly opens without navigating", () => {
     class TestPointerEvent extends MouseEvent {
       pointerType: string;
       constructor(type: string, init: PointerEventInit = {}) { super(type, init); this.pointerType = init.pointerType ?? "mouse"; }
@@ -334,7 +339,7 @@ describe("public prompt controls", () => {
     vi.stubGlobal("PointerEvent", TestPointerEvent);
     render(<FeaturedGallery works={[createGalleryWork("work_1")]} />);
     fireEvent.pointerEnter(card(), { pointerType: "mouse" });
-    expect(screen.getByRole("textbox")).toBeInTheDocument();
+    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
     fireEvent.pointerLeave(card(), { pointerType: "mouse" });
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
     fireEvent.pointerEnter(card(), { pointerType: "touch" });

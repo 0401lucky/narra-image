@@ -49,7 +49,7 @@ describe("生图工作台：空状态、单条移出与刷新保持", () => {
     const rail = screen.getByRole("complementary", { name: "生成记录" });
     const stage = screen.getByRole("region", { name: "生成结果" });
     expect(within(rail).getByText("暂无生成记录")).toBeInTheDocument();
-    expect(within(stage).getByText("准备好开始创作了吗")).toBeInTheDocument();
+    expect(within(stage).getByText("第一张作品，从这里开始")).toBeInTheDocument();
   });
 
   it("移出当前选中的记录后自动切换到下一条，移出失败时回滚", async () => {

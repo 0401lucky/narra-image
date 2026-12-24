@@ -179,24 +179,8 @@
 
 .scene[data-phase="cancelling"] .art { opacity: .65; transition: opacity var(--motion-duration-slow); }
 
-.scene[data-phase="revealing"] .paper {
-  opacity: 0;
-  animation: close .46s var(--motion-ease-out, ease-out) calc(.14s + var(--delay)) backwards;
-}
-
-.scene[data-phase="revealing"] .departure {
-  animation: depart .62s var(--motion-ease-out, ease-out) var(--delay) both;
-}
-
-.scene[data-phase="revealing"] .art::after {
-  content: "";
-  position: absolute;
-  inset: -15%;
-  background: radial-gradient(circle at 50% 45%, #fffefa, #fff5d8ab 31%, transparent 59%);
-  animation: flash .63s ease-out var(--delay) both;
-  transform-origin: 50% 45%;
-  opacity: 0;
-}
+/* 让纸面一直留在图像下方；真图透明度变化时没有闪白、缩放或二次位移。 */
+.scene[data-phase="revealing"] .paper { opacity: 1; }
 
 .scene[data-reduced="true"] .paper,
 .scene[data-reduced="true"] .paper *,
@@ -208,20 +192,4 @@
 @media (prefers-reduced-motion: reduce) {
   .paper, .paper *, .art::after { animation: none !important; transition: none !important; }
   .touch { display: none; }
-}
-
-@keyframes flash {
-  from { opacity: 0; transform: scale(.55); }
-  43% { opacity: .58; }
-  to { transform: scale(1.36); opacity: 0; }
-}
-
-@keyframes depart {
-  from { transform: none; opacity: 1; }
-  to { transform: translateY(-3%) scale(1.04); opacity: 0; }
-}
-
-@keyframes close {
-  from { opacity: 1; transform: scale(1); }
-  to { opacity: 0; transform: scale(.97); }
 }

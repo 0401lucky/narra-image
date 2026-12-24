@@ -7,6 +7,7 @@ const mocks = vi.hoisted(() => ({
   provider: vi.fn(),
   studio: vi.fn(),
   remixWork: vi.fn(),
+  remixLibrary: vi.fn(),
   stale: vi.fn(),
   redirect: vi.fn(),
   env: vi.fn(),
@@ -15,7 +16,7 @@ vi.mock("@/lib/server/current-user", () => ({ getCurrentUserRecord: mocks.user }
 vi.mock("@/lib/server/studio-generations", () => ({
   listStudioGenerations: mocks.studioGenerations,
 }));
-vi.mock("@/lib/db", () => ({ db: { savedProviderConfig: { findUnique: mocks.provider }, generationImage: { findFirst: mocks.remixWork } } }));
+vi.mock("@/lib/db", () => ({ db: { savedProviderConfig: { findUnique: mocks.provider }, generationImage: { findFirst: mocks.remixWork }, promptLibraryItem: { findFirst: mocks.remixLibrary } } }));
 vi.mock("@/lib/env", () => ({ getEnv: mocks.env }));
 vi.mock("@/lib/generation/job-refund", () => ({ failStalePendingGenerationJobs: mocks.stale }));
 vi.mock("@/lib/benefits/config", () => ({ getCheckInSummary: async () => ({ checkInReward: 50, checkedInToday: false }) }));
@@ -45,6 +46,7 @@ beforeEach(() => {
   });
   mocks.provider.mockResolvedValue(null);
   mocks.remixWork.mockResolvedValue(null);
+  mocks.remixLibrary.mockResolvedValue(null);
   mocks.studio.mockReturnValue(null);
   mocks.studioGenerations.mockResolvedValue({
     generations: [conversationGeneration("initial_job")],
@@ -105,6 +107,29 @@ describe("create page workbench bootstrap", () => {
     render(await CreatePage({ searchParams: { remix: "work_1" } }));
     expect(studioProps().remixOffer).toEqual({ id: "work_1", prompt: null, truncated: false });
     expect(studioProps().initialPrompt).toBe("");
+  });
+
+  it("resolves a library item by its opaque intent after login", async () => {
+    mocks.remixLibrary.mockResolvedValue({ prompt: "  允许使用的模板  " });
+    render(await CreatePage({ searchParams: { remix: "library.example_42", prompt: "ignored" } }));
+    expect(mocks.remixLibrary).toHaveBeenCalledTimes(1);
+    expect(mocks.remixLibrary.mock.calls[0]?.[0]).toMatchObject({
+      where: { id: "example_42", source: { isEnabled: true } },
+      select: { prompt: true },
+    });
+    expect(mocks.remixWork).not.toHaveBeenCalled();
+    expect(studioProps().remixOffer).toEqual({ id: "library.example_42", prompt: "  允许使用的模板  ", truncated: false });
+    expect(studioProps().initialPrompt).toBe("");
+  });
+
+  it("does not expose disabled library items and retains the source token across login", async () => {
+    render(await CreatePage({ searchParams: { remix: "library.hidden" } }));
+    expect(studioProps().remixOffer).toEqual({ id: "library.hidden", prompt: null, truncated: false });
+    mocks.user.mockResolvedValue(null);
+    mocks.remixLibrary.mockClear();
+    await expect(CreatePage({ searchParams: { remix: "library.hidden" } })).rejects.toThrow("redirected");
+    expect(mocks.redirect).toHaveBeenCalledWith("/login?remix=library.hidden");
+    expect(mocks.remixLibrary).not.toHaveBeenCalled();
   });
 
   it("offers bounded text with a warning without prepopulating the draft", async () => {

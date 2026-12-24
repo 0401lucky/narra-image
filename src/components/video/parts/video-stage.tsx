@@ -17,7 +17,7 @@ export function VideoStage({ generation, onDownload, onRetry }: VideoStageProps)
       <div className="flex min-h-0 flex-1 flex-col items-center overflow-y-auto p-4 lg:p-8">
         <div className="motion-fade-up my-auto flex shrink-0 flex-col items-center gap-3 text-center text-[var(--ink-soft)]/70">
           <Video aria-hidden className="size-12" />
-          <p className="text-sm">在视频参数中输入提示词，开始生成你的第一段视频</p>
+          <p className="text-sm">生成后在这里预览视频</p>
         </div>
       </div>
     );
@@ -54,7 +54,8 @@ export function VideoStage({ generation, onDownload, onRetry }: VideoStageProps)
               poster={video.posterUrl ?? undefined}
               controls
               playsInline
-              className="max-h-[min(54dvh,100cqh)] w-full rounded-2xl border-[6px] border-white bg-black shadow-[0_18px_40px_rgba(84,52,29,0.18)] lg:max-h-[min(62dvh,100cqh)]"
+              preload="metadata"
+              className="max-h-[min(54dvh,100cqh)] max-w-full rounded-md bg-black object-contain shadow-[0_12px_32px_rgba(36,23,15,.15)] lg:max-h-[min(62dvh,100cqh)]"
             />
             <div className="mt-4 flex flex-wrap items-center justify-center gap-3">
               <button

@@ -55,9 +55,13 @@ describe("生图工作台：尺寸/分辨率/宽高比联动与结果尺寸校�
         ownerId="owner_1"
         checkInSummary={{ checkInReward: 50, checkedInToday: false }}
         currentUser={{ credits: 100, role: "user" }}
+        channels={[{ id: "test", name: "本地测试", defaultModel: "gpt-image-2", models: ["gpt-image-2"], creditCost: 5 }]}
       />,
     );
 
+    // 折叠时不会被 Tab 遍历，展开精细参数后再调整。
+    expect(screen.queryByRole("group", {name: "分辨率"})).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", {name: /画幅与质量/}));
     // 点 2K 分辨率 + 3:4 宽高比 -> W=1536, H=2048
     await user.click(within(screen.getByRole("group", { name: "分辨率" })).getByRole("button", { name: "2K" }));
     await user.click(within(screen.getByRole("group", { name: "宽高比" })).getByRole("button", { name: "3:4" }));
@@ -72,6 +76,8 @@ describe("生图工作台：尺寸/分辨率/宽高比联动与结果尺寸校�
 
     // 切回 3:4 并提交
     await user.click(within(screen.getByRole("group", { name: "宽高比" })).getByRole("button", { name: "3:4" }));
+    await user.click(screen.getByRole("button", {name: /画幅与质量/}));
+    expect(screen.getByRole("button", {name: /画幅与质量/})).toHaveTextContent("1536x2048");
     fireEvent.change(screen.getByLabelText("提示词"), { target: { value: "极简人像棚拍" } });
     await user.click(screen.getByRole("button", { name: /开始生成/ }));
 
@@ -92,8 +98,7 @@ describe("生图工作台：尺寸/分辨率/宽高比联动与结果尺寸校�
 
     const stage = screen.getByRole("region", { name: "生成结果" });
     const card = within(stage).getByRole("article");
-    expect(within(card).getByText("1024x576")).toBeInTheDocument();
-    expect(within(card).getByText(/16:9/)).toBeInTheDocument();
+    expect(within(card).getByText(/1024x576.*16:9/)).toBeInTheDocument();
     expect(within(card).getByText(/渠道降级了请求尺寸：请求 3840x2160，实际 1024x576/)).toBeInTheDocument();
   });
 });

@@ -44,6 +44,8 @@ export async function getGifIntent(userId: string, body: StudioBody): Promise<Gi
     body.seed, body.aspectRatio, body.durationSeconds, body.imageUrls, files,
     // Preserve the hash of retries from clients predating the duration option.
     ...(body.gifQuote.gifFrameDurationMs === undefined ? [] : [body.gifQuote.gifFrameDurationMs]),
+    // Absent for legacy/equivalent files-first requests, preserving replay.
+    ...(body.referenceOrder ? [body.referenceOrder] : []),
   ])).digest("hex");
   return { ...body.gifQuote, userId, model: body.model, gifRequestHash };
 }

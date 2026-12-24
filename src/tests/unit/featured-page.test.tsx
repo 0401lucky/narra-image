@@ -74,7 +74,7 @@ it("serves every public page after row 72 without accumulating DOM, duplicates, 
 it("does not treat an expired, empty page as a globally empty gallery", async () => {
   mocks.currentUser.mockResolvedValue(createPrivacyUser("viewer"));
   const rendered = render(await load());
-  expect(screen.getByText(/精选作品还在筹备中/)).toBeInTheDocument();
+  expect(screen.getByText(/暂无精选作品/)).toBeInTheDocument();
   rendered.rerender(await load(galleryCursor(1)));
   expect(mocks.findMany.mock.calls[1][0].select.likes.where).toEqual({ userId: "viewer" });
   expect(screen.getByRole("status")).toHaveTextContent(GALLERY_MESSAGES.expiredPage);

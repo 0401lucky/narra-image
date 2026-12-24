@@ -78,7 +78,7 @@ export const VideoComposer = forwardRef<HTMLTextAreaElement, VideoComposerProps>
       <aside
         aria-label="视频参数"
         className={cn(
-          "h-full w-full min-w-0 shrink-0 flex-col overflow-y-auto border-[var(--line)]/70 bg-[#fffaf2]/60 px-4 py-4 backdrop-blur-md lg:flex lg:max-w-sm lg:border-r lg:px-5 lg:py-6 [&>*]:shrink-0",
+          "premium-scrollbar h-full w-full min-w-0 shrink-0 flex-col overflow-y-auto overscroll-contain border-[var(--line)]/70 bg-[var(--surface)] px-4 py-4 lg:flex lg:max-w-sm lg:border-r lg:px-5 lg:py-6 [&>*]:shrink-0",
           props.active ? "flex" : "hidden",
         )}
       >
@@ -103,7 +103,7 @@ export const VideoComposer = forwardRef<HTMLTextAreaElement, VideoComposerProps>
             type="button"
             aria-pressed={generationType === "text_to_video"}
             onClick={() => onChangeGenerationType("text_to_video")}
-            className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-colors ${
+            className={`flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-colors ${
               generationType === "text_to_video" ? "bg-white text-black shadow-sm" : "text-[var(--ink-soft)] hover:text-[var(--ink)]"
             }`}
           >
@@ -116,7 +116,7 @@ export const VideoComposer = forwardRef<HTMLTextAreaElement, VideoComposerProps>
               onChangeGenerationType("image_to_video");
               if (!referenceImage) fileInputRef.current?.click();
             }}
-            className={`flex flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-colors ${
+            className={`flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold transition-colors ${
               generationType === "image_to_video" ? "bg-white text-black shadow-sm" : "text-[var(--ink-soft)] hover:text-[var(--ink)]"
             }`}
           >
@@ -134,7 +134,7 @@ export const VideoComposer = forwardRef<HTMLTextAreaElement, VideoComposerProps>
                   type="button"
                   aria-label="移除首帧"
                   onClick={() => onPickReference(null)}
-                  className="absolute right-2 top-2 rounded-full bg-black/60 p-1 text-white transition hover:bg-rose-500"
+                  className="absolute right-2 top-2 inline-flex size-11 items-center justify-center rounded-full bg-black/60 text-white transition-colors hover:bg-rose-500"
                 >
                   <X aria-hidden className="size-4" />
                 </button>
@@ -161,7 +161,7 @@ export const VideoComposer = forwardRef<HTMLTextAreaElement, VideoComposerProps>
           maxLength={GENERATION_PROMPT_MAX_LENGTH}
           onChange={(e) => onChangePrompt(e.target.value)}
           placeholder="描述你想生成的视频画面、镜头与动态…"
-          className="mb-4 min-h-[96px] w-full resize-none rounded-xl border border-[var(--line)] bg-white/70 px-3 py-2.5 text-sm leading-6 text-[var(--ink)] outline-none placeholder:text-[#8d7d6f]/70 focus:border-[var(--accent)]"
+          className="mb-4 min-h-[96px] w-full resize-none rounded-xl border border-[var(--line)] bg-white/70 px-3 py-2.5 text-base leading-6 text-[var(--ink)] outline-none placeholder:text-[#8d7d6f]/70 focus:border-[var(--accent)] lg:text-sm"
           rows={4}
         />
 
@@ -218,7 +218,7 @@ export const VideoComposer = forwardRef<HTMLTextAreaElement, VideoComposerProps>
             disabled={isPending || !canSubmit}
             className="flex w-full items-center justify-center gap-2 rounded-2xl bg-[#5a4a3b] px-4 py-3 text-sm font-semibold text-white shadow-[0_14px_28px_rgba(84,52,29,0.22)] transition hover:-translate-y-0.5 hover:bg-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-50"
           >
-            {isPending ? <Sparkles aria-hidden className="size-4 animate-spin" /> : <Send aria-hidden className="size-4" />}
+            {isPending ? <Sparkles aria-hidden className="size-4 motion-safe:animate-spin" /> : <Send aria-hidden className="size-4" />}
             生成视频{videoCreditCost != null ? `（${videoCreditCost} 积分）` : ""}
           </button>
         </div>
@@ -244,7 +244,7 @@ function ParamSelect({
       <select
         value={value}
         onChange={(e) => onChange(e.target.value)}
-        className="w-full cursor-pointer rounded-xl border border-[var(--line)] bg-white/70 px-3 py-2 text-sm font-medium text-[var(--ink)] shadow-sm outline-none focus:border-[var(--accent)]"
+        className="min-h-11 w-full cursor-pointer rounded-xl border border-[var(--line)] bg-white/70 px-3 py-2 text-base font-medium text-[var(--ink)] outline-none focus:border-[var(--accent)] lg:min-h-0 lg:text-sm"
       >
         {options.map((o) => (
           <option key={o.value} value={o.value}>{o.label}</option>

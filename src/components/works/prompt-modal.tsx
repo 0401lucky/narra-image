@@ -3,9 +3,10 @@
 import { Copy, X } from "lucide-react";
 import { motion } from "motion/react";
 import { MOTION_TRANSITION } from "@/lib/motion";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
+import { containDialogFocus } from "@/components/ui/dialog-focus";
 import { buildPromptClipboardText } from "@/lib/prompt-preview";
 
 type PromptModalProps = {
@@ -21,21 +22,16 @@ export function PromptModal({
 }: PromptModalProps) {
   const [copyFeedback, setCopyFeedback] = useState("");
 
+  const portalRef = useRef<HTMLDivElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  const closeRef = useRef(onClose);
+  useEffect(() => { closeRef.current = onClose; }, [onClose]);
   useEffect(() => {
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-    function handleKeyDown(event: KeyboardEvent) {
-      if (event.key === "Escape") {
-        event.stopPropagation();
-        onClose();
-      }
+    const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    if (portalRef.current && dialogRef.current) {
+      return containDialogFocus(dialogRef.current, portalRef.current, trigger, () => closeRef.current());
     }
-    window.addEventListener("keydown", handleKeyDown);
-    return () => {
-      document.body.style.overflow = prevOverflow;
-      window.removeEventListener("keydown", handleKeyDown);
-    };
-  }, [onClose]);
+  }, []);
 
   async function handleCopy() {
     try {
@@ -51,26 +47,27 @@ export function PromptModal({
   if (typeof document === "undefined") return null;
 
   return createPortal(
-    <motion.div
+    <motion.div ref={portalRef}
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       transition={MOTION_TRANSITION.fade}
       className="fixed inset-0 z-[100] flex items-center justify-center bg-black/55 p-4 backdrop-blur-[3px]"
       onClick={onClose}
     >
-      <motion.div
+      <motion.div ref={dialogRef}
         initial={{ opacity: 0, scale: 0.96, y: 8 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         transition={MOTION_TRANSITION.enter}
         role="dialog"
         aria-modal="true"
         aria-label="完整提示词"
-        className="admin-floating-surface relative max-h-[82vh] w-full max-w-3xl overflow-y-auto rounded-[1.6rem] p-6 md:p-8"
+        tabIndex={-1}
+        className="admin-floating-surface relative max-h-[85dvh] w-full max-w-3xl overflow-y-auto rounded-[1.6rem] p-6 md:p-8"
         onClick={(event) => event.stopPropagation()}
       >
         <button
           type="button"
-          className="absolute top-5 right-5 grid size-8 place-items-center rounded-xl text-[var(--ink-soft)] transition hover:bg-black/5 hover:text-[var(--ink)]"
+          className="absolute top-5 right-5 grid size-11 place-items-center rounded-xl text-[var(--ink-soft)] transition hover:bg-black/5 hover:text-[var(--ink)]"
           onClick={onClose}
           aria-label="关闭"
           title="关闭"
@@ -81,7 +78,7 @@ export function PromptModal({
           <div>
             <h3 className="text-xl font-semibold text-[var(--ink)]">完整提示词</h3>
             {copyFeedback ? (
-              <p className="mt-2 text-sm text-[var(--accent)]">{copyFeedback}</p>
+              <p role="status" className="mt-2 text-sm text-[var(--accent)]">{copyFeedback}</p>
             ) : null}
           </div>
           <button

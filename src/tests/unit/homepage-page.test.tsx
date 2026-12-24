@@ -33,6 +33,7 @@ describe("Home server bootstrap", () => {
     const props = mocks.gallery.mock.calls.at(-1)![0] as ComponentProps<typeof FeaturedGallery>;
     expect(props).toMatchObject({ variant: "preview", works: [], initialError: false, isAuthenticated: false });
     expect(screen.getByText("固定三场景")).toBeInTheDocument();
+    expect([...document.querySelectorAll("main > section")].map((section) => section.id)).toEqual(["hero", "gallery", "capabilities"]);
   });
 
   it("uses uncached viewer-qualified data and an explicit home header for a signed-in account", async () => {

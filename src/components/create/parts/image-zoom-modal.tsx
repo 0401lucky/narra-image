@@ -1,14 +1,15 @@
 "use client";
 
-// 图片放大遮罩。完全独立的展示组件，无内部状态（除动画）。
-import { Download, X } from "lucide-react";
-import { AnimatePresence, motion } from "motion/react";
-import { MOTION_TRANSITION } from "@/lib/motion";
-import { useEffect } from "react";
-import { cn } from "@/lib/utils";
-import { useCanvasMobileViewport } from "../hooks/use-canvas-mobile-viewport";
+/* eslint-disable @next/next/no-img-element */
+
+import { Check, Download, LoaderCircle } from "lucide-react";
+import { useEffect, useRef, useState, type RefObject } from "react";
+
+import { ImageInspector, useImageInspectorClose } from "@/components/ui/image-inspector";
+import styles from "@/components/ui/image-inspector.module.css";
 import { StudioGlyph } from "./studio-glyph";
-import styles from "./canvas-stage.module.css";
+
+export type ReferenceAddResult = { ok: true } | { ok: false; reason: string };
 
 type ImageZoomModalProps = {
   src: string | null;
@@ -16,103 +17,98 @@ type ImageZoomModalProps = {
     dimensionLabel?: string;
     ratioLabel?: string;
   } | null;
+  returnFocus?: HTMLElement | null;
+  focusFallback?: RefObject<HTMLElement | null>;
   onClose: () => void;
   onDownload: (url: string) => void;
-  onUseForEdit?: (url: string) => void;
+  onUseForEdit?: (url: string) => ReferenceAddResult | Promise<ReferenceAddResult>;
+  onGoToEdit?: () => void;
 };
 
-export function ImageZoomModal({ src, meta, onClose, onDownload, onUseForEdit }: ImageZoomModalProps) {
-  const viewport = useCanvasMobileViewport(undefined, Boolean(src));
-  // 监听 Escape 关闭，弥补原实现只能点背景关闭的可访问性短板。
+type ActionsProps = Pick<ImageZoomModalProps, "onDownload" | "onUseForEdit" | "onGoToEdit"> & {
+  src: string;
+};
+
+const buttonClass = "inline-flex min-h-11 items-center justify-center gap-2 rounded-full px-4 py-2 text-sm font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white";
+
+function ZoomActions({ src, onDownload, onUseForEdit, onGoToEdit }: ActionsProps) {
+  const close = useImageInspectorClose();
+  const [status, setStatus] = useState<"idle" | "adding" | "added">("idle");
+  const [error, setError] = useState<string | null>(null);
+  const alive = useRef(true);
+  const pending = useRef(false);
   useEffect(() => {
-    if (!src) return;
-    function handleKey(event: KeyboardEvent) {
-      if (event.key === "Escape" && !event.isComposing && event.keyCode !== 229) onClose();
+    alive.current = true;
+    return () => { alive.current = false; };
+  }, []);
+
+  async function addReference() {
+    if (!onUseForEdit || pending.current || status === "added") return;
+    pending.current = true;
+    setStatus("adding");
+    setError(null);
+    try {
+      const result = await onUseForEdit(src);
+      if (!alive.current) return;
+      if (result.ok) setStatus("added");
+      else { setStatus("idle"); setError(result.reason); }
+    } catch {
+      if (alive.current) { setStatus("idle"); setError("未能加入参考图，请重试。"); }
+    } finally {
+      pending.current = false;
     }
-    document.addEventListener("keydown", handleKey);
-    return () => document.removeEventListener("keydown", handleKey);
-  }, [src, onClose]);
+  }
 
   return (
-    <AnimatePresence>
-      {src && (
-        <motion.div
-          key="zoomed-overlay"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          transition={MOTION_TRANSITION.fade}
-          className={cn("fixed inset-0 z-50 flex select-none items-center justify-center bg-black/80 p-4 backdrop-blur-md", styles.visibleDialogBackdrop, styles.imageViewer)}
-          style={viewport.style}
-          onClick={onClose}
-        >
+    <>
+      <div className={styles.actions}>
+        <button type="button" onClick={() => onDownload(src)} className={buttonClass + " bg-white/10 text-white hover:bg-white/20"}>
+          <Download aria-hidden className="size-4" />
+          保存高清原图
+        </button>
+        {onUseForEdit && (
           <button
             type="button"
-            className="absolute right-5 top-5 inline-flex size-11 cursor-pointer items-center justify-center rounded-full border border-white/35 bg-black/65 text-white shadow-[0_12px_30px_rgba(0,0,0,0.35)] backdrop-blur-md transition hover:scale-105 hover:bg-white hover:text-black focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white"
-            onClick={(event) => {
-              event.stopPropagation();
-              onClose();
-            }}
-            aria-label="关闭"
+            onClick={() => status === "added" ? onGoToEdit && close(onGoToEdit) : void addReference()}
+            aria-busy={status === "adding"}
+            aria-disabled={status === "adding" || (status === "added" && !onGoToEdit)}
+            aria-label={status === "added" ? (onGoToEdit ? "已加入参考图，去编辑" : "已加入参考图") : undefined}
+            className={buttonClass + " bg-[#f9f0e5] text-[#24170f] hover:bg-white aria-disabled:opacity-70"}
           >
-            <X aria-hidden className="size-6" strokeWidth={2.6} />
+            {status === "adding" ? <LoaderCircle aria-hidden className="size-4 motion-safe:animate-spin" /> : status === "added" ? (
+              <>
+                <img aria-hidden alt="" src={src} className="size-6 shrink-0 rounded object-cover" />
+                <Check aria-hidden className="size-4 text-emerald-700" />
+              </>
+            ) : <StudioGlyph mark="reference" className="size-4" />}
+            {status === "adding" ? "正在加入" : status === "added" ? (onGoToEdit ? "已加入 · 去编辑" : "已加入") : "加入参考图"}
           </button>
-          <motion.img
-            initial={{ scale: 0.96, opacity: 0 }}
-            animate={{ scale: 1, opacity: 1 }}
-            exit={{ scale: 0.96, opacity: 0 }}
-            transition={MOTION_TRANSITION.enter}
-            src={src}
-            alt="放大查看"
-            decoding="async"
-            draggable={false}
-            onDragStart={(event) => event.preventDefault()}
-            className="max-h-[90vh] max-w-[90vw] select-none rounded-xl object-contain shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          />
-          {meta && (
-            <div className="absolute left-6 top-6 flex flex-wrap gap-2 text-xs font-medium text-white">
-              {meta.dimensionLabel && (
-                <span className="rounded-full bg-black/60 px-3 py-1.5 shadow-sm backdrop-blur-md">
-                  {meta.dimensionLabel}
-                </span>
-              )}
-              {meta.ratioLabel && (
-                <span className="rounded-full bg-black/60 px-3 py-1.5 shadow-sm backdrop-blur-md">
-                  {meta.ratioLabel}
-                </span>
-              )}
-            </div>
-          )}
-          <div className="absolute bottom-8 flex items-center gap-4">
-            <button
-              type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                onDownload(src);
-              }}
-              className="inline-flex cursor-pointer items-center gap-2 rounded-full bg-white/20 px-6 py-3 text-sm font-medium text-white shadow-lg backdrop-blur-md transition-all duration-200 ease-out hover:bg-[var(--accent)] hover:shadow-xl"
-            >
-              <Download aria-hidden className="size-4" />
-              保存高清原图
-            </button>
-            {onUseForEdit && (
-              <button
-                type="button"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  onUseForEdit(src);
-                  onClose();
-                }}
-                className="inline-flex cursor-pointer items-center gap-2 rounded-full bg-white px-6 py-3 text-sm font-medium text-black shadow-lg transition-all duration-200 ease-out hover:bg-[var(--accent)] hover:text-white hover:shadow-xl"
-              >
-                <StudioGlyph mark="reference" className="size-4" />
-                加入参考图
-              </button>
-            )}
-          </div>
-        </motion.div>
+        )}
+      </div>
+      <span className="sr-only" role="status">{status === "added" ? "已加入参考图" : ""}</span>
+      {error && <p className={styles.notice} role="alert">{error}</p>}
+    </>
+  );
+}
+
+export function ImageZoomModal({ src, meta, returnFocus, focusFallback, onClose, onDownload, onUseForEdit, onGoToEdit }: ImageZoomModalProps) {
+  if (!src) return null;
+  return (
+    <ImageInspector
+      alt="放大查看"
+      closeLabel="关闭"
+      src={src}
+      returnFocus={returnFocus}
+      focusFallback={focusFallback}
+      onClose={onClose}
+      meta={meta && (
+        <>
+          {meta.dimensionLabel && <span>{meta.dimensionLabel}</span>}
+          {meta.ratioLabel && <span>{meta.ratioLabel}</span>}
+        </>
       )}
-    </AnimatePresence>
+    >
+      <ZoomActions key={src} src={src} onDownload={onDownload} onUseForEdit={onUseForEdit} onGoToEdit={onGoToEdit} />
+    </ImageInspector>
   );
 }

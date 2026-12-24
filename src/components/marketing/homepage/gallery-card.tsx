@@ -7,17 +7,14 @@ import Link from "next/link";
 import { ArrowUpRight, Check, ChevronDown, Copy, Expand, Heart, LockKeyhole, User } from "lucide-react";
 
 import { GENERATION_PROMPT_MAX_LENGTH } from "@/lib/generation/limits";
-import { loginRemixHref } from "@/lib/remix-intent";
+import { publicPromptIntentHref, publicPromptIntentToken } from "@/lib/public-prompt-intent";
 import { getThumbSrcSet, getThumbUrl, normalizeImageUrl } from "@/lib/image-url";
 import type { SerializedFeaturedWork } from "@/lib/prisma-mappers";
 import { imageUnavailableMessage, isImageAvailable } from "@/lib/storage/image-availability";
 import { cn } from "@/lib/utils";
 
-import { GALLERY_CASCADE_DELAY, GALLERY_MESSAGES, GALLERY_PAGE_SIZE, GALLERY_REMIX_MAX_TARGET_BYTES } from "./gallery-constants";
+import { GALLERY_CASCADE_DELAY, GALLERY_MESSAGES, GALLERY_PAGE_SIZE } from "./gallery-constants";
 import { HomeReveal } from "./home-reveal";
-import { useHomeMotion } from "./hooks/use-home-motion";
-import { useHomeVisibility } from "./hooks/use-home-visibility";
-import { usePointerDepth } from "./hooks/use-pointer-depth";
 import { usePromptClipboard } from "./hooks/use-prompt-clipboard";
 import { useWorkLike } from "./hooks/use-work-like";
 import styles from "./gallery.module.css";
@@ -47,45 +44,27 @@ function fallbackToOriginalImage(
   image.src = fallbackSrc;
 }
 
-function promptHref(prompt: string | null) {
-  if (prompt === null) return null;
-  try {
-    const target = `/create?prompt=${encodeURIComponent(prompt)}`;
-    // Successful encoding is ASCII; count the full request target, including its prefix.
-    return target.length <= GALLERY_REMIX_MAX_TARGET_BYTES ? target : null;
-  } catch {
-    // Do not replace malformed Unicode or silently change the author's text.
-    return null;
-  }
-}
-
 export function GalleryCard({ work, index, priority, isAuthenticated, remixHintId, onZoom }: GalleryCardProps) {
   const promptId = useId();
   const titleId = `${promptId}-title`;
   const remixFallbackId = `${promptId}-remix-fallback`;
-  const { enabled } = useHomeMotion();
-  const { ref: visibilityRef, visible } = useHomeVisibility<HTMLElement>();
-  const tiltRef = usePointerDepth<HTMLDivElement>({ enabled: enabled && visible, maxTilt: 7.5, perspective: 950 });
   const disclosureRef = useRef<HTMLButtonElement>(null);
   const promptRef = useRef<HTMLTextAreaElement>(null);
-  const [hovered, setHovered] = useState(false);
-  const [focused, setFocused] = useState(false);
   const [pinned, setPinned] = useState(false);
-  const [dismissed, setDismissed] = useState(false);
   const [failedImage, setFailedImage] = useState<string | null>(null);
   const imageFailed = failedImage === work.image;
   const [failedAvatar, setFailedAvatar] = useState<string | null>(null);
-  const open = pinned || (!dismissed && (hovered || focused));
+  const open = pinned;
   const publicPrompt = work.showPromptPublic === true && typeof work.prompt === "string" && work.prompt.trim()
     ? work.prompt
     : null;
-  const remixHref = promptHref(publicPrompt);
+  const remixIntent = { source: "work" as const, id: work.id };
+  const remixHref = publicPrompt !== null && publicPromptIntentToken(remixIntent) ? publicPromptIntentHref(remixIntent, isAuthenticated) : null;
   const clipboard = usePromptClipboard({ text: publicPrompt ?? "", identity: `work:${work.id}` });
   const like = useWorkLike(work);
 
   function closePrompt() {
     setPinned(false);
-    setDismissed(true);
     clipboard.reset();
   }
 
@@ -99,30 +78,11 @@ export function GalleryCard({ work, index, priority, isAuthenticated, remixHintI
   return (
     <HomeReveal className={styles.entrance} delay={(index % GALLERY_PAGE_SIZE) * GALLERY_CASCADE_DELAY}>
       <article
-        ref={visibilityRef}
         data-gallery-card
         data-work-id={work.id}
         data-prompt-public={publicPrompt !== null}
         aria-labelledby={titleId}
         className={styles.card}
-        onPointerEnter={(event) => {
-          if (event.pointerType !== "mouse") return;
-          setHovered(true);
-          setDismissed(false);
-        }}
-        onPointerLeave={(event) => {
-          if (event.pointerType === "mouse") setHovered(false);
-        }}
-        onFocusCapture={(event) => {
-          // Explicit touch disclosure must not toggle closed because focus opened it first.
-          if (event.target !== disclosureRef.current && !event.target.hasAttribute("data-gallery-zoom")) setFocused(true);
-        }}
-        onBlurCapture={(event) => {
-          if (!event.currentTarget.contains(event.relatedTarget)) {
-            setFocused(false);
-            setDismissed(false);
-          }
-        }}
         onKeyDown={(event) => {
           if (event.key !== "Escape" || event.nativeEvent.isComposing || !open) return;
           event.preventDefault();
@@ -131,77 +91,46 @@ export function GalleryCard({ work, index, priority, isAuthenticated, remixHintI
           disclosureRef.current?.focus();
         }}
       >
-        <div ref={tiltRef} data-gallery-tilt data-motion-enabled={enabled && visible} className={styles.tilt}>
-          <div data-gallery-image-layer className={styles.imageClip}>
-            {!isImageAvailable(work.availability) ? (
-              <div className={styles.imageUnavailable}>{imageUnavailableMessage(work.availability)}<br />仍可打开作品详情</div>
-            ) : imageFailed ? (
-              <div className={styles.imageUnavailable}>图片暂时无法加载<br />仍可打开作品详情</div>
-            ) : (
-              <img
-                key={work.image}
-                data-gallery-image
-                src={getThumbUrl(work.image, 1080)}
-                srcSet={getThumbSrcSet(work.image, [384, 640, 828, 1080, 1200, 1920]) || undefined}
-                sizes="(min-width: 1024px) 25vw, (min-width: 640px) 50vw, 100vw"
-                alt={work.title}
-                width={640}
-                height={800}
-                loading={priority ? "eager" : "lazy"}
-                decoding="async"
-                fetchPriority={priority ? "high" : "auto"}
-                className={styles.image}
-                onError={(event) => fallbackToOriginalImage(event, work.image, () => setFailedImage(work.image))}
-              />
-            )}
-            <div aria-hidden className={styles.shade} />
-          </div>
+        <div data-gallery-frame data-image-inspector-origin className={styles.frame}>
+          <div className={styles.media}>
+            <div data-gallery-image-layer className={styles.imageClip}>
+              {!isImageAvailable(work.availability) ? (
+                <div className={styles.imageUnavailable}>{imageUnavailableMessage(work.availability)}<br />仍可打开作品详情</div>
+              ) : imageFailed ? (
+                <div className={styles.imageUnavailable}>图片暂时无法加载<br />仍可打开作品详情</div>
+              ) : (
+                <img
+                  key={work.image}
+                  data-gallery-image
+                  src={getThumbUrl(work.image, 1080)}
+                  srcSet={getThumbSrcSet(work.image, [384, 640, 828, 1080, 1200, 1920]) || undefined}
+                  sizes="(min-width: 1024px) 25vw, (min-width: 640px) 50vw, 100vw"
+                  alt={work.title}
+                  width={640}
+                  height={800}
+                  loading={priority ? "eager" : "lazy"}
+                  decoding="async"
+                  fetchPriority={priority ? "high" : "auto"}
+                  className={styles.image}
+                  onError={(event) => fallbackToOriginalImage(event, work.image, () => setFailedImage(work.image))}
+                />
+              )}
+            </div>
 
-          <Link
-            href={`/works/${encodeURIComponent(work.id)}`}
-            prefetch={false}
-            aria-label={`查看作品 ${work.title}`}
-            data-gallery-detail
-            className={styles.detailLink}
-          >
-            <span aria-hidden className={styles.detailBadge}>
-              <span className={styles.workNumber}>{String(index + 1).padStart(2, "0")}</span>
-              详情<ArrowUpRight aria-hidden className={styles.viewIcon} />
-            </span>
-          </Link>
-          <div aria-hidden data-gallery-glare className={styles.glare} />
-          <div className={styles.topActions}>
-            {isImageAvailable(work.availability) && work.image && !imageFailed ? (
-              <button
-                type="button"
-                data-gallery-zoom
-                aria-label={`放大图片 ${work.title}`}
-                aria-haspopup="dialog"
-                title="放大图片"
-                className={styles.zoomButton}
-                onClick={(event) => onZoom(event.currentTarget)}
-              >
-                <Expand aria-hidden className={styles.zoomIcon} />
-              </button>
-            ) : null}
-            <button
-              type="button"
-              data-gallery-like
-              disabled={like.pending}
-              aria-busy={like.pending}
-              aria-pressed={like.likedByMe}
-              aria-label={`${like.likedByMe ? "取消点赞" : "点赞"} ${work.title}`}
-              onClick={() => void like.toggleLike()}
-              className={cn(styles.likeButton, like.likedByMe && styles.liked)}
+            <Link
+              href={`/works/${encodeURIComponent(work.id)}`}
+              prefetch={false}
+              aria-label={`查看作品 ${work.title}`}
+              data-gallery-detail
+              className={styles.detailLink}
             >
-              <Heart aria-hidden className={cn(styles.smallIcon, like.likedByMe && styles.filledHeart)} />
-              <span>{like.likeCount}</span>
-            </button>
+              <span aria-hidden className={styles.detailBadge}>
+                详情<ArrowUpRight aria-hidden className={styles.viewIcon} />
+              </span>
+            </Link>
           </div>
-          {like.error ? <p role="alert" className={styles.likeError}>{like.error}</p> : null}
-
           <div data-gallery-info data-open={open} className={styles.info}>
-            <h3 id={titleId} className={styles.title}>{work.title}</h3>
+            <h3 id={titleId} className="sr-only">{work.title}</h3>
             <div className={styles.byline}>
               <span className={styles.author}>
                 {work.authorAvatar && failedAvatar !== work.authorAvatar ? (
@@ -219,6 +148,34 @@ export function GalleryCard({ work, index, priority, isAuthenticated, remixHintI
                 ) : <span className={styles.avatar}><User aria-hidden className={styles.smallIcon} /></span>}
                 <span className={styles.authorName}>{work.authorName}</span>
               </span>
+              <div className={styles.topActions}>
+                {isImageAvailable(work.availability) && work.image && !imageFailed ? (
+                  <button
+                    type="button"
+                    data-gallery-zoom
+                    aria-label={`放大图片 ${work.title}`}
+                    aria-haspopup="dialog"
+                    title="放大图片"
+                    className={styles.zoomButton}
+                    onClick={(event) => onZoom(event.currentTarget)}
+                  >
+                    <Expand aria-hidden className={styles.zoomIcon} />
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  data-gallery-like
+                  disabled={like.pending}
+                  aria-busy={like.pending}
+                  aria-pressed={like.likedByMe}
+                  aria-label={`${like.likedByMe ? "取消点赞" : "点赞"} ${work.title}`}
+                  onClick={() => void like.toggleLike()}
+                  className={cn(styles.likeButton, like.likedByMe && styles.liked)}
+                >
+                  <Heart aria-hidden className={cn(styles.smallIcon, like.likedByMe && styles.filledHeart)} />
+                  <span>{like.likeCount}</span>
+                </button>
+              </div>
               <button
                 ref={disclosureRef}
                 type="button"
@@ -231,7 +188,6 @@ export function GalleryCard({ work, index, priority, isAuthenticated, remixHintI
                   if (open) closePrompt();
                   else {
                     setPinned(true);
-                    setDismissed(false);
                   }
                 }}
               >
@@ -240,9 +196,11 @@ export function GalleryCard({ work, index, priority, isAuthenticated, remixHintI
                 <ChevronDown aria-hidden className={cn(styles.smallIcon, open && styles.chevronOpen)} />
               </button>
             </div>
+            {like.error ? <p role="alert" className={styles.likeError}>{like.error}</p> : null}
             <div id={promptId} data-open={open} aria-hidden={!open} inert={!open} className={styles.drawer}>
               <div className={styles.drawerClip}>
                 <div className={styles.drawerBody}>
+                  <div className={styles.modelMeta}>模型 · {work.title}</div>
                   {publicPrompt === null ? (
                     <p className={styles.promptExplanation}>
                       {work.showPromptPublic === true ? GALLERY_MESSAGES.emptyPrompt : GALLERY_MESSAGES.hiddenPrompt}
@@ -283,7 +241,7 @@ export function GalleryCard({ work, index, priority, isAuthenticated, remixHintI
                         {remixHref ? (
                           <Link
                             data-gallery-remix
-                            href={isAuthenticated ? remixHref : loginRemixHref(work.id)}
+                            href={remixHref}
                             prefetch={false}
                             aria-describedby={remixHintId}
                             className={styles.remixButton}

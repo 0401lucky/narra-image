@@ -1,116 +1,69 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useReducer } from "react";
 
-import { HERO_SCENES, HOME_MOTION } from "../constants";
-import type { HomeScene, HomeSceneId } from "../types";
+import { HERO_SCENES } from "../constants";
+import type { HomeSceneId } from "../types";
 
-type HeroSceneState = {
-  scene: HomeScene;
-  imageState: "loading" | "ready" | "error";
-  imageRevision: number;
-  requestedId: HomeSceneId | null;
-  failedId: HomeSceneId | null;
+export type SceneDirection = -1 | 1;
+export type HeroSheetState = { attempt: number; status: "loading" | "ready" | "error" };
+type SceneState = {
+  active: HomeSceneId;
+  requested: HomeSceneId | null;
+  failed: HomeSceneId | null;
+  direction: SceneDirection;
+  turn: { from: HomeSceneId; to: HomeSceneId; direction: SceneDirection } | null;
+  sheets: Partial<Record<HomeSceneId, HeroSheetState>>;
+};
+type Action =
+  | { type: "request"; id: HomeSceneId; direction: SceneDirection }
+  | { type: "settle"; id: HomeSceneId; attempt: number; ok: boolean };
+
+const opening: SceneState = {
+  active: "film", requested: "film", failed: null, direction: 1, turn: null,
+  sheets: { film: { attempt: 0, status: "loading" } },
 };
 
-type UseHeroSceneResult = HeroSceneState & {
-  requestScene: (id: HomeSceneId) => void;
-  imageFailed: (id: HomeSceneId, revision: number) => void;
-};
+function show(state: SceneState, id: HomeSceneId, direction: SceneDirection): SceneState {
+  return {
+    ...state, active: id, requested: null, failed: null,
+    turn: state.active === id || state.sheets[state.active]?.status !== "ready"
+      ? null : { from: state.active, to: id, direction },
+  };
+}
 
-const initialState: HeroSceneState = {
-  scene: HERO_SCENES[0],
-  imageState: "loading",
-  imageRevision: 0,
-  requestedId: null,
-  failedId: null,
-};
+function reduce(state: SceneState, action: Action): SceneState {
+  const sheet = state.sheets[action.id];
+  if (action.type === "request") {
+    if (sheet?.status === "ready") return show(state, action.id, action.direction);
+    return {
+      ...state, requested: action.id, failed: null, direction: action.direction,
+      sheets: sheet?.status === "loading" ? state.sheets : {
+        ...state.sheets, [action.id]: { attempt: (sheet?.attempt ?? -1) + 1, status: "loading" },
+      },
+    };
+  }
+  if (!sheet || action.attempt !== sheet.attempt || sheet.status !== "loading") return state;
+  const next: SceneState = {
+    ...state,
+    sheets: { ...state.sheets, [action.id]: { attempt: action.attempt, status: action.ok ? "ready" : "error" } },
+  };
+  if (state.requested !== action.id) return next; // A late completion warms the cache, never steals selection.
+  return action.ok ? show(next, action.id, state.direction) : { ...next, requested: null, failed: action.id };
+}
 
-// 图片完成 decode 后才原子提交场景与提示词；超时/失败保留最后完整场景。
-export function useHeroScene(): UseHeroSceneResult {
-  const [state, setState] = useState<HeroSceneState>(initialState);
-  const snapshot = useRef(initialState);
-  const mounted = useRef(false);
-  const epoch = useRef(0);
-  const pending = useRef<(() => void) | null>(null);
-
-  const publish = useCallback((next: HeroSceneState) => {
-    snapshot.current = next;
-    setState(next);
+// Each requested sheet owns exactly one <img>. Decode the displayed node rather than
+// preloading a second image and replacing it. The three published assets bound this cache.
+export function useHeroScene() {
+  const [state, dispatch] = useReducer(reduce, opening);
+  const settleSheet = useCallback((id: HomeSceneId, attempt: number, ok: boolean) => {
+    dispatch({ type: "settle", id, attempt, ok });
   }, []);
-
-  const cancelPending = useCallback(() => {
-    epoch.current += 1;
-    pending.current?.();
-    pending.current = null;
-  }, []);
-
-  const requestScene = useCallback((id: HomeSceneId) => {
-    if (!mounted.current) return;
-    const scene = HERO_SCENES.find((item) => item.id === id);
-    if (!scene) return;
-    cancelPending();
-    const ticket = epoch.current;
-    const current = snapshot.current;
-    if (current.scene.id === id && current.imageState === "ready") {
-      publish({ ...current, requestedId: null, failedId: null });
-      return;
-    }
-    publish({ ...current, requestedId: id, failedId: null });
-    const image = new Image();
-    let settled = false;
-    let decoding = false;
-    let timeout: ReturnType<typeof setTimeout> | null = null;
-    const dispose = () => {
-      image.onload = null;
-      image.onerror = null;
-      if (timeout !== null) clearTimeout(timeout);
-      timeout = null;
-    };
-    const finish = (success: boolean) => {
-      if (settled) return;
-      settled = true;
-      dispose();
-      if (!mounted.current || epoch.current !== ticket) return;
-      pending.current = null;
-      if (success) {
-        publish({ scene, imageState: "ready", imageRevision: snapshot.current.imageRevision + 1, requestedId: null, failedId: null });
-      } else {
-        const last = snapshot.current;
-        publish({ ...last, imageState: last.scene.id === id ? "error" : last.imageState, requestedId: null, failedId: id });
-      }
-    };
-    const decode = () => {
-      if (decoding || settled) return;
-      decoding = true;
-      if (typeof image.decode !== "function") {
-        finish(image.naturalWidth > 0);
-        return;
-      }
-      image.decode().then(() => finish(image.naturalWidth > 0), () => finish(false));
-    };
-    image.onload = decode;
-    image.onerror = () => finish(false);
-    pending.current = dispose;
-    timeout = setTimeout(() => finish(false), HOME_MOTION.imageDeadlineMs);
-    image.src = scene.image;
-    if (image.complete && image.naturalWidth > 0) decode();
-  }, [cancelPending, publish]);
-
-  useEffect(() => {
-    mounted.current = true;
-    // The SSR image is eager; this cached read also verifies decoding before ready.
-    requestScene(HERO_SCENES[0].id);
-    return () => {
-      mounted.current = false;
-      cancelPending();
-    };
-  }, [cancelPending, requestScene]);
-
-  const imageFailed = useCallback((id: HomeSceneId, revision: number) => {
-    if (!mounted.current || snapshot.current.scene.id !== id || snapshot.current.imageRevision !== revision) return;
-    publish({ ...snapshot.current, imageState: "error", failedId: id });
-  }, [publish]);
-
-  return { ...state, requestScene, imageFailed };
+  return {
+    scene: HERO_SCENES.find(({ id }) => id === state.active)!,
+    imageState: state.sheets[state.active]!.status,
+    sheets: state.sheets, settleSheet, turn: state.turn,
+    requestedId: state.requested, failedId: state.failed,
+    requestScene: (id: HomeSceneId, direction: SceneDirection = state.direction) => dispatch({ type: "request", id, direction }),
+  };
 }

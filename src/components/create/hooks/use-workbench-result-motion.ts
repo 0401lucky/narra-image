@@ -1,24 +1,18 @@
 "use client";
 
-// 只在看过本条记录的等待场景时允许显影。观察器控制本地动效与计时，不参与任务轮询。
-// 每张图独立结束，地址变化、不可用、切出结果区或开启减少动效都会放弃尚未完成的显影。
+// 只在当前可见的待生成校样第一次完成时显影一张图。其余结果立即可用。
+// 观察和显影均为 UI 状态，不驱动任务或请求。
 import { useCallback, useEffect, useRef, useState, type RefObject } from "react";
-
 import { isImageAvailable } from "@/lib/storage/image-availability";
-
 import type { GenerationImage, GenerationItem } from "../types";
 
-type ResultTransition = {
-  recordId: string | undefined;
-  pending: boolean;
-  remaining: GenerationImage[];
-};
-
+type ResultTransition = { recordId: string | undefined; pending: boolean; remaining: GenerationImage[] };
 export type ResultImageIdentity = Pick<GenerationImage, "id" | "url">;
 
 type UseWorkbenchResultMotionResult = {
   ref: RefObject<HTMLElement | null>;
   active: boolean;
+  visibleFrames: number[];
   reducedMotion: boolean;
   revealing: GenerationImage[];
   finish: (image: ResultImageIdentity) => void;
@@ -30,6 +24,7 @@ export function useWorkbenchResultMotion(record: GenerationItem | null, panelVis
   const pending = record?.status === "pending";
   const [inViewport, setInViewport] = useState(false);
   const active = inViewport && panelVisible;
+  const [visibleFrames, setVisibleFrames] = useState<number[]>([]);
   const [reducedMotion, setReducedMotion] = useState(true);
   const [transition, setTransition] = useState<ResultTransition>({ recordId, pending, remaining: [] });
   const { remaining } = transition;
@@ -37,17 +32,14 @@ export function useWorkbenchResultMotion(record: GenerationItem | null, panelVis
 
   if (transition.recordId !== recordId || transition.pending !== pending) {
     const justCompleted = transition.recordId === recordId && transition.pending && record?.status === "succeeded";
-    setTransition({
-      recordId,
-      pending,
-      remaining: justCompleted && active && !reducedMotion && !document.hidden
-        ? record.images.filter((image) => isImageAvailable(image.availability))
-        : [],
-    });
+    // GIF 直接以原始资源呈现，避免遮挡动画开头或重新挂载而触发重播。
+    const firstVisible = justCompleted && active && !reducedMotion && !document.hidden && record.outputFormat !== "gif"
+      ? record.images.find((image, index) => visibleFrames.includes(index) && isImageAvailable(image.availability)) : undefined;
+    setTransition({ recordId, pending, remaining: firstVisible ? [firstVisible] : [] });
   } else if (remaining.length) {
-    const current = active && !reducedMotion
-      ? remaining.filter((image) => record?.images.some((next) =>
-          next.id === image.id && next.url === image.url && isImageAvailable(next.availability)))
+    const current = active && !reducedMotion && !document.hidden
+      ? remaining.filter((image) => record?.images.some((next, index) =>
+          visibleFrames.includes(index) && next.id === image.id && next.url === image.url && isImageAvailable(next.availability)))
       : [];
     if (current.length !== remaining.length) setTransition({ recordId, pending, remaining: current });
   }
@@ -64,21 +56,34 @@ export function useWorkbenchResultMotion(record: GenerationItem | null, panelVis
     const element = ref.current;
     if (!watching || !element) return;
     let disposed = false;
-    let inView = true;
+    let inView = typeof IntersectionObserver === "undefined";
+    const frames = Array.from(element.querySelectorAll<HTMLElement>("[data-result-frame]"));
+    const visible = new Set<number>(inView ? frames.map((frame) => Number(frame.dataset.resultFrame)) : []);
     const preference = window.matchMedia?.("(prefers-reduced-motion: reduce)");
     const update = () => {
       if (disposed) return;
-      setInViewport(!document.hidden && inView &&
-        (element.checkVisibility?.({ visibilityProperty: true }) ?? getComputedStyle(element).display !== "none"));
+      const showing = !document.hidden && inView &&
+        (element.checkVisibility?.({ visibilityProperty: true }) ?? getComputedStyle(element).display !== "none");
+      setInViewport(showing);
       setReducedMotion(preference?.matches ?? false);
+      const next = showing ? [...visible].sort((a, b) => a - b) : [];
+      setVisibleFrames((prev) => prev.length === next.length && prev.every((n, index) => n === next[index]) ? prev : next);
     };
-
-    // 工作台的移动端标签通过 display 切换，隐藏时组件仍然挂载。
     const observer = typeof IntersectionObserver === "undefined" ? null : new IntersectionObserver((entries) => {
-      for (const entry of entries) if (entry.target === element) inView = entry.isIntersecting;
+      for (const entry of entries) {
+        if (entry.target === element) inView = entry.isIntersecting;
+        else if (entry.target instanceof HTMLElement) {
+          const index = Number(entry.target.dataset.resultFrame);
+          if (Number.isInteger(index)) {
+            if (entry.isIntersecting) visible.add(index);
+            else visible.delete(index);
+          }
+        }
+      }
       update();
     });
     observer?.observe(element);
+    frames.forEach((frame) => observer?.observe(frame));
     document.addEventListener("visibilitychange", update);
     preference?.addEventListener?.("change", update);
     update();
@@ -90,5 +95,5 @@ export function useWorkbenchResultMotion(record: GenerationItem | null, panelVis
     };
   }, [recordId, watching]);
 
-  return { ref, active, reducedMotion, revealing: remaining, finish };
+  return { ref, active, visibleFrames, reducedMotion, revealing: remaining, finish };
 }

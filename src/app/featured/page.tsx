@@ -27,11 +27,9 @@ export default async function FeaturedPage({ searchParams }: FeaturedPageProps) 
         <div className={styles.container}>
           <div className={styles.galleryHeader}>
             <div>
-              <p className={styles.eyebrow}>CURATED WORKS · 佳作展映</p>
               <div className={styles.galleryTitle}>
-                <h1 className={styles.sectionTitle}>全部精选</h1><span>Exhibitions</span>
+                <h1 className={styles.sectionTitle}>全部精选</h1>
               </div>
-              <p className={styles.sectionDescription}>按入选时间从新到旧排列。点击作品查看详情，或直接放大欣赏。</p>
             </div>
             <Link href="/#gallery" prefetch={false} className={styles.secondaryButton}>
               <ArrowLeft className={styles.actionIcon} aria-hidden />返回首页精选

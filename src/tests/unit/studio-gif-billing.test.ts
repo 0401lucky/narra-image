@@ -6,10 +6,10 @@ const mocks = vi.hoisted(() => ({
   auth: vi.fn(), challenge: vi.fn(), env: vi.fn(), channel: vi.fn(),
   readJob: vi.fn(), readLockedJob: vi.fn(), readLockedChannel: vi.fn(),
   create: vi.fn(), charge: vi.fn(), transaction: vi.fn(), close: vi.fn(), reserve: vi.fn(),
-  persist: vi.fn(), refund: vi.fn(),
+  aliases: vi.fn(), resolveAsset: vi.fn(), persist: vi.fn(), refund: vi.fn(),
 }));
 vi.mock("@/lib/db", () => ({ db: {
-  $transaction: mocks.transaction, generationJob: { findUnique: mocks.readJob },
+  imageUrlAlias: { findMany: mocks.aliases }, $transaction: mocks.transaction, generationJob: { findUnique: mocks.readJob },
 } }));
 vi.mock("@/lib/env", () => ({ getEnv: mocks.env }));
 vi.mock("@/lib/auth/turnstile", () => ({ requireTurnstile: mocks.challenge }));
@@ -20,7 +20,7 @@ vi.mock("@/lib/providers/built-in-provider", () => ({
   generationChannelModelSnapshot: (ch: {defaultModel: string}) => [ch.defaultModel],
 }));
 vi.mock("@/lib/storage/managed-image-storage", () => ({
-  reserveManagedImageOutputs: mocks.reserve, bindManagedImageOutputs: vi.fn(),
+  resolveManagedImageUrl: mocks.resolveAsset, reserveManagedImageOutputs: mocks.reserve, bindManagedImageOutputs: vi.fn(),
   closeManagedImageReservation: mocks.close,
 }));
 vi.mock("@/lib/storage/persist-generated-image", () => ({ persistGeneratedImage: mocks.persist }));
@@ -58,6 +58,7 @@ describe("studio GIF quote and admission", () => {
     mocks.auth.mockResolvedValue({ id: "creator", credits: 30 });
     mocks.channel.mockResolvedValue(channel);
     mocks.readLockedChannel.mockResolvedValue([channel]);
+    mocks.aliases.mockResolvedValue([]);
     mocks.readJob.mockResolvedValue(null);
     mocks.readLockedJob.mockResolvedValue(null);
     mocks.persist.mockResolvedValue("data:image/png;base64,ZXhhbXBsZQ==");
@@ -68,7 +69,7 @@ describe("studio GIF quote and admission", () => {
     }));
     mocks.charge.mockResolvedValue({ count: 1 });
     mocks.transaction.mockImplementation((fn) => fn({
-      $executeRaw: vi.fn(), $queryRaw: mocks.readLockedChannel,
+      imageUrlAlias: { findMany: mocks.aliases }, $executeRaw: vi.fn(), $queryRaw: mocks.readLockedChannel,
       generationJob: { findUnique: mocks.readLockedJob, create: mocks.create },
       user: { updateMany: mocks.charge },
     }));
@@ -86,6 +87,47 @@ describe("studio GIF quote and admission", () => {
       });
     }
   });
+
+  function mixedEdit(order?: string, repeatedOrder?: string) {
+    const data = new FormData();
+    for (const [name, value] of Object.entries({ ...base, generationType: "image_to_image" })) data.set(name, String(value));
+    for (const name of ["first", "last"]) data.append("referenceImages", new File([name], name + ".png", { type: "image/png" }));
+    data.append("referenceImageUrls", "https://library.invalid/middle");
+    if (order !== undefined) data.set("referenceOrder", order);
+    if (repeatedOrder !== undefined) data.append("referenceOrder", repeatedOrder);
+    return new Request("https://app.invalid/api/generate", { method: "POST", body: data });
+  }
+
+  it.each([
+    { order: "file,url,file", expected: ["first", "https://library.invalid/middle", "last"] },
+    { order: undefined, expected: ["first", "last", "https://library.invalid/middle"] },
+  ])("queues files and validated URLs in the declared order (legacy: files first): $order", async ({ order, expected }) => {
+    mocks.resolveAsset.mockResolvedValue({ asset: { state: "AVAILABLE" }, object: { state: "READY" } });
+    mocks.persist.mockImplementation(({buffer}: {buffer: Buffer}) => buffer.toString());
+    const response = await POST(mixedEdit(order));
+    expect(response.status).toBe(200);
+    expect(mocks.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({
+      sourceImageUrls: expected, creditsSpent: 30,
+    }) }));
+    mocks.readJob.mockResolvedValue(mocks.create.mock.results[0].value);
+    expect((await POST(mixedEdit(order ?? "file,file,url"))).status).toBe(200);
+    const changed = await POST(mixedEdit("url,file,file"));
+    expect(changed.status).toBe(409);
+    expect(await changed.json()).toMatchObject({ code: "GIF_REQUEST_CONFLICT" });
+    expect(mocks.charge).toHaveBeenCalledOnce();
+    expect(mocks.persist).toHaveBeenCalledTimes(2);
+  });
+
+  it.each([["url,file"], ["file,url,url"], ["file,word,file"], ["file,url,file", "file,url,file"]])(
+    "rejects an ambiguous or incomplete order before side effects: %s", async (order: string, second?: string) => {
+      const response = await POST(mixedEdit(order, second));
+      expect(response.status).toBe(400);
+      expect(mocks.persist).not.toHaveBeenCalled();
+      expect(mocks.resolveAsset).not.toHaveBeenCalled();
+      expect(mocks.reserve).not.toHaveBeenCalled();
+      expect(mocks.charge).not.toHaveBeenCalled();
+    },
+  );
 
   it("validates admin defaults, bounds and explicit model opt-in", () => {
     const config = { apiKey: "fixture", baseUrl: "https://test.invalid", name: "test", slug: "test", defaultModel: model };

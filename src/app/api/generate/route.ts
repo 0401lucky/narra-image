@@ -23,7 +23,7 @@ import {
   getGenerationErrorDefinition,
   normalizeProviderModels,
 } from "@/lib/generation/contracts";
-import { parseGenerateRequest } from "@/lib/generation/parse-generate-request";
+import { orderedReferenceUrls, parseGenerateRequest } from "@/lib/generation/parse-generate-request";
 import { calculateGenerationCost, hasEnoughCredits, resolveCreditCost } from "@/lib/credits";
 import {
   getGifIntent, getGifTariff, GifAdmissionError, lockGifTariff, readGifReplay, type GifIntent,
@@ -245,7 +245,7 @@ export async function POST(request: Request) {
         }),
       ),
     );
-    const sourceImageUrls = canvasInputs?.sourceImageUrls ?? [...uploadedUrls, ...body.imageUrls];
+    const sourceImageUrls = canvasInputs?.sourceImageUrls ?? orderedReferenceUrls(uploadedUrls, body.imageUrls, body.referenceOrder);
     const contractFields = generationContractWriteFields(
       env.WORKER_CONTRACTS_V1_ENABLED,
     );

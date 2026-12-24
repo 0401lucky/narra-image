@@ -13,6 +13,7 @@ import { SiteHeader } from "@/components/marketing/site-header";
 import { getActiveChannels } from "@/lib/providers/built-in-provider";
 import { failStalePendingGenerationJobs } from "@/lib/generation/job-refund";
 import { listStudioGenerations } from "@/lib/server/studio-generations";
+import { resolvePublicPromptIntent } from "@/lib/server/public-prompt-intent";
 
 export const dynamic = "force-dynamic";
 
@@ -30,7 +31,7 @@ export default async function CreatePage({ searchParams }: CreatePageProps) {
 
   await failStalePendingGenerationJobs({ userId: user.id });
 
-  const [channels, checkInSummary, studioPage, savedProvider, turnstileConfig, remixWork] = await Promise.all([
+  const [channels, checkInSummary, studioPage, savedProvider, turnstileConfig, publicPrompt] = await Promise.all([
     getActiveChannels(),
     getCheckInSummary(user.id),
     listStudioGenerations({ ownerId: user.id }),
@@ -46,15 +47,11 @@ export default async function CreatePage({ searchParams }: CreatePageProps) {
       },
     }),
     getPublicTurnstileConfig(),
-    // Treat every visitor, including the author, as a public viewer for this handoff.
-    remixId ? db.generationImage.findFirst({
-      where: { id: remixId, showcaseStatus: "FEATURED", featuredAt: { not: null }, showPromptPublic: true },
-      select: { job: { select: { prompt: true } } },
-    }) : null,
+    // Resolve the source again after login, treating every visitor as a public viewer.
+    remixId ? resolvePublicPromptIntent(remixId) : null,
   ]);
 
   const currentUser = serializeUser(user);
-  const publicPrompt = remixWork?.job.prompt;
   const rawPrompt = Array.isArray(params?.prompt) ? params?.prompt[0] : params?.prompt;
   const initialPrompt = params?.remix === undefined && typeof rawPrompt === "string" ? rawPrompt.slice(0, GENERATION_PROMPT_MAX_LENGTH) : "";
   const env = getEnv();

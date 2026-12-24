@@ -49,6 +49,29 @@ function getReferenceImageUrls(formData: FormData): string[] {
     .filter((entry): entry is string => typeof entry === "string" && entry.trim().length > 0);
 }
 
+type ReferenceKind = "file" | "url";
+
+// Old clients have always submitted files first. Only opt in to a different
+// ordering when there is a complete permutation of the supplied inputs.
+function readReferenceOrder(data: FormData, files: number, urls: number): ReferenceKind[] | undefined {
+  if (!data.has("referenceOrder")) return undefined;
+  const raw = data.get("referenceOrder");
+  if (typeof raw === "string" && raw.length < 90 && data.getAll("referenceOrder").length === 1) {
+    const kinds = raw.split(",");
+    if (kinds.length === files + urls && kinds.every((kind): kind is ReferenceKind => kind === "file" || kind === "url")
+      && kinds.filter((kind) => kind === "file").length === files) {
+      return kinds.some((kind, i) => kind !== (i < files ? "file" : "url")) ? kinds : undefined;
+    }
+  }
+  throw new Error("参考图顺序与所选图片不一致，请调整后重试");
+}
+
+export function orderedReferenceUrls(uploaded: string[], fromLibrary: string[], order?: ReferenceKind[]) {
+  if (!order) return [...uploaded, ...fromLibrary];
+  let fileAt = 0, urlAt = 0;
+  return order.map((kind) => kind === "file" ? uploaded[fileAt++] : fromLibrary[urlAt++]);
+}
+
 export async function parseGenerateRequest(request: Request | FormData) {
   const parseFormData = (formData: FormData) => {
     if (formData.has("canvasRun")) throw new CanvasContractError("CANVAS_RUN_OPT_IN_REQUIRED");
@@ -131,6 +154,7 @@ export async function parseGenerateRequest(request: Request | FormData) {
       count: body.count,
       image: images[0] ?? null,
       imageUrls,
+      referenceOrder: readReferenceOrder(formData, images.length, imageUrls.length),
       images,
       replaceGenerationId: toNullableString(formData.get("replaceGenerationId")) || undefined,
       turnstileToken: toNullableString(formData.get("turnstileToken")) || undefined,
@@ -162,6 +186,7 @@ export async function parseGenerateRequest(request: Request | FormData) {
       image: null,
       images: [] as File[],
       imageUrls: [] as string[],
+      referenceOrder: undefined,
       replaceGenerationId: undefined,
       turnstileToken: input.turnstileToken,
     };
@@ -193,6 +218,7 @@ export async function parseGenerateRequest(request: Request | FormData) {
     conversationId: typeof json.conversationId === "string" ? json.conversationId : undefined,
     image: null,
     imageUrls: [] as string[],
+    referenceOrder: undefined,
     images: [],
     replaceGenerationId:
       typeof json.replaceGenerationId === "string" && json.replaceGenerationId.trim()

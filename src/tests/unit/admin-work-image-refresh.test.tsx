@@ -4,7 +4,7 @@ import type { ReactNode } from "react";
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
-vi.mock("motion/react", () => ({ motion: { div: ({ children }: { children?: ReactNode }) => <div>{children}</div> } }));
+vi.mock("motion/react", () => ({ useReducedMotion: () => true, motion: { div: ({ children }: { children?: ReactNode }) => <div>{children}</div> } }));
 
 import { AdminWorksBoard } from "@/components/admin/admin-works-board";
 import { serializeAdminWork } from "@/lib/prisma-mappers";
