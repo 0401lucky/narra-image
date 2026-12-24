@@ -1,5 +1,3 @@
-import Link from "next/link";
-
 import { getFeaturedGallery } from "@/lib/server/featured-gallery";
 import { SiteHeader } from "@/components/marketing/site-header";
 import { FeaturedGallery } from "@/components/marketing/featured-gallery";
@@ -23,16 +21,10 @@ export default async function Home() {
       <SiteHeader currentUser={currentUser} variant="home" activeHref="/" />
       <main>
         <HomeHero />
-        <CapabilitySection />
         <HomeReveal as="section" id="gallery" className={styles.gallery}>
           <div className={styles.container}>
             <div className={styles.galleryHeader}>
-              <div>
-                <p className={styles.eyebrow}><span>02</span><i aria-hidden /><span>CURATED WORKS · 佳作展映</span></p>
-                <div className={styles.galleryTitle}><h2 className={styles.sectionTitle}>社区精选</h2><span>Exhibitions</span></div>
-                <p className={styles.sectionDescription}>浏览创作者用 Narra Image 编织的光影故事，展开作品卡片，阅读与复用获准公开的灵感。</p>
-              </div>
-              <Link href="/create" prefetch={false} className={styles.primaryButton}>开启灵感创作</Link>
+              <h2 className={styles.sectionTitle}>社区精选</h2>
             </div>
             <FeaturedGallery
               key={currentUser?.id ?? "guest"}
@@ -45,6 +37,7 @@ export default async function Home() {
             />
           </div>
         </HomeReveal>
+        <CapabilitySection />
       </main>
       <HomeFooter isAuthenticated={Boolean(currentUser)} />
     </HomeMotionProvider>

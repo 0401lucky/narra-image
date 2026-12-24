@@ -262,7 +262,7 @@ export function VideoStudio({
           type="button"
           aria-pressed={panel === "parameters"}
           onClick={() => setPanel("parameters")}
-          className={cn("flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-lg text-sm font-semibold transition-colors", panel === "parameters" ? "bg-white shadow-2xs" : "text-[var(--ink-soft)]")}
+          className={cn("flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-lg text-sm font-semibold transition-colors", panel === "parameters" ? "bg-white shadow-2xs" : "text-[var(--ink-soft)]")}
         >
           <SlidersHorizontal aria-hidden className="size-4" /> 参数
         </button>
@@ -271,7 +271,7 @@ export function VideoStudio({
           ref={resultButton}
           aria-pressed={panel === "result"}
           onClick={() => setPanel("result")}
-          className={cn("flex min-h-10 flex-1 items-center justify-center gap-1.5 rounded-lg text-sm font-semibold transition-colors", panel === "result" ? "bg-white shadow-2xs" : "text-[var(--ink-soft)]")}
+          className={cn("flex min-h-11 flex-1 items-center justify-center gap-1.5 rounded-lg text-sm font-semibold transition-colors", panel === "result" ? "bg-white shadow-2xs" : "text-[var(--ink-soft)]")}
         >
           <Film aria-hidden className="size-4" /> 结果
         </button>

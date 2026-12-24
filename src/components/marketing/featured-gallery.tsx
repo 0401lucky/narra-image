@@ -32,7 +32,7 @@ export function FeaturedGallery({ isAuthenticated = false, ...options }: Feature
 
   return (
     <>
-      <p id={remixHintId} className={styles.hint}>
+      <p id={remixHintId} className="sr-only">
         {isAuthenticated ? GALLERY_MESSAGES.remixHint : GALLERY_MESSAGES.guestRemix}
       </p>
 
@@ -58,7 +58,7 @@ export function FeaturedGallery({ isAuthenticated = false, ...options }: Feature
         ))}
         {!items.length && !error && !isLoading ? (
           <div role="status" className={styles.empty}>
-            {options.currentCursor ? GALLERY_MESSAGES.expiredPage : "精选作品还在筹备中，期待下一个光影故事。"}
+            {options.currentCursor ? GALLERY_MESSAGES.expiredPage : "暂无精选作品。"}
           </div>
         ) : null}
       </div>
@@ -76,7 +76,7 @@ export function FeaturedGallery({ isAuthenticated = false, ...options }: Feature
           {error ? <p role="alert" className={cn(styles.statusText, styles.pageError)}>{error}</p> : null}
           {isLoading ? <p role="status" className={styles.statusText}>正在加载精选作品...</p> : null}
           {!preview && !error && !isLoading && !hasMore && items.length > 0 ? (
-            <p role="status" className={styles.statusText}>本次精选已浏览完，新的灵感正在路上。</p>
+            <p role="status" className={styles.statusText}>本次精选已浏览完。</p>
           ) : null}
           <div className={styles.pageActions}>
             {!preview && options.currentCursor ? (

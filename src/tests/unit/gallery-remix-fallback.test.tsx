@@ -48,37 +48,17 @@ function expectNoSideEffects(location: string) {
   expect(window.location.href).toBe(location);
 }
 
-function expectManualBranch(article: HTMLElement, viewer: typeof viewers[number]) {
-  // Count first so the pre-fix failure does not print an entire oversized URL.
-  expect(article.querySelectorAll('a[href^="/create?prompt="]').length).toBe(0);
-  expect(article.querySelectorAll("[data-gallery-remix]").length).toBe(0);
-  expect(article.querySelectorAll("[data-gallery-manual-create]").length).toBe(1);
-  expect(article.querySelectorAll("[data-gallery-remix-fallback]").length).toBe(1);
-  const explanation = article.querySelector<HTMLElement>("[data-gallery-remix-fallback]")!;
-  const manual = within(article).getByRole("link", { name: viewer.manualLabel });
+function expectOpaqueBranch(article: HTMLElement, viewer: typeof viewers[number]) {
+  expect(article.querySelectorAll('a[href^="/create?prompt="]')).toHaveLength(0);
+  expect(article.querySelector("[data-gallery-remix-fallback]")).toBeNull();
+  const remix = within(article).getByRole("link", { name: viewer.directLabel });
   const copy = within(article).getByRole("button", { name: "复制提示词" });
   const textarea = within(article).getByRole("textbox") as HTMLTextAreaElement;
-  expect(explanation).toHaveTextContent("无法通过链接预填");
-  expect(explanation).toHaveTextContent("复制完整内容");
-  expect(explanation).toHaveTextContent("手动粘贴");
-  expect(explanation).toHaveTextContent("不会携带提示词");
-  expect(explanation).toHaveTextContent("手动切回「工作台」粘贴");
-  expect(manual).toHaveAttribute("href", viewer.manualHref);
-  expect(manual).toHaveAttribute("data-gallery-manual-create");
-  expect(new URL(manual.getAttribute("href")!, "https://unit.invalid").search).toBe("");
-  for (const control of [manual, copy, textarea]) {
-    expect(control).toHaveAccessibleDescription(/无法通过链接预填.*手动粘贴/);
-    expect(control.getAttribute("aria-describedby")?.split(/\s+/)).toContain(explanation.id);
-  }
+  expect(remix).toHaveAttribute("href", viewer.authenticated ? "/create?remix=remix" : "/login?remix=remix");
   expect(textarea).toHaveAttribute("readonly");
-  expect(textarea).toHaveAccessibleName("完整公开提示词 title-remix");
   expect(copy).toHaveAttribute("type", "button");
-  expect(copy.closest("a")).toBeNull();
   expect(article.querySelector("a button, button a")).toBeNull();
-  for (const link of article.querySelectorAll("a[href]")) {
-    expect(link.getAttribute("href")!.length).toBeLessThanOrEqual(8192);
-  }
-  return { copy, manual, textarea, explanation };
+  return { copy, manual: remix, textarea };
 }
 
 beforeEach(() => {
@@ -117,20 +97,7 @@ describe.each(viewers)("bounded gallery remix for $viewer", (viewer) => {
     expect(Buffer.byteLength(target, "utf8")).toBe(bytes);
     const article = openPrompt(prompt, viewer.authenticated);
     expect(within(article).getByRole("textbox")).toHaveValue(prompt);
-    if (bytes <= 8192) {
-      const direct = within(article).getByRole("link", { name: viewer.directLabel });
-      expect(direct).toHaveAttribute("data-gallery-remix");
-      expect(direct).toHaveAttribute("href", viewer.authenticated ? target : "/login?remix=remix");
-      expect(article.querySelector("[data-gallery-manual-create]")).toBeNull();
-      expect(article.querySelector("[data-gallery-remix-fallback]")).toBeNull();
-      if (viewer.authenticated) {
-        const url = new URL(direct.getAttribute("href")!, "https://unit.invalid");
-        expect([...url.searchParams.keys()]).toEqual(["prompt"]);
-        expect(url.searchParams.get("prompt")).toBe(prompt);
-      }
-    } else {
-      expectManualBranch(article, viewer);
-    }
+    expectOpaqueBranch(article, viewer);
     expect(fetch).not.toHaveBeenCalled();
   });
 
@@ -152,15 +119,10 @@ describe.each(viewers)("bounded gallery remix for $viewer", (viewer) => {
     clipboard(write);
     const location = window.location.href;
     const article = openPrompt(prompt, viewer.authenticated);
-    const { copy, textarea, explanation } = expectManualBranch(article, viewer);
+    const { copy, textarea } = expectOpaqueBranch(article, viewer);
     expect(textarea).toHaveValue(prompt);
-    expect(article).not.toHaveTextContent("创作台仅预填前");
-    if (prompt.length > 8000) {
-      expect(explanation).toHaveTextContent("创作台输入上限为 8000 个字符");
-      expect(explanation).toHaveTextContent("请先缩短再粘贴");
-    } else {
-      expect(explanation).not.toHaveTextContent("请先缩短再粘贴");
-    }
+    if (prompt.length > 8000) expect(article).toHaveTextContent("创作台仅预填前 8000 个字符");
+    else expect(article).not.toHaveTextContent("创作台仅预填前");
     if (!viewer.authenticated) {
       expect(screen.getByText(GALLERY_MESSAGES.guestRemix)).toBeInTheDocument();
     }
@@ -183,7 +145,7 @@ describe.each(viewers)("bounded gallery remix for $viewer", (viewer) => {
     clipboard(mode === "denied" ? write : undefined);
     const location = window.location.href;
     const article = openPrompt(prompt, viewer.authenticated);
-    const { copy, textarea, manual } = expectManualBranch(article, viewer);
+    const { copy, textarea, manual } = expectOpaqueBranch(article, viewer);
     await user.click(copy);
     await waitFor(() => expect(within(article).getByRole("status")).toHaveTextContent(GALLERY_MESSAGES.clipboardManual));
     expect(textarea).toHaveValue(prompt);
@@ -191,7 +153,7 @@ describe.each(viewers)("bounded gallery remix for $viewer", (viewer) => {
     expect(textarea.selectionStart).toBe(0);
     expect(textarea.selectionEnd).toBe(prompt.length);
     expect(within(article).queryByText("完整提示词已复制。")).not.toBeInTheDocument();
-    expect(manual).toHaveAttribute("href", viewer.manualHref);
+    expect(manual).toHaveAttribute("href", viewer.authenticated ? "/create?remix=remix" : "/login?remix=remix");
     expectNoSideEffects(location);
   });
 
@@ -202,7 +164,7 @@ describe.each(viewers)("bounded gallery remix for $viewer", (viewer) => {
     clipboard(vi.fn().mockReturnValue(pending.promise));
     const location = window.location.href;
     const article = openPrompt(prompt, viewer.authenticated);
-    const { copy, textarea } = expectManualBranch(article, viewer);
+    const { copy, textarea } = expectOpaqueBranch(article, viewer);
     fireEvent.click(copy);
     await act(async () => { vi.advanceTimersByTime(HOME_MOTION.clipboardDeadlineMs); });
     expect(within(article).getByRole("status")).toHaveTextContent(GALLERY_MESSAGES.clipboardManual);
@@ -240,11 +202,13 @@ describe.each(viewers)("bounded gallery remix for $viewer", (viewer) => {
     expect(within(article).queryByRole("textbox")).not.toBeInTheDocument();
     await user.tab();
     expect(within(article).getByRole("link", { name: "查看作品 title-remix" })).toHaveFocus();
-    await user.keyboard("{Escape}");
+    await user.tab();
+    await user.tab();
+    await user.tab();
     const disclosure = within(article).getByRole("button", { name: "查看提示词 title-remix" });
     expect(disclosure).toHaveFocus();
     await user.keyboard("{Enter}");
-    const { copy, manual, textarea } = expectManualBranch(article, viewer);
+    const { copy, manual, textarea } = expectOpaqueBranch(article, viewer);
     await user.tab();
     expect(textarea).toHaveFocus();
     await user.tab();
@@ -269,7 +233,7 @@ it.each([8000, 8001])("preserves the complete %s-unit ASCII URL and copy with th
   const location = window.location.href;
   const article = openPrompt(prompt, true);
   expect(within(article).getByRole("textbox")).toHaveValue(prompt);
-  expect(within(article).getByRole("link", { name: "做同款" })).toHaveAttribute("href", requestTarget(prompt));
+  expect(within(article).getByRole("link", { name: "做同款" })).toHaveAttribute("href", "/create?remix=remix");
   expect(article.querySelector("[data-gallery-remix-fallback]")).toBeNull();
   const warning = within(article).queryByText("创作台仅预填前 8000 个字符；复制保留完整内容。");
   if (length > 8000) expect(warning).toBeInTheDocument();

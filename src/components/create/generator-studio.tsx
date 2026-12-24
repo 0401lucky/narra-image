@@ -63,7 +63,6 @@ import type {
   CustomProviderDraft,
   GenerationItem,
   ProviderSelectionMode,
-  ReferenceImage,
   SavedProviderInfo,
   StudioOutputFormat,
   StudioGifQuote,
@@ -71,6 +70,7 @@ import type {
   ViewerUser,
 } from "./types";
 import { getGenerationSourceImageUrls, toReusableGenerationConfig } from "./utils";
+import { getWorkbenchRetryPlan } from "./workbench-retry";
 
 const ImageZoomModal = dynamic(
   () => import("./parts/image-zoom-modal").then((mod) => mod.ImageZoomModal),
@@ -168,6 +168,7 @@ type ZoomState = {
   meta?: { dimensionLabel?: string; ratioLabel?: string };
   recordId?: string;
   imageId?: string;
+  trigger?: HTMLElement;
 };
 
 export function GeneratorStudio(props: GeneratorStudioProps) {
@@ -191,12 +192,16 @@ function StudioWorkspace({
   const router = useRouter();
   const { mode, canvasReadOnly, touchPresentation, changeMode } = useStudioMode(ownerId, canvasEnabled);
 
-  const [submission, setSubmission] = useState<{ retryId?: string } | null>(null);
+  const [submission, setSubmission] = useState<{ retryId?: string; count: number; chargeLabel: string } | null>(null);
   const isPending = submission !== null;
   const [error, setError] = useState<string | null>(null);
   const [cancellingIds, setCancellingIds] = useState<ReadonlySet<string>>(() => new Set());
   const [cancelErrors, setCancelErrors] = useState<ReadonlyMap<string, string>>(() => new Map());
   const [clipboardNotice, setClipboardNotice] = useState<string | null>(null);
+  const [pendingDraftAction, setPendingDraftAction] = useState<{ recordId: string | null } | null>(null);
+  const [requiredReferences, setRequiredReferences] = useState(0);
+  const [submissionReview, setSubmissionReview] = useState<"needed" | "checking" | "reviewed" | "failed" | null>(null);
+  const uncertainSubmission = useRef(false);
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
   const [promptPickerOpen, setPromptPickerOpen] = useState(false);
   const [worksTrigger, setWorksTrigger] = useState<HTMLButtonElement | null>(null);
@@ -289,7 +294,10 @@ function StudioWorkspace({
   const {
     referenceImages,
     addFiles,
+    addUrl,
     removeImage,
+    removedPosition,
+    undoRemove,
     moveImage,
     reorderImage,
     clear: clearReferenceImages,
@@ -315,6 +323,7 @@ function StudioWorkspace({
     prependRecord,
     updateRecord,
     loadMore,
+    refreshRecent,
     hideRecords,
   } = useWorkbenchRecords({
     ownerId,
@@ -411,11 +420,10 @@ function StudioWorkspace({
     }
   }, [records, registerWorkbench, updateRecord]);
 
-  const modelOptions = useMemo(() => {
-    const channelModels = selectedChannel?.models ?? [];
-    if (channelModels.includes(model)) return channelModels;
-    return [model, ...channelModels];
-  }, [selectedChannel?.models, model]);
+  const modelOptions = useMemo(() => Array.from(new Set([
+    model, ...(selectedChannel?.models ?? []),
+    ...(selectedChannel?.defaultModel ? [selectedChannel.defaultModel] : []),
+  ])), [selectedChannel?.models, selectedChannel?.defaultModel, model]);
 
   const customModelOptions = useMemo(() => {
     const models = customProvider.models.filter((item) => item.trim().length > 0);
@@ -433,7 +441,17 @@ function StudioWorkspace({
   );
   const isGif = outputFormat === "gif";
   const outputCount = isGif ? 1 : count;
-  const unitCreditCost = isGif ? gifQuote?.total ?? null : selectedChannel?.creditCost ?? null;
+  const missingReferences = Math.max(0, requiredReferences - referenceImages.length);
+  const hasDraft = Boolean(prompt.trim() || negativePrompt.trim() || referenceImages.length || requiredReferences
+    || providerMode !== "built_in" || quality !== "auto" || outputFormat !== "png"
+    || sizeState.size !== "auto" || count !== 1 || moderation !== "auto" || outputCompression !== 100
+    || selectedChannelId !== (channels[0]?.id ?? null) || model !== (channels[0]?.defaultModel ?? "gpt-image-2"));
+  const retry = selectedRecord
+    ? getWorkbenchRetryPlan(selectedRecord, channels, providerMode, selectedChannelId)
+    : { plan: null, reason: null };
+  const hasValidBuiltInModel = Boolean(selectedChannel?.id === selectedChannelId && selectedChannel
+    && (selectedChannel.defaultModel === model || selectedChannel.models.includes(model)));
+  const unitCreditCost = isGif ? gifQuote?.total ?? null : hasValidBuiltInModel ? selectedChannel?.creditCost ?? null : null;
   const totalCreditCost = calculateGenerationCost({
     providerMode,
     builtInCreditCost: unitCreditCost ?? 0,
@@ -573,20 +591,50 @@ function StudioWorkspace({
     }
   }
 
-  function handleAddToReference(url: string) {
-    if (referenceImages.length >= MAX_REFERENCE_IMAGES) {
-      setError(`最多上传 ${MAX_REFERENCE_IMAGES} 张参考图`);
-      return;
+  function handleAddToReference(url: string): { ok: true } | { ok: false; reason: string } {
+    const result = addUrl(url);
+    if (result !== "ok") {
+      const reason = result === "exceeded" ? `最多上传 ${MAX_REFERENCE_IMAGES} 张参考图` : "该图片不可用";
+      setError(reason);
+      return { ok: false, reason };
     }
-    const image: ReferenceImage = {
-      id: `${Date.now()}_url_${Math.random().toString(36).slice(2, 8)}`,
-      file: null,
-      previewUrl: url,
-      sourceUrl: url,
-    };
-    setReferenceImages((current) => (current.length >= MAX_REFERENCE_IMAGES ? current : [...current, image]));
     setError(null);
     setClipboardNotice(null);
+    return { ok: true };
+  }
+
+  function handleGoToEdit() {
+    setMobileTab("workbench");
+    requestAnimationFrame(() => promptTextareaRef.current?.focus());
+  }
+
+  function markSubmissionUncertain() {
+    uncertainSubmission.current = true;
+    setSubmissionReview("needed");
+    setError(null);
+    router.refresh();
+  }
+
+  async function handleReviewSubmission() {
+    if (submissionReview === "checking") return;
+    const request = beginRequest();
+    if (!request) return;
+    setSubmissionReview("checking");
+    try {
+      const ok = await refreshRecent();
+      if (request.isCurrent()) {
+        setSubmissionReview(ok ? "reviewed" : "failed");
+        if (ok) router.refresh();
+      }
+    } finally {
+      request.finish();
+    }
+  }
+
+  function acknowledgeReviewedSubmission() {
+    if (submissionReview !== "reviewed") return;
+    uncertainSubmission.current = false;
+    setSubmissionReview(null);
   }
 
   function handlePaste(event: ClipboardEvent) {
@@ -632,7 +680,7 @@ function StudioWorkspace({
   }
 
   async function submitSnapshot(snapshot: GenerateSnapshot, retryId?: string) {
-    if (submitPendingRef.current) return;
+    if (submitPendingRef.current || uncertainSubmission.current) return;
     const quote = snapshot.gifQuote;
     if (snapshot.outputFormat === "gif" && (!quote || snapshot.count !== 1)) {
       setError(GIF_UNAVAILABLE);
@@ -646,7 +694,15 @@ function StudioWorkspace({
     if (!request) return;
 
     submitPendingRef.current = true;
-    setSubmission({ retryId });
+    const snapshotChannel = channels.find((item) => item.id === snapshot.selectedChannelId);
+    const snapshotCost = quote?.total ?? calculateGenerationCost({
+      providerMode: snapshot.providerMode, builtInCreditCost: snapshotChannel?.creditCost ?? 0, count: snapshot.count,
+    });
+    setSubmission({
+      retryId,
+      count: snapshot.count,
+      chargeLabel: snapshot.providerMode === "custom" ? "本站免积分" : `${snapshotCost} 积分`,
+    });
     setError(null);
 
     const gifKey = quote ? gifIntentKey(snapshot, quote, retryId) : null;
@@ -693,13 +749,17 @@ function StudioWorkspace({
                   formData.append("customModels", JSON.stringify(snapshot.customProviderModels));
                 }
               }
+              const sourceOrder: string[] = [];
               snapshot.referenceImages.forEach((refImage) => {
                 if (refImage.sourceUrl) {
+                  sourceOrder.push("url");
                   formData.append("referenceImageUrls", refImage.sourceUrl);
                 } else if (refImage.file) {
+                  sourceOrder.push("file");
                   formData.append("referenceImages", refImage.file);
                 }
               });
+              if (sourceOrder.includes("url") && sourceOrder.includes("file")) formData.set("referenceOrder", sourceOrder.join(","));
               if (snapshot.challenge.token) {
                 formData.append("turnstileToken", snapshot.challenge.token);
               }
@@ -749,12 +809,15 @@ function StudioWorkspace({
           router.refresh();
           return;
         }
-        setError(typeof result?.error === "string" && result.error ? result.error : "生成失败，请稍后再试");
+        // 服务端未给出明确客户端拒绝回执时，不推断这次请求一定没有创建任务。
+        if (!gifKey && (response.status >= 500 || response.status === 408 || !result)) markSubmissionUncertain();
+        else setError(typeof result?.error === "string" && result.error ? result.error : "生成失败，请稍后再试");
         return;
       }
       const generation = result?.data?.generation;
       if (!isGenerationItem(generation)) {
-        setError("服务端返回的生成内容不正确，请稍后再试");
+        if (!gifKey) markSubmissionUncertain();
+        else setError("尚未确认 GIF 提交结果。请先查看生成记录；用相同参数重试将核对原请求。");
         return;
       }
 
@@ -766,9 +829,11 @@ function StudioWorkspace({
       setMobileTab("result");
       router.refresh();
     } catch {
-      if (request.isCurrent()) setError(gifKey
-        ? "尚未确认 GIF 提交结果。请先查看生成记录；用相同参数重试将核对原请求。"
-        : "生成失败，请稍后再试");
+      if (request.isCurrent()) {
+        if (gifKey) setError("尚未确认 GIF 提交结果。请先查看生成记录；用相同参数重试将核对原请求。");
+        else if (submitted) markSubmissionUncertain();
+        else setError("生成失败，请稍后再试");
+      }
     } finally {
       if (
         request.isCurrent()
@@ -786,8 +851,12 @@ function StudioWorkspace({
   }
 
   function handleSubmit() {
-    if (submitPendingRef.current) return;
+    if (submitPendingRef.current || uncertainSubmission.current || missingReferences > 0 || pendingDraftAction) return;
     if (isGif && !gifQuote) return;
+    if (providerMode === "built_in" && !hasValidBuiltInModel) {
+      setError("请选择可用的平台模型和渠道。");
+      return;
+    }
     if (!currentUser) {
       router.push("/login");
       return;
@@ -833,7 +902,7 @@ function StudioWorkspace({
       customProviderLabel: customProvider.label.trim() || "我的 API",
       customProviderModels: [...customProvider.models],
       customProviderRemember: customProvider.remember,
-      selectedChannelId,
+      selectedChannelId: selectedChannel?.id ?? null,
       size: alignedSize.size,
     };
 
@@ -841,54 +910,34 @@ function StudioWorkspace({
   }
 
   function handleRetryGeneration(target: GenerationItem) {
-    if (target.status === "pending" || submitPendingRef.current) return;
+    if (target.status === "pending" || submitPendingRef.current || uncertainSubmission.current) return;
     if (!currentUser) {
       router.push("/login");
       return;
     }
     setError(null);
-    const retryQuote = getGifHistoryQuote(target, channels, providerMode);
-    if (target.outputFormat === "gif" && !retryQuote) {
-      setError(GIF_UNAVAILABLE);
-      return;
-    }
-    const availableSources = getGenerationSourceImageUrls(target);
-    if (target.generationType === "image_to_image" && (!availableSources.length || (target.unavailableSourceCount ?? 0) > 0)) {
-      setError(availableSources.length
-        ? "部分参考图不可用，未重新生成。点「复用参数」后补齐参考图。"
-        : "原参考图不可用，未重新生成。点「复用参数」后添加参考图。");
+    const { plan, reason } = getWorkbenchRetryPlan(target, channels, providerMode, selectedChannelId);
+    if (!plan) {
+      setError(reason ?? "请先复用参数并检查设置。");
       return;
     }
     if (needsTurnstile && !challengeRef.current.token) {
       setError("请先完成人机验证");
       return;
     }
-    const customResult = providerMode === "custom"
-      ? getCustomProviderSubmitPayload()
-      : { payload: null };
-    if (customResult.error) {
-      setError(customResult.error);
-      return;
-    }
-
+    const retryQuote = getGifHistoryQuote(target, channels, providerMode);
+    const availableSources = getGenerationSourceImageUrls(target);
     const config = toReusableGenerationConfig(target, channels.map((ch) => ch.id));
     const retryGenerationType = availableSources.length > 0 ? "image_to_image" : "text_to_image";
-    const retryChannelId = config.channelId ?? selectedChannelId;
-    const retryChannel = channels.find((ch) => ch.id === retryChannelId) ?? selectedChannel;
-    const retryModel = providerMode === "custom"
-      ? customProvider.model
-      : retryChannel && (retryChannel.models.includes(config.model) || retryChannel.defaultModel === config.model)
-        ? config.model
-        : activeModel;
 
     const snapshot: GenerateSnapshot = {
       challenge: { ...challengeRef.current },
       needsTurnstile,
       count: config.count,
       gifQuote: retryQuote,
-      customProvider: customResult.payload,
+      customProvider: null,
       generationType: retryGenerationType,
-      model: retryModel,
+      model: plan.model,
       moderation: config.moderation,
       negativePrompt: config.negativePrompt,
       outputCompression: config.outputCompression,
@@ -906,7 +955,7 @@ function StudioWorkspace({
       customProviderLabel: customProvider.label.trim() || "我的 API",
       customProviderModels: [...customProvider.models],
       customProviderRemember: customProvider.remember,
-      selectedChannelId: retryChannelId,
+      selectedChannelId: plan.channelId,
       size: config.size,
     };
 
@@ -961,10 +1010,19 @@ function StudioWorkspace({
   }
 
   function handleReuseConfig(generation: GenerationItem) {
-    if (generation.outputFormat === "gif" && !getGifHistoryQuote(generation, channels, providerMode)) {
+    if (generation.outputFormat === "gif" && !getGifHistoryQuote(generation, channels, "built_in")) {
       setError("原 GIF 渠道或模型不可用，请检查内置渠道设置。未更改当前草稿。");
       return;
     }
+    if (hasDraft) {
+      setPendingDraftAction({ recordId: generation.id });
+      setMobileTab("workbench");
+      return;
+    }
+    applyReuseConfig(generation);
+  }
+
+  function applyReuseConfig(generation: GenerationItem) {
     const config = toReusableGenerationConfig(generation, channels.map((ch) => ch.id));
     const targetChannel = config.channelId
       ? channels.find((ch) => ch.id === config.channelId) ?? null
@@ -976,6 +1034,10 @@ function StudioWorkspace({
       : targetChannel?.defaultModel ?? selectedChannel?.defaultModel ?? config.model;
 
     setPrompt(config.prompt);
+    setProviderMode(generation.providerMode);
+    if (generation.providerMode === "custom") {
+      setCustomProvider((current) => ({ ...current, model: config.model }));
+    }
     setNegativePrompt(config.negativePrompt);
     setCount(config.count);
     setSizeState(deriveSizeControlState(config.size, sizeState.alignMultiple16));
@@ -988,6 +1050,9 @@ function StudioWorkspace({
     setModel(nextModel);
     if (nextChannelId) setSelectedChannelId(nextChannelId);
     clearReferenceImages();
+    const unavailableCount = generation.unavailableSourceCount ?? 0;
+    setRequiredReferences(generation.generationType === "image_to_image" && (!config.sourceImageUrls.length || unavailableCount > 0)
+      ? Math.max(1, config.sourceImageUrls.length + unavailableCount) : 0);
     setReferenceImages(() =>
       config.sourceImageUrls.map((url, index) => ({
         file: null,
@@ -1001,16 +1066,39 @@ function StudioWorkspace({
       setClipboardNotice("原记录的参考图已清理或不可用，已为你回填提示词与其余参数");
     } else if ((generation.unavailableSourceCount ?? 0) > 0) {
       setClipboardNotice(`已保留可用参考图和参数，还有 ${generation.unavailableSourceCount} 张参考图不可用，请补齐后再生成。`);
+    } else if (generation.providerMode === "built_in" && generation.providerChannelId && !config.channelId) {
+      setClipboardNotice("原渠道不可用，请核对当前渠道和模型后再生成。");
     } else {
       setClipboardNotice(null);
     }
-    setMobileTab("workbench");
-    requestAnimationFrame(() => promptTextareaRef.current?.focus());
+    handleGoToEdit();
   }
 
   function handleNewDraft() {
+    setHistoryDrawerOpen(false);
+    setMobileTab("workbench");
+    if (prompt.trim() || negativePrompt.trim() || referenceImages.length || requiredReferences) {
+      setPendingDraftAction({ recordId: null });
+      return;
+    }
+    applyNewDraft();
+  }
+
+  function confirmDraftAction() {
+    if (!pendingDraftAction) return;
+    if (pendingDraftAction.recordId === null) applyNewDraft();
+    else {
+      const record = records.find((item) => item.id === pendingDraftAction.recordId);
+      if (record) applyReuseConfig(record);
+      else setError("原记录已不可用，当前草稿未替换。");
+    }
+    setPendingDraftAction(null);
+  }
+
+  function applyNewDraft() {
     setPrompt("");
     setNegativePrompt("");
+    setRequiredReferences(0);
     clearReferenceImages();
     setError(null);
     setClipboardNotice(null);
@@ -1058,13 +1146,14 @@ function StudioWorkspace({
 
   function handleZoomImage(
     url: string,
-    meta?: { dimensionLabel?: string; ratioLabel?: string; recordId?: string; imageId?: string },
+    meta?: { dimensionLabel?: string; ratioLabel?: string; recordId?: string; imageId?: string; trigger?: HTMLElement },
   ) {
     setZoomState({
       url,
       meta: meta ? { dimensionLabel: meta.dimensionLabel, ratioLabel: meta.ratioLabel } : undefined,
       recordId: meta?.recordId,
       imageId: meta?.imageId,
+      trigger: meta?.trigger,
     });
   }
 
@@ -1082,12 +1171,12 @@ function StudioWorkspace({
   const pendingCount = records.filter((item) => item.status === "pending").length;
 
   return (
-    <div className="relative flex h-full w-full flex-col overflow-hidden bg-[linear-gradient(180deg,#faf6ef_0%,#f2e9dc_100%)]">
+    <div className="relative flex h-full w-full flex-col overflow-hidden bg-[var(--surface)]">
       {remixOffer && (
         <GalleryRemixNotice
           key={remixOffer.id}
           offer={remixOffer}
-          hasDraft={prompt.length > 0}
+          hasDraft={hasDraft}
           fromCanvas={mode === "canvas"}
           onApply={(text) => {
             if (mode === "canvas") handleModeChange("conversation");
@@ -1099,6 +1188,20 @@ function StudioWorkspace({
       )}
       {canvasEnabled && <StudioModeSwitch mode={mode} onChange={handleModeChange} />}
 
+      {submissionReview && (
+        <section aria-label="核对提交" className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-b border-amber-200 bg-amber-50 px-4 py-3 text-sm text-[var(--ink)]">
+          <div role="status">
+            {submissionReview === "reviewed" ? "已加载最新记录。先确认这次任务是否已存在，再恢复提交。" : submissionReview === "failed" ? "未能加载最新记录，请稍后再核对。" : "提交回执未确认。为避免重复扣费，请先核对生成记录。"}
+          </div>
+          {submissionReview === "reviewed" ? (
+            <button type="button" className="rounded-lg border border-amber-400 px-3 py-2 font-medium" onClick={acknowledgeReviewedSubmission}>已核对，恢复提交</button>
+          ) : (
+            <button type="button" disabled={submissionReview === "checking"} className="rounded-lg border border-amber-400 px-3 py-2 font-medium disabled:opacity-50" onClick={() => { void handleReviewSubmission(); }}>
+              {submissionReview === "checking" ? "正在核对…" : "核对最新记录"}
+            </button>
+          )}
+        </section>
+      )}
       <div className="relative flex min-h-0 flex-1 overflow-hidden">
         {mode === "canvas" ? (
           <div className="flex min-h-0 min-w-0 flex-1 flex-col">
@@ -1154,7 +1257,7 @@ function StudioWorkspace({
                   aria-selected={mobileTab === "workbench"}
                   onClick={() => setMobileTab("workbench")}
                   className={cn(
-                    "inline-flex cursor-pointer items-center gap-1 rounded-lg px-3 py-1 text-xs font-semibold transition",
+                    "inline-flex min-h-11 cursor-pointer items-center gap-1 rounded-lg px-3 py-1 text-xs font-semibold transition",
                     mobileTab === "workbench" ? "bg-white text-[var(--ink)] shadow-2xs" : "text-[var(--ink-soft)]",
                   )}
                 >
@@ -1168,7 +1271,7 @@ function StudioWorkspace({
                   aria-selected={mobileTab === "result"}
                   onClick={() => setMobileTab("result")}
                   className={cn(
-                    "inline-flex cursor-pointer items-center gap-1 rounded-lg px-3 py-1 text-xs font-semibold transition",
+                    "inline-flex min-h-11 cursor-pointer items-center gap-1 rounded-lg px-3 py-1 text-xs font-semibold transition",
                     mobileTab === "result" ? "bg-white text-[var(--ink)] shadow-2xs" : "text-[var(--ink-soft)]",
                   )}
                 >
@@ -1230,9 +1333,18 @@ function StudioWorkspace({
               clipboardNotice={clipboardNotice}
               onDismissClipboardNotice={() => setClipboardNotice(null)}
               onRemoveReference={removeImage}
+              removedReferencePosition={removedPosition}
+              onUndoRemoveReference={undoRemove}
               onMoveReference={moveImage}
               onReorderReference={reorderImage}
               onClearReferences={clearReferenceImages}
+              missingReferences={missingReferences}
+              onAbandonMissingReferences={() => { setRequiredReferences(0); clearReferenceImages(); setClipboardNotice(null); }}
+              draftReplacement={pendingDraftAction ? {
+                label: pendingDraftAction.recordId ? "复用参数将替换当前草稿。" : "新建将清空当前提示词和参考图。",
+                onConfirm: confirmDraftAction,
+                onCancel: () => { setPendingDraftAction(null); handleGoToEdit(); },
+              } : undefined}
               onOpenPromptLibrary={() => setPromptPickerOpen(true)}
               onOpenMyWorks={(event) => setWorksTrigger(event.currentTarget)}
               providerMode={providerMode}
@@ -1275,7 +1387,10 @@ function StudioWorkspace({
               negativePrompt={negativePrompt}
               onChangeNegativePrompt={setNegativePrompt}
               isPending={isPending}
-              canSubmit={Boolean(prompt.trim() && (!needsTurnstile || turnstileToken) && (!isGif || gifQuote))}
+              pendingCharge={submission ? submission.chargeLabel : null}
+              canSubmit={Boolean(prompt.trim().length >= 2 && (!needsTurnstile || turnstileToken)
+                && (!isGif || gifQuote) && !submissionReview && missingReferences === 0
+                && !pendingDraftAction && (providerMode === "custom" || hasValidBuiltInModel))}
               error={composerHidden ? null : error}
               onDismissError={() => setError(null)}
               onSubmit={handleSubmit}
@@ -1298,6 +1413,8 @@ function StudioWorkspace({
               className={cn(mobileTab === "result" ? "flex" : "hidden lg:flex")}
               record={selectedRecord}
               gifRetryQuote={selectedRecord ? getGifHistoryQuote(selectedRecord, channels, providerMode) : null}
+              retryQuote={retry.plan?.quote ?? null}
+              retryUnavailableReason={submissionReview ? "请先核对尚未确认的提交。" : retry.reason}
               groupRef={historyMotion.groupRef}
               retrying={selectedRecord !== null && submission?.retryId === selectedRecord.id}
               submissionPending={isPending}
@@ -1306,6 +1423,7 @@ function StudioWorkspace({
               onZoom={handleZoomImage}
               onDownload={(url) => { void handleDownload(url); }}
               onAddToReference={handleAddToReference}
+              onGoToEdit={handleGoToEdit}
               onReuseConfig={handleReuseConfig}
               onRetry={handleRetryGeneration}
               onCancel={(target) => { void handleCancelGeneration(target); }}
@@ -1317,6 +1435,9 @@ function StudioWorkspace({
               onClose={() => setZoomState(null)}
               onDownload={(url) => { void handleDownload(url); }}
               onUseForEdit={handleAddToReference}
+              onGoToEdit={handleGoToEdit}
+              returnFocus={zoomState?.trigger}
+              focusFallback={resultTabRef}
             />
 
             <PromptPickerModal

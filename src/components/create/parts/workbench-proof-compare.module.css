@@ -1,0 +1,19 @@
+.tools, .picks, .tabs, .flipTools, .pick { display: flex; align-items: center; }
+.tools { gap: .75rem; flex-wrap: wrap; justify-content: space-between; margin: 0 auto 1rem; padding-bottom: .7rem; border-bottom: 1px solid var(--line); max-width: 90rem; animation: unfold var(--motion-duration-fast, 160ms) var(--motion-ease-out, ease-out) both; }
+.picks, .flipTools { gap: .55rem; }
+.pick { gap: .2rem; min-height: 2.5rem; }
+.mark { display: grid; place-items: center; width: 1.35rem; height: 1.35rem; border: 1px solid var(--line); color: var(--ink); background: var(--card-strong); font: 600 .78rem/1 Georgia,serif; }
+.pick select { max-width: 100%; min-height: 2.5rem; color: var(--ink); background: transparent; font-size: .8rem; cursor: pointer; }
+.tabs { position: relative; isolation: isolate; background: var(--surface); outline: 1px solid var(--line); border-radius: .38rem; }
+.tabs::before { content: ""; position: absolute; z-index: -1; left: .125rem; top: .125rem; bottom: .125rem; width: calc(50% - .125rem); background: var(--card-strong); border-radius: .29rem; box-shadow: 0 1px 3px #2e241c24; transition: transform var(--motion-duration-fast, 160ms) var(--motion-ease-out, ease-out); }
+.tabs[data-second="true"]::before { transform: translateX(100%); }
+.tabs button, .hold { display: grid; place-items: center; min-width: 2.75rem; min-height: 2.5rem; cursor: pointer; font-size: .78rem; }
+.tabs button[aria-pressed="true"] { color: var(--ink); font-weight: 650; }
+.tabs button[aria-pressed="false"], .hold { color: var(--ink-soft); }
+.hold { padding-inline: .6rem; user-select: none; touch-action: none; border: 1px solid var(--line); border-radius: .35rem; }
+.hold:active { color: var(--ink); background: var(--card-strong); }
+.flipTools { width: 100%; justify-content: flex-end; }
+@container (width < 24rem) { .tools { gap: .45rem; } .flipTools { justify-content: flex-start; } }
+@media (pointer: coarse) { .pick select, .tabs button, .hold { min-height: 44px; min-width: 44px; } }
+@keyframes unfold { from { opacity: 0; transform: translateY(-.2rem); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .tools { animation: none; } .tabs::before { transition: none; } }

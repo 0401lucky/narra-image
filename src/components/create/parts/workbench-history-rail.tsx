@@ -12,11 +12,12 @@ import {
   ListMinus,
   Loader2,
   PanelLeftClose,
+  PanelLeftOpen,
   Plus,
   Square,
 } from "lucide-react";
 
-import { useEffect, useEffectEvent, useRef, type RefObject } from "react";
+import { useEffect, useEffectEvent, useRef, useState, type RefObject } from "react";
 
 import { containDialogFocus } from "@/components/ui/dialog-focus";
 import { useLocalTime } from "@/components/ui/use-local-time";
@@ -105,6 +106,7 @@ export function WorkbenchHistoryRail({
   onDismissNotice,
 }: WorkbenchHistoryRailProps) {
   const checkedCount = checkedIds.size;
+  const [desktopExpanded, setDesktopExpanded] = useState(false);
   const localTime = useLocalTime();
   const layerRef = useRef<HTMLDivElement>(null);
   const drawerRef = useRef<HTMLElement>(null);
@@ -136,18 +138,23 @@ export function WorkbenchHistoryRail({
         aria-label="生成记录"
         inert={inert}
         className={cn(
-          "fixed inset-y-0 left-0 z-40 flex h-full w-[288px] shrink-0 flex-col border-r border-[var(--line)] bg-[#f6efe5]/96 backdrop-blur-xl transition-transform duration-200 ease-out motion-reduce:transition-none lg:relative lg:z-0 lg:w-[264px] lg:translate-x-0 lg:bg-[#f6efe5]/78 xl:w-[292px]",
+          "fixed inset-y-0 left-0 z-40 flex h-full w-[288px] shrink-0 flex-col border-r border-[var(--line)] bg-[var(--surface,#f6efe5)] transition-transform duration-200 ease-out motion-reduce:transition-none lg:relative lg:z-0 lg:translate-x-0",
           open ? "translate-x-0 shadow-2xl lg:shadow-none" : "-translate-x-full",
+          desktopExpanded ? "lg:w-[220px] xl:w-[240px]" : "lg:w-[76px]",
         )}
       >
-        <div className="shrink-0 border-b border-[var(--line)]/70 px-3.5 py-3">
-          <div className="flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
+        <div className={cn("shrink-0 border-b border-[var(--line)]/70 px-3.5 py-3", !desktopExpanded && "lg:px-2")}>
+          <div className={cn("flex items-center justify-between gap-2", !desktopExpanded && "lg:justify-center")}>
+            <div className={cn("flex items-center gap-2", !desktopExpanded && "lg:sr-only")}>
               <h2 className="text-sm font-semibold tracking-tight text-[var(--ink)]">生成记录</h2>
               <span className="rounded-full border border-[var(--line)] bg-[#fffaf2] px-2 py-0.5 text-[11px] font-medium text-[var(--ink-soft)]">
                 {records.length}
               </span>
             </div>
+            {!open && <button type="button" aria-expanded={desktopExpanded} aria-label={desktopExpanded ? "收起生成记录" : "展开生成记录"} title={desktopExpanded ? "收起生成记录" : "展开生成记录"}
+              onClick={() => setDesktopExpanded((current) => !current)} className="hidden min-h-10 min-w-10 items-center justify-center rounded-lg text-[var(--ink-soft)] hover:bg-[var(--bg,#f5efe6)] hover:text-[var(--ink)] lg:inline-flex">
+              {desktopExpanded ? <PanelLeftClose aria-hidden className="size-4" /> : <PanelLeftOpen aria-hidden className="size-4" />}
+            </button>}
             <button
               type="button"
               aria-label="关闭生成记录"
@@ -158,14 +165,15 @@ export function WorkbenchHistoryRail({
             </button>
           </div>
 
-          <div className="mt-2.5 flex items-center gap-1.5">
+          <div className={cn("mt-2 flex items-center gap-1", !desktopExpanded && "lg:flex-col")}>
             <button
               type="button"
               onClick={onNewDraft}
-              className="inline-flex h-11 lg:h-8 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl bg-[#24170f] px-2.5 text-xs font-semibold text-white shadow-[0_8px_18px_rgba(36,23,15,0.16)] transition hover:bg-[var(--accent)]"
+              aria-label="新建"
+              className={cn("inline-flex h-11 flex-1 cursor-pointer items-center justify-center gap-1 rounded-lg bg-[var(--ink,#24170f)] px-2 text-xs font-semibold text-white transition hover:bg-[var(--accent)] lg:h-9", !desktopExpanded && "lg:w-11 lg:flex-none")}
             >
-              <Plus aria-hidden className="size-3.5" />
-              新建
+              <Plus aria-hidden className="size-4" />
+              <span className={cn(!desktopExpanded && "lg:sr-only")}>新建</span>
             </button>
             <button
               type="button"
@@ -173,6 +181,7 @@ export function WorkbenchHistoryRail({
               onClick={onToggleSelectAll}
               className={cn(
                 "inline-flex h-11 lg:h-8 cursor-pointer items-center justify-center gap-1 rounded-xl border px-2.5 text-xs font-medium transition disabled:cursor-not-allowed disabled:opacity-45",
+                !desktopExpanded && "lg:hidden",
                 allChecked
                   ? "border-[var(--accent)] bg-[#fff4e8] text-[var(--accent)]"
                   : "border-[var(--line)] bg-[#fffaf2]/80 text-[var(--ink-soft)] hover:border-[#c78f55] hover:text-[var(--ink)]",
@@ -190,7 +199,7 @@ export function WorkbenchHistoryRail({
               disabled={checkedCount === 0 || hiding}
               title="从生成记录中移出（作品页图片仍保留）"
               onClick={onDeleteSelected}
-              className="inline-flex h-11 lg:h-8 cursor-pointer items-center justify-center gap-1 rounded-xl border border-[var(--line)] bg-[#fffaf2]/80 px-2.5 text-xs font-medium text-[var(--ink-soft)] transition hover:border-rose-300 hover:bg-rose-50 hover:text-rose-600 disabled:cursor-not-allowed disabled:opacity-45"
+              className={cn("inline-flex h-11 lg:h-8 cursor-pointer items-center justify-center gap-1 rounded-lg border border-[var(--line)] bg-transparent px-1.5 text-xs font-medium text-[var(--ink-soft)] transition hover:border-rose-300 hover:bg-rose-50 hover:text-rose-600 disabled:cursor-not-allowed disabled:opacity-45", !desktopExpanded && "lg:hidden")}
             >
               <ListMinus aria-hidden className="size-3.5" />
               {checkedCount > 0 ? `移出(${checkedCount})` : "移出"}
@@ -198,8 +207,14 @@ export function WorkbenchHistoryRail({
           </div>
         </div>
 
+        {(notice || loadError) && !desktopExpanded && (
+          <button type="button" aria-label="展开记录并查看通知" onClick={() => setDesktopExpanded(true)}
+            className="mx-auto mt-2 hidden size-10 items-center justify-center rounded-lg text-amber-700 hover:bg-amber-50 lg:flex">
+            <AlertCircle aria-hidden className="size-4" />
+          </button>
+        )}
         {(notice || loadError) && (
-          <div className="shrink-0 space-y-2 border-b border-[var(--line)]/60 px-3 py-2.5">
+          <div className={cn("shrink-0 space-y-2 border-b border-[var(--line)]/60 px-3 py-2.5", !desktopExpanded && "lg:hidden")}>
             {notice && (
               <Alert variant="warning" onDismiss={onDismissNotice} className="px-3 py-2 text-xs">
                 {notice}
@@ -220,17 +235,14 @@ export function WorkbenchHistoryRail({
           </div>
         )}
 
-        <div className="premium-scrollbar flex-1 overflow-y-auto px-3 py-3">
+        <div className={cn("premium-scrollbar flex-1 overflow-y-auto px-2 py-2", !desktopExpanded && "lg:px-1")}>
           {records.length === 0 ? (
-            <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-[var(--line)] bg-[#fffaf2]/55 px-4 py-10 text-center">
+            <div className="flex flex-col items-center justify-center px-2 py-8 text-center">
               <StudioGlyph mark="history" className="mb-2 size-6 text-[var(--ink-soft)]/35" />
-              <p className="text-xs font-medium text-[var(--ink)]">暂无生成记录</p>
-              <p className="mt-1 text-[11px] leading-relaxed text-[var(--ink-soft)]">
-                在中间工作台输入提示词，点击「开始生成」即可在此查看每条任务。
-              </p>
+              <p className={cn("text-xs font-medium text-[var(--ink)]", !desktopExpanded && "lg:sr-only")}>暂无生成记录</p>
             </div>
           ) : (
-            <ul className="space-y-2">
+            <ul className="space-y-1">
               {records.map((record, recordIndex) => {
                 const isSelected = record.id === selectedId;
                 const isChecked = checkedIds.has(record.id);
@@ -246,10 +258,10 @@ export function WorkbenchHistoryRail({
                     key={record.id}
                     style={motionIndexStyle(recordIndex)}
                     className={cn(
-                      "motion-fade-up group relative rounded-2xl border transition",
+                      "motion-fade-up group relative rounded-lg border transition-colors",
                       isSelected
-                        ? "border-[#cf8f5a] bg-[#fffaf2] shadow-[0_10px_24px_rgba(84,52,29,0.1)] ring-1 ring-[#d9643a]/15"
-                        : "border-[var(--line)]/70 bg-[#fffaf2]/58 hover:border-[#cfa27a] hover:bg-[#fffaf2]/92",
+                        ? "border-[var(--accent)] bg-[var(--bg,#f5efe6)]"
+                        : "border-transparent hover:bg-[var(--bg,#f5efe6)]",
                     )}
                   >
                     {isSelected && (
@@ -259,9 +271,9 @@ export function WorkbenchHistoryRail({
                         className="pointer-events-none absolute -left-px top-1/2 hidden h-7 w-1 -translate-y-1/2 rounded-full bg-[var(--accent)] lg:block"
                       />
                     )}
-                    <div className="flex items-start py-2.5 lg:gap-2 lg:px-2.5">
+                    <div className={cn("flex items-start py-2 lg:gap-1 lg:px-1.5", !desktopExpanded && "lg:justify-center lg:px-0")}>
                       <label
-                        className="flex size-11 shrink-0 lg:mt-0.5 lg:size-5 cursor-pointer items-center justify-center"
+                        className={cn("flex size-11 shrink-0 lg:mt-0.5 lg:size-5 cursor-pointer items-center justify-center", !desktopExpanded && "lg:hidden")}
                         onClick={(event) => event.stopPropagation()}
                       >
                         <input
@@ -277,9 +289,10 @@ export function WorkbenchHistoryRail({
                         type="button"
                         aria-current={isSelected ? "true" : undefined}
                         onClick={() => onSelectRecord(record.id)}
-                        className="flex min-w-0 flex-1 cursor-pointer items-start gap-2.5 text-left"
+                        title={record.prompt}
+                        className={cn("flex min-w-0 flex-1 cursor-pointer items-start gap-2 text-left", !desktopExpanded && "lg:flex-none")}
                       >
-                        <div className="relative flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-xl border border-[var(--line)]/80 bg-[#efe5d7]">
+                        <div className="relative flex size-11 shrink-0 items-center justify-center overflow-hidden rounded-lg border border-[var(--line)]/80 bg-[var(--bg,#efe5d7)]">
                           {status === "pending" ? (
                             <StudioGlyph mark="expose" className="size-4 text-[var(--accent)]" />
                           ) : status === "cancelled" || status === "cancelling" ? (
@@ -299,7 +312,7 @@ export function WorkbenchHistoryRail({
                           )}
                         </div>
 
-                        <div className="min-w-0 flex-1">
+                        <div className={cn("min-w-0 flex-1", !desktopExpanded && "lg:sr-only")}>
                           <div className="flex items-start justify-between gap-1.5">
                             <p className="line-clamp-1 text-xs font-semibold text-[var(--ink)]">
                               {record.prompt || "未命名生图任务"}
@@ -362,7 +375,7 @@ export function WorkbenchHistoryRail({
                             event.stopPropagation();
                             onDeleteSingle(record.id);
                           }}
-                          className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg p-1 text-[var(--ink-soft)] lg:size-auto opacity-100 transition hover:bg-rose-50 hover:text-rose-600 focus:opacity-100 lg:opacity-0 lg:group-hover:opacity-100"
+                          className={cn("inline-flex size-11 shrink-0 items-center justify-center rounded-lg p-1 text-[var(--ink-soft)] lg:size-auto opacity-100 transition hover:bg-rose-50 hover:text-rose-600 focus:opacity-100 lg:opacity-0 lg:group-hover:opacity-100", !desktopExpanded && "lg:hidden")}
                         >
                           <ListMinus aria-hidden className="size-3.5" />
                         </button>
@@ -380,7 +393,7 @@ export function WorkbenchHistoryRail({
                 type="button"
                 disabled={loadingMore}
                 onClick={onLoadMore}
-                className="inline-flex min-h-11 w-full cursor-pointer lg:min-h-0 items-center justify-center gap-1.5 rounded-xl border border-[var(--line)] bg-[#fffaf2]/80 px-3 py-2 text-xs font-medium text-[var(--ink-soft)] transition hover:border-[#cfa27a] hover:bg-white hover:text-[var(--ink)] disabled:cursor-not-allowed disabled:opacity-60"
+                className="inline-flex min-h-11 w-full cursor-pointer lg:min-h-0 items-center justify-center gap-1 rounded-lg border border-[var(--line)] bg-transparent px-1.5 py-2 text-xs font-medium text-[var(--ink-soft)] transition hover:border-[var(--accent)] hover:text-[var(--ink)] disabled:cursor-not-allowed disabled:opacity-60"
               >
                 {loadingMore && <Loader2 aria-hidden className="size-3.5 animate-spin" />}
                 {loadingMore ? "加载中..." : "加载更多记录"}

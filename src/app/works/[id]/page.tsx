@@ -62,20 +62,13 @@ export default async function WorkDetailPage({
       <SiteHeader currentUser={user} />
 
       <section className="mx-auto grid max-w-7xl gap-6 px-5 pb-12 pt-8 md:px-8">
-        <div>
-          <p className="text-sm text-[var(--ink-soft)]">
-            {isOwner
-              ? "作品详情同时承担你的公开状态管理页。"
-              : "公开页面统一以匿名创作者展示，不显示用户邮箱。"}
-          </p>
-        </div>
-
         {isOwner ? (
-          <WorkDetailPanel detailUrl={detailUrl} isOwner work={work} />
+          <WorkDetailPanel detailUrl={detailUrl} isOwner authenticated work={work} />
         ) : (
           <WorkDetailPanel
             detailUrl={detailUrl}
             isOwner={false}
+            authenticated={Boolean(user)}
             work={serializePublicWorkDetail(work)}
           />
         )}

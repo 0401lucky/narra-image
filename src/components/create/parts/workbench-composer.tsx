@@ -1,24 +1,19 @@
 "use client";
 
-/* eslint-disable @next/next/no-img-element */
-
 // 中栏「生图工作台」参数面板：常驻提示词、参考图拖放/剪切板、模型与渠道、质量、尺寸/分辨率/比例、张数与更多设置。
 import {
-  ArrowLeft,
-  ArrowRight,
   BookOpen,
   ChevronDown,
   ClipboardPaste,
-  GripVertical,
   Images,
   LoaderCircle,
   SlidersHorizontal,
   Upload,
-  X,
 } from "lucide-react";
 import {
   forwardRef,
   useId,
+  useEffect,
   useRef,
   useState,
   type ClipboardEvent,
@@ -58,6 +53,7 @@ import type {
   StudioGifQuote,
   StudioOutputFormat,
 } from "../types";
+import { ReferenceStrip } from "./reference-strip";
 import { StudioGlyph } from "./studio-glyph";
 import styles from "./workbench-composer.module.css";
 import { WorkbenchSizePanel } from "./workbench-size-panel";
@@ -75,9 +71,14 @@ type WorkbenchComposerProps = {
   clipboardNotice: string | null;
   onDismissClipboardNotice: () => void;
   onRemoveReference: (id: string) => void;
+  removedReferencePosition?: number | null;
+  onUndoRemoveReference?: () => string | null;
   onMoveReference: (id: string, direction: -1 | 1) => void;
   onReorderReference: (sourceId: string, targetId: string) => void;
   onClearReferences: () => void;
+  missingReferences?: number;
+  onAbandonMissingReferences?: () => void;
+  draftReplacement?: { label: string; onConfirm: () => void; onCancel: () => void };
 
   onOpenPromptLibrary: () => void;
   onOpenMyWorks: MouseEventHandler<HTMLButtonElement>;
@@ -127,6 +128,7 @@ type WorkbenchComposerProps = {
   onChangeNegativePrompt: (value: string) => void;
 
   isPending: boolean;
+  pendingCharge?: string | null;
   canSubmit: boolean;
   error: string | null;
   onDismissError: () => void;
@@ -151,9 +153,14 @@ export const WorkbenchComposer = forwardRef<HTMLTextAreaElement, WorkbenchCompos
       clipboardNotice,
       onDismissClipboardNotice,
       onRemoveReference,
+      removedReferencePosition = null,
+      onUndoRemoveReference,
       onMoveReference,
       onReorderReference,
       onClearReferences,
+      missingReferences = 0,
+      onAbandonMissingReferences,
+      draftReplacement,
       onOpenPromptLibrary,
       onOpenMyWorks,
       providerMode,
@@ -196,6 +203,7 @@ export const WorkbenchComposer = forwardRef<HTMLTextAreaElement, WorkbenchCompos
       negativePrompt,
       onChangeNegativePrompt,
       isPending,
+      pendingCharge,
       canSubmit,
       error,
       onDismissError,
@@ -205,15 +213,23 @@ export const WorkbenchComposer = forwardRef<HTMLTextAreaElement, WorkbenchCompos
     } = props;
 
     const fileInputRef = useRef<HTMLInputElement | null>(null);
-    const draggedRefId = useRef<string | null>(null);
     const dragDepthRef = useRef(0);
     const isComposingRef = useRef(false);
     const [dragActive, setDragActive] = useState(false);
     const [moreOpen, setMoreOpen] = useState(false);
+    const [sizeOpen, setSizeOpen] = useState(false);
+    const sizeRegionId = useId();
+    const confirmationRef = useRef<HTMLDivElement>(null);
+    const confirmationLabel = draftReplacement?.label;
+    useEffect(() => {
+      if (confirmationLabel) confirmationRef.current?.focus();
+    }, [confirmationLabel]);
     const customModelDatalistId = useId();
     const isImageToImage = referenceImages.length > 0;
     const gifSelected = outputFormat === "gif";
     const formats = gifQuote ? STUDIO_GIF_FORMAT_OPTIONS : OUTPUT_FORMAT_OPTIONS;
+    const channelAvailable = channels.some((channel) => channel.id === selectedChannelId);
+    const showChannels = channels.length > 1 || !channelAvailable;
 
     function hasDraggedFiles(event: DragEvent) {
       return Array.from(event.dataTransfer.types).includes("Files");
@@ -277,7 +293,8 @@ export const WorkbenchComposer = forwardRef<HTMLTextAreaElement, WorkbenchCompos
         aria-label="生图工作台"
         onPaste={onPaste}
         className={cn(
-          "flex min-h-0 w-full flex-1 flex-col bg-[#fffcf7]/84 lg:h-full lg:w-[376px] lg:flex-none lg:shrink-0 lg:border-r lg:border-[var(--line)] xl:w-[416px]",
+          styles.panel,
+          "flex min-h-0 w-full flex-1 flex-col bg-[var(--card-strong,#fffcf7)] lg:h-full lg:w-[314px] lg:flex-none lg:shrink-0 lg:border-r lg:border-[var(--line)] xl:w-[352px]",
           className,
         )}
       >
@@ -296,8 +313,17 @@ export const WorkbenchComposer = forwardRef<HTMLTextAreaElement, WorkbenchCompos
           </span>
         </div>
 
-        {/* 滚动参数体 */}
-        <div className="premium-scrollbar flex-1 space-y-5 overflow-y-auto px-4 py-4">
+        {/* 当前草稿独立于历史；只在用户确认后替换。 */}
+        <div className={cn(styles.editorBody, "premium-scrollbar min-h-0 flex-1 space-y-4 overflow-y-auto px-4 py-4")}>
+          {draftReplacement && (
+            <div ref={confirmationRef} tabIndex={-1} role="alert" className="space-y-2 border-l-2 border-[var(--accent)] bg-[var(--bg,#f7efe4)] px-3 py-3 text-xs">
+              <p className="font-medium text-[var(--ink)]">{draftReplacement.label}</p>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" onClick={draftReplacement.onCancel} className="min-h-10 rounded-lg border border-[var(--line)] px-3 font-medium text-[var(--ink)]">保留草稿</button>
+                <button type="button" onClick={draftReplacement.onConfirm} className="min-h-10 rounded-lg bg-[var(--ink)] px-3 font-medium text-white">确认替换</button>
+              </div>
+            </div>
+          )}
           {/* 1. 提示词 */}
           <div>
             <div className="mb-1.5 flex items-center justify-between gap-2">
@@ -308,7 +334,7 @@ export const WorkbenchComposer = forwardRef<HTMLTextAreaElement, WorkbenchCompos
                 <button
                   type="button"
                   onClick={onOpenPromptLibrary}
-                  className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[var(--line)] bg-[#fffaf2] px-2 py-1 text-[11px] font-medium text-[var(--ink-soft)] transition hover:border-[var(--accent)] hover:bg-white hover:text-[var(--accent)]"
+                  className="inline-flex cursor-pointer items-center gap-1 min-h-11 lg:min-h-8 rounded-lg px-1.5 py-1.5 text-xs font-medium text-[var(--ink-soft)] transition hover:bg-[var(--bg,#f5efe6)] hover:text-[var(--accent)]"
                 >
                   <BookOpen aria-hidden className="size-3" />
                   提示词库
@@ -317,7 +343,7 @@ export const WorkbenchComposer = forwardRef<HTMLTextAreaElement, WorkbenchCompos
                   type="button"
                   aria-haspopup="dialog"
                   onClick={onOpenMyWorks}
-                  className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[var(--line)] bg-[#fffaf2] px-2 py-1 text-[11px] font-medium text-[var(--ink-soft)] transition hover:border-[var(--accent)] hover:bg-white hover:text-[var(--accent)]"
+                  className="inline-flex cursor-pointer items-center gap-1 min-h-11 lg:min-h-8 rounded-lg px-1.5 py-1.5 text-xs font-medium text-[var(--ink-soft)] transition hover:bg-[var(--bg,#f5efe6)] hover:text-[var(--accent)]"
                 >
                   <Images aria-hidden className="size-3" />
                   我的作品
@@ -325,7 +351,7 @@ export const WorkbenchComposer = forwardRef<HTMLTextAreaElement, WorkbenchCompos
               </div>
             </div>
 
-            <div className="overflow-hidden rounded-2xl border border-[var(--line)] bg-white/90 shadow-2xs transition focus-within:border-[var(--accent)] focus-within:ring-2 focus-within:ring-[var(--accent)]/12">
+            <div className="overflow-hidden rounded-xl border border-[var(--line)] bg-white/85 transition focus-within:border-[var(--accent)] focus-within:ring-2 focus-within:ring-[var(--accent)]/12">
               <textarea
                 id="workbench-prompt-input"
                 ref={ref}
@@ -343,11 +369,11 @@ export const WorkbenchComposer = forwardRef<HTMLTextAreaElement, WorkbenchCompos
                 }}
                 placeholder={
                   isImageToImage
-                    ? "描述你希望如何基于参考图编辑或融合画面…"
-                    : "描述你想生成的画面主体、光影、材质、构图与氛围…"
+                    ? "描述想怎样修改或融合参考图…"
+                    : "描述你想创作的画面…"
                 }
-                rows={4}
-                className="premium-scrollbar block min-h-[104px] max-h-[210px] w-full resize-y bg-transparent px-3.5 py-2.5 text-sm leading-6 text-[var(--ink)] outline-none placeholder:text-[var(--ink-soft)]/60"
+                rows={5}
+                className="premium-scrollbar block min-h-[124px] max-h-[260px] w-full resize-y bg-transparent px-3.5 py-2.5 text-sm leading-6 text-[var(--ink)] outline-none max-lg:text-base placeholder:text-[var(--ink-soft)]/60"
               />
               <div className="flex items-center justify-between border-t border-[var(--line)]/50 bg-[#fbf6ee]/60 px-3 py-1.5 text-[11px] text-[var(--ink-soft)]/80">
                 <span>Ctrl + Enter 快速生成</span>
@@ -382,7 +408,7 @@ export const WorkbenchComposer = forwardRef<HTMLTextAreaElement, WorkbenchCompos
                 <button
                   type="button"
                   onClick={onReadClipboard}
-                  className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[var(--line)] bg-[#fffaf2] px-2 py-1 text-[11px] font-medium text-[var(--ink-soft)] transition hover:border-[var(--accent)] hover:bg-white hover:text-[var(--accent)]"
+                  className="inline-flex cursor-pointer items-center gap-1 min-h-11 lg:min-h-8 rounded-lg px-1.5 py-1.5 text-xs font-medium text-[var(--ink-soft)] transition hover:bg-[var(--bg,#f5efe6)] hover:text-[var(--accent)]"
                 >
                   <ClipboardPaste aria-hidden className="size-3" />
                   剪切板
@@ -390,7 +416,7 @@ export const WorkbenchComposer = forwardRef<HTMLTextAreaElement, WorkbenchCompos
                 <button
                   type="button"
                   onClick={() => fileInputRef.current?.click()}
-                  className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-[var(--line)] bg-[#fffaf2] px-2 py-1 text-[11px] font-medium text-[var(--ink-soft)] transition hover:border-[var(--accent)] hover:bg-white hover:text-[var(--accent)]"
+                  className="inline-flex cursor-pointer items-center gap-1 min-h-11 lg:min-h-8 rounded-lg px-1.5 py-1.5 text-xs font-medium text-[var(--ink-soft)] transition hover:bg-[var(--bg,#f5efe6)] hover:text-[var(--accent)]"
                 >
                   <Upload aria-hidden className="size-3" />
                   上传
@@ -399,7 +425,7 @@ export const WorkbenchComposer = forwardRef<HTMLTextAreaElement, WorkbenchCompos
                   <button
                     type="button"
                     onClick={onClearReferences}
-                    className="inline-flex cursor-pointer items-center rounded-lg border border-[var(--line)] bg-white/70 px-2 py-1 text-[11px] font-medium text-[var(--ink-soft)] transition hover:border-rose-300 hover:bg-rose-50 hover:text-rose-600"
+                    className="inline-flex min-h-11 min-w-11 cursor-pointer items-center justify-center rounded-lg border border-[var(--line)] bg-white/70 px-2 py-1 text-[11px] lg:min-h-8 font-medium text-[var(--ink-soft)] transition hover:border-rose-300 hover:bg-rose-50 hover:text-rose-600"
                   >
                     清空
                   </button>
@@ -407,6 +433,12 @@ export const WorkbenchComposer = forwardRef<HTMLTextAreaElement, WorkbenchCompos
               </div>
             </div>
 
+            {missingReferences > 0 && (
+              <div className="mb-2 space-y-1 border-l-2 border-amber-500 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                <p role="status">还需补齐 {missingReferences} 张参考图才能生成。</p>
+                <button type="button" onClick={onAbandonMissingReferences} className="min-h-9 font-medium underline underline-offset-2">不使用原参考图，改为文生图</button>
+              </div>
+            )}
             {clipboardNotice && (
               <div className="mb-2">
                 <Alert variant="info" onDismiss={onDismissClipboardNotice} className="px-3 py-2 text-xs">
@@ -421,10 +453,10 @@ export const WorkbenchComposer = forwardRef<HTMLTextAreaElement, WorkbenchCompos
               onDragOver={handleDragOver}
               onDrop={handleDrop}
               className={cn(
-                "relative rounded-2xl border border-dashed p-3 transition",
+                "relative rounded-xl border border-dashed p-2 transition",
                 dragActive
                   ? "border-[var(--accent)] bg-[#fff3e7] ring-2 ring-[var(--accent)]/15"
-                  : "border-[var(--line)] bg-[#faf3e8]/65",
+                  : "border-[var(--line)] bg-transparent",
               )}
             >
               {dragActive && (
@@ -433,96 +465,15 @@ export const WorkbenchComposer = forwardRef<HTMLTextAreaElement, WorkbenchCompos
                 </div>
               )}
 
-              {referenceImages.length === 0 ? (
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="flex w-full cursor-pointer flex-col items-center justify-center gap-1.5 py-4 text-center text-xs text-[var(--ink-soft)] transition hover:text-[var(--ink)]"
-                >
-                  <StudioGlyph mark="reference" className="size-5 text-[var(--ink-soft)]/55" />
-                  <span>暂无参考图，可拖拽、粘贴或点击上传</span>
-                  <span className="text-[11px] text-[var(--ink-soft)]/70">
-                    放入参考图后将自动以图生图方式生成
-                  </span>
-                </button>
-              ) : (
-                <div className="grid grid-cols-4 gap-2">
-                  {referenceImages.map((referenceImage, index) => (
-                    <div
-                      key={referenceImage.id}
-                      draggable
-                      onDragStart={(event) => {
-                        draggedRefId.current = referenceImage.id;
-                        event.dataTransfer.effectAllowed = "move";
-                        event.dataTransfer.setData("text/plain", referenceImage.id);
-                      }}
-                      onDragOver={(event) => {
-                        event.preventDefault();
-                        event.dataTransfer.dropEffect = "move";
-                      }}
-                      onDrop={(event) => {
-                        event.preventDefault();
-                        event.stopPropagation();
-                        const sourceId = event.dataTransfer.getData("text/plain") || draggedRefId.current;
-                        draggedRefId.current = null;
-                        if (sourceId) onReorderReference(sourceId, referenceImage.id);
-                      }}
-                      onDragEnd={() => { draggedRefId.current = null; }}
-                      className="group relative aspect-square overflow-hidden rounded-xl border border-[var(--line)] bg-white shadow-2xs"
-                    >
-                      <img
-                        src={referenceImage.previewUrl}
-                        alt={`参考图 ${index + 1}`}
-                        className="size-full object-cover"
-                      />
-                      <span className="absolute left-1 top-1 inline-flex items-center gap-0.5 rounded-full bg-black/60 px-1.5 py-0.5 text-[10px] font-medium text-white">
-                        <GripVertical aria-hidden className="size-2.5" />
-                        {index + 1}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => onRemoveReference(referenceImage.id)}
-                        aria-label={`移除参考图 ${index + 1}`}
-                        className="absolute right-1 top-1 rounded-full bg-black/60 p-1 text-white transition hover:bg-rose-500"
-                      >
-                        <X aria-hidden className="size-3" />
-                      </button>
-                      <div className="absolute inset-x-1 bottom-1 flex justify-between opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100">
-                        <button
-                          type="button"
-                          disabled={index === 0}
-                          onClick={() => onMoveReference(referenceImage.id, -1)}
-                          aria-label={`参考图 ${index + 1} 前移`}
-                          className="rounded-full bg-black/60 p-0.5 text-white transition hover:bg-[var(--accent)] disabled:opacity-30"
-                        >
-                          <ArrowLeft aria-hidden className="size-3" />
-                        </button>
-                        <button
-                          type="button"
-                          disabled={index === referenceImages.length - 1}
-                          onClick={() => onMoveReference(referenceImage.id, 1)}
-                          aria-label={`参考图 ${index + 1} 后移`}
-                          className="rounded-full bg-black/60 p-0.5 text-white transition hover:bg-[var(--accent)] disabled:opacity-30"
-                        >
-                          <ArrowRight aria-hidden className="size-3" />
-                        </button>
-                      </div>
-                    </div>
-                  ))}
-
-                  {referenceImages.length < MAX_REFERENCE_IMAGES && (
-                    <button
-                      type="button"
-                      onClick={() => fileInputRef.current?.click()}
-                      aria-label="继续添加参考图"
-                      className="flex aspect-square cursor-pointer flex-col items-center justify-center gap-1 rounded-xl border border-dashed border-[var(--line)] bg-white/60 text-[11px] font-medium text-[var(--ink-soft)] transition hover:border-[var(--accent)] hover:bg-white hover:text-[var(--accent)]"
-                    >
-                      <StudioGlyph mark="reference" className="size-4" />
-                      添加
-                    </button>
-                  )}
-                </div>
-              )}
+              <ReferenceStrip
+                images={referenceImages}
+                onAdd={() => fileInputRef.current?.click()}
+                onMove={onMoveReference}
+                onReorder={onReorderReference}
+                onRemove={onRemoveReference}
+                removedPosition={removedReferencePosition}
+                onUndo={onUndoRemoveReference}
+              />
             </div>
           </div>
 
@@ -565,14 +516,16 @@ export const WorkbenchComposer = forwardRef<HTMLTextAreaElement, WorkbenchCompos
             </div>
 
             {providerMode === "built_in" ? (
-              <div className={cn("grid gap-2", channels.length > 1 ? "grid-cols-[minmax(0,2fr)_minmax(0,3fr)]" : "grid-cols-1")}>
-                {channels.length > 1 && (
+              <div className={cn("grid gap-2", showChannels ? "grid-cols-[minmax(0,2fr)_minmax(0,3fr)]" : "grid-cols-1")}>
+                {showChannels && (
                   <select
                     aria-label="渠道"
-                    value={selectedChannelId ?? ""}
+                    value={channelAvailable ? selectedChannelId ?? "" : ""}
+                    disabled={channels.length === 0}
                     onChange={(event) => onChangeChannel(event.target.value)}
                     className="w-full cursor-pointer rounded-xl border border-[var(--line)] bg-white/85 px-3 py-2 text-xs font-semibold text-[var(--ink)] shadow-2xs outline-none focus:border-[var(--accent)]"
                   >
+                    {!channelAvailable && <option value="" disabled>{channels.length ? "选择渠道" : "暂无渠道"}</option>}
                     {channels.map((ch) => (
                       <option key={ch.id} value={ch.id}>{ch.name}</option>
                     ))}
@@ -677,50 +630,65 @@ export const WorkbenchComposer = forwardRef<HTMLTextAreaElement, WorkbenchCompos
             )}
           </div>
 
-          {/* 4. 质量 */}
-          <div>
-            <span className="mb-1.5 block text-xs font-semibold text-[var(--ink)]">质量</span>
-            <div role="group" aria-label="质量" className="grid grid-cols-4 gap-1.5">
-              {QUALITY_OPTIONS.map((option) => {
-                const active = quality === option.value;
-                return (
-                  <button
-                    key={option.value}
-                    type="button"
-                    aria-pressed={active}
-                    onClick={() => onChangeQuality(option.value)}
-                    className={cn(
-                      "cursor-pointer rounded-xl border px-2 py-1.5 text-xs font-semibold transition",
-                      active
-                        ? "border-[var(--accent)] bg-[#fff4e8] text-[var(--accent)] shadow-2xs ring-1 ring-[var(--accent)]/15"
-                        : "border-[var(--line)] bg-white/75 text-[var(--ink-soft)] hover:border-[#cfa27a] hover:bg-white hover:text-[var(--ink)]",
-                    )}
-                  >
-                    {option.label}
-                  </button>
-                );
-              })}
+          {/* 高频画幅/质量摘要；展开才看到精细控制。 */}
+          <div className="border-y border-[var(--line)]">
+            <button type="button" aria-expanded={sizeOpen} aria-controls={sizeRegionId} onClick={() => setSizeOpen((current) => !current)}
+              className="flex min-h-12 w-full cursor-pointer items-center gap-2 py-2 text-left transition hover:text-[var(--accent)]">
+              <SlidersHorizontal aria-hidden className="size-4 shrink-0 text-[var(--ink-soft)]" />
+              <span className="min-w-0 flex-1">
+                <span className="block text-xs font-semibold text-[var(--ink)]">画幅与质量</span>
+                <span className="mt-1 block truncate text-xs text-[var(--ink-soft)]">{sizeState.size === "auto" ? "自动尺寸" : sizeState.size} · {QUALITY_OPTIONS.find((option) => option.value === quality)?.label ?? "自动"}</span>
+              </span>
+              <ChevronDown aria-hidden className={cn("size-4 shrink-0 text-[var(--ink-soft)] transition-transform motion-reduce:transition-none", sizeOpen && "rotate-180")} />
+            </button>
+            <div id={sizeRegionId} hidden={!sizeOpen} className="space-y-3 pb-3 pt-1">
+              {/* 4. 质量 */}
+              <div>
+                <span className="mb-1.5 block text-xs font-semibold text-[var(--ink)]">质量</span>
+                <div role="group" aria-label="质量" className="grid grid-cols-4 gap-1.5">
+                  {QUALITY_OPTIONS.map((option) => {
+                    const active = quality === option.value;
+                    return (
+                      <button
+                        key={option.value}
+                        type="button"
+                        aria-pressed={active}
+                        onClick={() => onChangeQuality(option.value)}
+                        className={cn(
+                          "min-h-11 cursor-pointer rounded-lg border px-2 py-1.5 text-xs font-semibold transition lg:min-h-8",
+                          active
+                            ? "border-[var(--accent)] bg-[#fff4e8] text-[var(--accent)] shadow-2xs ring-1 ring-[var(--accent)]/15"
+                            : "border-[var(--line)] bg-white/75 text-[var(--ink-soft)] hover:border-[#cfa27a] hover:bg-white hover:text-[var(--ink)]",
+                        )}
+                      >
+                        {option.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* 5. 尺寸 · 分辨率 · 宽高比 */}
+              <WorkbenchSizePanel
+                value={sizeState}
+                onChangeResolution={onChangeResolution}
+                onChangeAspectRatio={onChangeAspectRatio}
+                onChangeDimensions={onChangeDimensions}
+                onBlurDimensions={onBlurDimensions}
+                onSwapDimensions={onSwapDimensions}
+                onToggleAlignMultiple16={onToggleAlignMultiple16}
+              />
+
             </div>
           </div>
-
-          {/* 5. 尺寸 · 分辨率 · 宽高比 */}
-          <WorkbenchSizePanel
-            value={sizeState}
-            onChangeResolution={onChangeResolution}
-            onChangeAspectRatio={onChangeAspectRatio}
-            onChangeDimensions={onChangeDimensions}
-            onBlurDimensions={onBlurDimensions}
-            onSwapDimensions={onSwapDimensions}
-            onToggleAlignMultiple16={onToggleAlignMultiple16}
-          />
 
           {/* 6. 生成张数 */}
           <div>
             <div className="mb-1.5 flex items-center justify-between gap-2">
               <span className="text-xs font-semibold text-[var(--ink)]">生成张数</span>
-              <span className="text-[11px] text-[var(--ink-soft)]">
-                {gifSelected ? "GIF 按次计费，附图不加价" : providerMode === "custom"
-                  ? "自填 API 免积分"
+              <span className="text-xs text-[var(--ink-soft)]">
+                {gifSelected ? "GIF 按次计费" : providerMode === "custom"
+                  ? "自填 API · 第三方计费"
                   : unitCreditCost != null
                     ? `按张计费 · ${unitCreditCost} 积分/张`
                     : "文生图与图生图均支持 1–4 张"}
@@ -737,7 +705,7 @@ export const WorkbenchComposer = forwardRef<HTMLTextAreaElement, WorkbenchCompos
                     aria-pressed={active}
                     onClick={() => onChangeCount(num)}
                     className={cn(
-                      "cursor-pointer rounded-xl border px-2 py-1.5 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-40",
+                      "min-h-11 cursor-pointer rounded-lg border px-2 py-1.5 text-xs font-semibold transition lg:min-h-8 disabled:cursor-not-allowed disabled:opacity-40",
                       active
                         ? "border-[var(--accent)] bg-[#fff4e8] text-[var(--accent)] shadow-2xs ring-1 ring-[var(--accent)]/15"
                         : "border-[var(--line)] bg-white/75 text-[var(--ink-soft)] hover:border-[#cfa27a] hover:bg-white hover:text-[var(--ink)]",
@@ -751,12 +719,12 @@ export const WorkbenchComposer = forwardRef<HTMLTextAreaElement, WorkbenchCompos
           </div>
 
           {/* 7. 更多设置（折叠） */}
-          <div className="rounded-2xl border border-[var(--line)]/80 bg-[#faf4ea]/65">
+          <div className="border-t border-[var(--line)]">
             <button
               type="button"
               aria-expanded={moreOpen}
               onClick={() => setMoreOpen((current) => !current)}
-              className="flex w-full cursor-pointer items-center justify-between px-3.5 py-2.5 text-xs font-semibold text-[var(--ink)] transition hover:text-[var(--accent)]"
+              className="flex w-full cursor-pointer items-center justify-between px-0 py-3 text-xs font-semibold text-[var(--ink)] transition hover:text-[var(--accent)]"
             >
               <span className="inline-flex items-center gap-1.5">
                 <SlidersHorizontal aria-hidden className="size-3.5 text-[var(--ink-soft)]" />
@@ -827,7 +795,7 @@ export const WorkbenchComposer = forwardRef<HTMLTextAreaElement, WorkbenchCompos
                           aria-pressed={active}
                           onClick={() => onChangeModeration(option.value)}
                           className={cn(
-                            "cursor-pointer rounded-xl border px-2 py-1.5 text-xs font-semibold transition",
+                            "min-h-11 cursor-pointer rounded-lg border px-2 py-1.5 text-xs font-semibold transition lg:min-h-8",
                             active
                               ? "border-[var(--accent)] bg-white text-[var(--accent)]"
                               : "border-[var(--line)] bg-white/60 text-[var(--ink-soft)] hover:text-[var(--ink)]",
@@ -850,7 +818,7 @@ export const WorkbenchComposer = forwardRef<HTMLTextAreaElement, WorkbenchCompos
                     onChange={(event) => onChangeNegativePrompt(event.target.value)}
                     placeholder="例如：畸形、低画质、多余手指"
                     rows={2}
-                    className="w-full resize-none rounded-xl border border-[var(--line)] bg-white/90 px-3 py-2 text-xs text-[var(--ink)] outline-none focus:border-[var(--accent)]"
+                    className="w-full resize-none rounded-xl border border-[var(--line)] bg-white/90 px-3 py-2 text-xs text-[var(--ink)] max-lg:text-base outline-none focus:border-[var(--accent)]"
                   />
                   {isImageToImage && (
                     <p className="mt-1 text-[11px] text-[var(--ink-soft)]">
@@ -864,7 +832,7 @@ export const WorkbenchComposer = forwardRef<HTMLTextAreaElement, WorkbenchCompos
         </div>
 
         {/* 吸底操作区 */}
-        <div className="shrink-0 space-y-2.5 border-t border-[var(--line)]/80 bg-[#fffaf2]/96 px-4 py-3 backdrop-blur-md">
+        <div className={cn(styles.editorFooter, "shrink-0 space-y-2.5 border-t border-[var(--line)]/80 bg-[var(--card-strong,#fffaf2)] px-4 py-3")}>
           {turnstileSlot && <div>{turnstileSlot}</div>}
           {gifSelected && (gifQuote ? (
             <div className="space-y-1.5 text-xs leading-relaxed text-[var(--ink-soft)]">
@@ -912,7 +880,7 @@ export const WorkbenchComposer = forwardRef<HTMLTextAreaElement, WorkbenchCompos
             disabled={isPending || !canSubmit}
             className={cn(
               styles.submit,
-              "relative flex w-full cursor-pointer items-center justify-center gap-2 overflow-hidden rounded-2xl bg-[#24170f] px-4 py-3 text-sm font-semibold text-white shadow-[0_14px_28px_rgba(36,23,15,0.2)] transition-colors enabled:hover:bg-[var(--accent)] disabled:cursor-not-allowed",
+              "relative flex min-h-12 w-full cursor-pointer items-center justify-between gap-2 overflow-hidden rounded-xl bg-[var(--ink,#24170f)] px-4 py-3 text-sm font-semibold text-white transition-colors enabled:hover:bg-[var(--accent)] disabled:cursor-not-allowed",
               isPending ? "disabled:cursor-wait" : "disabled:opacity-50",
             )}
           >
@@ -921,9 +889,9 @@ export const WorkbenchComposer = forwardRef<HTMLTextAreaElement, WorkbenchCompos
             ) : (
               <StudioGlyph mark="expose" className="size-4" />
             )}
-            <span>{isPending ? "正在提交任务..." : "开始生成"}</span>
-            <span className="rounded-full bg-white/15 px-2 py-0.5 text-[11px] font-medium">
-              {gifSelected && !gifQuote ? "GIF 不可用" : providerMode === "custom" ? "免积分" : `${totalCreditCost} 积分`}
+            <span className="mr-auto">{isPending ? "正在提交任务…" : `开始生成 · ${count} 张`}</span>
+            <span className="shrink-0 text-xs font-medium tabular-nums text-white/90">
+              {isPending && pendingCharge ? pendingCharge : gifSelected && !gifQuote ? "GIF 不可用" : providerMode === "custom" ? "本站免积分" : unitCreditCost === null ? "费用待确认" : `${totalCreditCost} 积分`}
             </span>
           </button>
         </div>

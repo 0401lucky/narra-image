@@ -95,6 +95,32 @@ describe("生图工作台：草稿保护、复用参数、提示词库与我的�
     expect(screen.getAllByRole("listitem")).toHaveLength(1);
   });
 
+  it("静态图未取得回执时先核对最新记录，不重复提交，也不丢草稿", async () => {
+    const send = vi.fn<typeof fetch>()
+      .mockRejectedValueOnce(new Error("connection lost"))
+      .mockResolvedValueOnce(Response.json({ data: { generations: [{ ...recordA, id: "possible-job", prompt: "服务器已记录" }] } }));
+    vi.stubGlobal("fetch", send);
+    render(<GeneratorStudio ownerId="owner_1" checkInSummary={{ checkInReward: 50, checkedInToday: false }}
+      currentUser={{ credits: 100, role: "user" }} initialPrompt="要生成的画面"
+      channels={[{ id: "ch_1", name: "主力", defaultModel: "gpt-image-2", models: ["gpt-image-2"], creditCost: 5 }]}
+      initialGenerations={[recordA]} />);
+    const submit = screen.getByRole("button", { name: /开始生成/ });
+    fireEvent.click(submit);
+    await screen.findByText(/提交回执未确认/);
+    expect(submit).toBeDisabled();
+    fireEvent.keyDown(screen.getByLabelText("提示词"), { key: "Enter", ctrlKey: true });
+    expect(send).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByRole("button", { name: "核对最新记录" }));
+    await screen.findByRole("button", { name: "已核对，恢复提交" });
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send.mock.calls[1][0]).toBe("/api/me/generations?scope=studio");
+    expect(screen.getByText("服务器已记录")).toBeInTheDocument();
+    expect(screen.getByLabelText("提示词")).toHaveValue("要生成的画面");
+    fireEvent.click(screen.getByRole("button", { name: "已核对，恢复提交" }));
+    expect(submit).toBeEnabled();
+    expect(send).toHaveBeenCalledTimes(2);
+  });
+
   it("切换左栏记录不覆盖中栏草稿，点复用参数才回填，点新建清空草稿", async () => {
     const user = userEvent.setup();
     render(
@@ -128,11 +154,18 @@ describe("生图工作台：草稿保护、复用参数、提示词库与我的�
 
     // 点右栏「复用参数」，中栏回填 recordB 的提示词与张数
     await user.click(within(stage).getByRole("button", { name: "复用参数" }));
+    expect(promptInput).toHaveValue("我写到一半的新草稿");
+    await user.click(screen.getByRole("button", { name: "保留草稿" }));
+    expect(promptInput).toHaveValue("我写到一半的新草稿");
+    await user.click(within(stage).getByRole("button", { name: "复用参数" }));
+    await user.click(screen.getByRole("button", { name: "确认替换" }));
     expect(promptInput).toHaveValue("古风白衣剑客");
     expect(screen.getByRole("button", { name: /开始生成/ })).toHaveTextContent("20 积分");
 
     // 点左栏「新建」，清空草稿
     await user.click(within(rail).getByRole("button", { name: "新建" }));
+    expect(promptInput).toHaveValue("古风白衣剑客");
+    await user.click(screen.getByRole("button", { name: "确认替换" }));
     expect(promptInput).toHaveValue("");
   });
 

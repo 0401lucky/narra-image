@@ -9,6 +9,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: mocks.refresh }
 vi.mock("@/components/works/download-image", () => ({ downloadImage: mocks.download }));
 
 import { WorkDetailPanel } from "@/components/works/work-detail-panel";
+import inspectorStyles from "@/components/ui/image-inspector.module.css";
 import { serializePublicWorkDetail, serializeWork } from "@/lib/prisma-mappers";
 
 import { createPrivacyWork, workPrivacySentinels } from "./helpers/work-privacy-fixtures";
@@ -40,7 +41,8 @@ describe("public image detail consumer", () => {
     const enlarged = await screen.findByRole("img", { name: "作品大图" });
     const imageSource = new URL(enlarged.getAttribute("src")!, detailUrl);
     expect(imageSource.searchParams.get("url")).toBe(work.url);
-    expect(enlarged).toHaveClass("object-contain");
+    expect(enlarged).toHaveClass(inspectorStyles.image);
+    expect(screen.getByRole("dialog")).toContainElement(enlarged);
   });
 
   it("keeps keyboard navigation and scrolling inside the zoom view until Escape", async () => {

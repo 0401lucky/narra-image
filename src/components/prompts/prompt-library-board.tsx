@@ -2,7 +2,7 @@
 
 /* eslint-disable @next/next/no-img-element */
 import Link from "next/link";
-import { useEffect, useMemo, useRef, useState, useTransition } from "react";
+import { useEffect, useMemo, useRef, useState, useTransition, useCallback } from "react";
 import {
   Check,
   ChevronDown,
@@ -13,12 +13,14 @@ import {
   Loader2,
   Search,
   SlidersHorizontal,
-  Sparkles,
   Tags,
   WandSparkles,
   X,
 } from "lucide-react";
 
+import { publicPromptIntentHref } from "@/lib/public-prompt-intent";
+import { createPortal } from "react-dom";
+import { containDialogFocus } from "@/components/ui/dialog-focus";
 import { cn } from "@/lib/utils";
 import type { PromptLibraryPrompt, PromptLibraryResponse } from "@/lib/prompts/types";
 
@@ -41,11 +43,16 @@ export function PromptLibraryBoard({ canCreate, initialData, isAdmin }: PromptLi
   const [source, setSource] = useState(ALL_SOURCE);
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [selectedPrompt, setSelectedPrompt] = useState<PromptLibraryPrompt | null>(null);
+  const closeDetail = useCallback(() => setSelectedPrompt(null), []);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [isPending, startTransition] = useTransition();
   const [isFilterExpanded, setIsFilterExpanded] = useState(false);
   const firstFetchSkippedRef = useRef(false);
+  const requestRef = useRef<AbortController | null>(null);
+  const [settledKey, setSettledKey] = useState(JSON.stringify(["", ALL_SOURCE, []]));
+  const queryKey = JSON.stringify([keyword.trim(), source, [...selectedTags].sort()]);
+  const queryPending = queryKey !== settledKey;
 
   const totalSourceCount = useMemo(
     () => data.categories.reduce((sum, item) => sum + item.itemCount, 0),
@@ -59,17 +66,21 @@ export function PromptLibraryBoard({ canCreate, initialData, isAdmin }: PromptLi
       return;
     }
 
+    requestRef.current?.abort();
     const timer = window.setTimeout(() => {
-      startTransition(() => {
-        void fetchPromptPage({ nextPage: 1, replace: true });
+      startTransition(async () => {
+        await fetchPromptPage({ nextPage: 1, replace: true });
       });
     }, 220);
 
-    return () => window.clearTimeout(timer);
+    return () => { window.clearTimeout(timer); requestRef.current?.abort(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [keyword, source, selectedTags.join("|")]);
 
   async function fetchPromptPage({ nextPage, replace }: { nextPage: number; replace: boolean }) {
+    requestRef.current?.abort();
+    const controller = new AbortController();
+    requestRef.current = controller;
     setError(null);
     const params = new URLSearchParams({
       page: String(nextPage),
@@ -81,22 +92,24 @@ export function PromptLibraryBoard({ canCreate, initialData, isAdmin }: PromptLi
       params.append("tag", tag);
     }
 
-    const response = await fetch(`/api/prompts?${params.toString()}`);
-    const result = (await response.json()) as ApiResponse<PromptLibraryResponse>;
-    if (!response.ok || !result.data) {
-      setError(result.error || "提示词加载失败");
-      return;
+    try {
+      const response = await fetch(`/api/prompts?${params.toString()}`, { signal: controller.signal });
+      const result = (await response.json()) as ApiResponse<PromptLibraryResponse>;
+      if (controller.signal.aborted) return;
+      if (!response.ok || !result.data) throw new Error(result.error || "提示词加载失败");
+      const nextData = result.data;
+      setSettledKey(queryKey);
+      setData((current) => ({ ...nextData, items: replace ? nextData.items : [...current.items, ...nextData.items] }));
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      setSettledKey(queryKey);
+      setError(error instanceof Error ? error.message : "提示词加载失败");
     }
-
-    const nextData = result.data;
-    setData((current) => ({
-      ...nextData,
-      items: replace ? nextData.items : [...current.items, ...nextData.items],
-    }));
   }
 
   async function copyPrompt(item: PromptLibraryPrompt) {
-    await navigator.clipboard.writeText(item.prompt);
+    try { await navigator.clipboard.writeText(item.prompt); }
+    catch { setSelectedPrompt(item); setError("无法自动复制，请在详情中手动选中文本。"); return; }
     setCopiedId(item.id);
     window.setTimeout(() => setCopiedId((current) => (current === item.id ? null : current)), 1200);
   }
@@ -117,45 +130,18 @@ export function PromptLibraryBoard({ canCreate, initialData, isAdmin }: PromptLi
     <>
       <section className="mx-auto w-full max-w-7xl px-4 py-8 sm:px-6 lg:px-8">
         
-        {/* Modern Search Hero Section */}
-        <div className="relative mb-8 overflow-hidden rounded-3xl border border-[var(--line)] bg-[#fffaf2]/74 p-8 shadow-[0_20px_50px_rgba(84,52,29,0.03)] backdrop-blur-xl md:p-12">
-          {/* Decorative ambient blurred lights */}
-          <div className="absolute -right-24 -top-24 size-72 rounded-full bg-[var(--accent)]/10 blur-[120px]" />
-          <div className="absolute -left-24 -bottom-24 size-72 rounded-full bg-[#eadcca]/30 blur-[120px]" />
-
-          <div className="relative flex flex-col items-center text-center">
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--accent)]/10 px-3 py-1 text-xs font-semibold tracking-wider text-[var(--accent)]">
-              <Sparkles className="size-3.5" />
-              PROMPT LIBRARY
-            </span>
-            <h1 className="mt-4 font-serif text-3xl font-bold tracking-tight text-[var(--ink)] sm:text-4xl md:text-5xl">
-              灵感画廊
-            </h1>
-            <p className="mt-3 max-w-xl text-sm leading-relaxed text-[var(--ink-soft)] md:text-base">
-              探索、学习并一键应用精心挑选的叙事性艺术生成提示词，开启下一代视觉创作之旅。
-            </p>
-
-            {/* Central Search Bar */}
-            <div className="mt-8 w-full max-w-2xl">
-              <div className="group relative flex items-center rounded-2xl border border-[var(--line)] bg-white px-4 py-3.5 shadow-[0_8px_30px_rgba(0,0,0,0.02)] transition-all duration-300 hover:border-[var(--accent)]/60 hover:shadow-md focus-within:!border-[var(--accent)] focus-within:ring-4 focus-within:ring-[var(--accent)]/15">
-                <Search className="size-5 shrink-0 text-[var(--ink-soft)]/70 transition-colors group-focus-within:text-[var(--accent)]" />
-                <input
-                  value={keyword}
-                  onChange={(event) => setKeyword(event.target.value)}
-                  placeholder="搜索标题、标签或提示词内容..."
-                  className="ml-3 min-w-0 flex-1 bg-transparent text-base text-[var(--ink)] outline-none placeholder:text-[var(--ink-soft)]/45"
-                />
-                {keyword && (
-                  <button
-                    type="button"
-                    onClick={() => setKeyword("")}
-                    className="rounded-full p-1 text-[var(--ink-soft)] transition hover:bg-[#fffaf2] hover:text-[var(--ink)]"
-                  >
-                    <X className="size-4" />
-                  </button>
-                )}
-              </div>
-            </div>
+        <div className="mb-7 flex flex-col gap-5 border-b border-[var(--line)] pb-6 md:flex-row md:items-end md:justify-between">
+          <h1 className="font-serif text-3xl font-semibold tracking-tight text-[var(--ink)] sm:text-4xl">提示词库</h1>
+          <div className="flex w-full items-center gap-3 rounded-xl border border-[var(--line)] bg-[var(--surface)] px-4 py-3 transition-colors focus-within:border-[var(--accent)] md:max-w-xl">
+            <Search aria-hidden className="size-5 shrink-0 text-[var(--ink-soft)]" />
+            <input
+              value={keyword}
+              onChange={(event) => setKeyword(event.target.value)}
+              placeholder="搜索标题或提示词"
+              aria-label="搜索标题或提示词"
+              className="min-w-0 flex-1 bg-transparent text-base text-[var(--ink)] outline-none placeholder:text-[var(--ink-soft)]"
+            />
+            {keyword ? <button type="button" aria-label="清除搜索" onClick={() => setKeyword("")} className="grid size-8 place-items-center rounded-full text-[var(--ink-soft)] hover:text-[var(--ink)]"><X className="size-4" /></button> : null}
           </div>
         </div>
 
@@ -218,6 +204,8 @@ export function PromptLibraryBoard({ canCreate, initialData, isAdmin }: PromptLi
             <button
               type="button"
               onClick={() => setIsFilterExpanded(!isFilterExpanded)}
+              aria-expanded={isFilterExpanded}
+              aria-controls="prompt-tag-filters"
               className={cn(
                 "inline-flex items-center gap-2 rounded-xl border px-4 py-2.5 text-sm font-medium transition-all duration-300 cursor-pointer",
                 selectedTags.length > 0 || isFilterExpanded
@@ -249,8 +237,11 @@ export function PromptLibraryBoard({ canCreate, initialData, isAdmin }: PromptLi
 
         {/* Collapsible tag filtering section */}
         <div
+          id="prompt-tag-filters"
+          inert={!isFilterExpanded}
+          aria-hidden={!isFilterExpanded}
           className={cn(
-            "overflow-hidden transition-all duration-300 ease-in-out",
+            "overflow-hidden transition-[max-height,opacity] duration-300 ease-in-out motion-reduce:transition-none",
             isFilterExpanded ? "mb-6 max-h-[30rem] opacity-100" : "max-h-0 opacity-0"
           )}
         >
@@ -330,12 +321,7 @@ export function PromptLibraryBoard({ canCreate, initialData, isAdmin }: PromptLi
         <div className="min-w-0">
           <div className="mb-6 flex items-center justify-between">
             <div className="flex items-baseline gap-2">
-              <h2 className="font-serif text-2xl font-bold tracking-tight text-[var(--ink)]">
-                灵感作品库
-              </h2>
-              <span className="text-xs text-[var(--ink-soft)]">
-                (共 <span className="font-semibold text-[var(--accent)]">{data.total}</span> 条匹配提示词)
-              </span>
+              <span role="status" className="text-sm text-[var(--ink-soft)]">{data.total} 条提示词</span>
             </div>
             {isPending && (
               <span className="inline-flex items-center gap-1.5 rounded-full border border-[var(--line)] bg-white/70 px-2.5 py-1 text-xs font-semibold text-[var(--ink-soft)] shadow-sm animate-pulse">
@@ -351,7 +337,7 @@ export function PromptLibraryBoard({ canCreate, initialData, isAdmin }: PromptLi
             </div>
           )}
 
-          {data.items.length > 0 ? (
+          {queryPending ? <div role="status" className="grid min-h-40 place-items-center text-sm text-[var(--ink-soft)]">搜索提示词中…</div> : data.items.length > 0 ? (
             <div className="grid gap-6 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
               {data.items.map((item) => (
                 <PromptCard
@@ -386,12 +372,12 @@ export function PromptLibraryBoard({ canCreate, initialData, isAdmin }: PromptLi
           )}
 
           {/* Load More Trigger */}
-          {hasMore && (
+          {hasMore && !queryPending && !error && (
             <div className="mt-10 flex justify-center">
               <button
                 type="button"
-                onClick={() => startTransition(() => void fetchPromptPage({ nextPage: data.page + 1, replace: false }))}
-                disabled={isPending}
+                onClick={() => startTransition(async () => { await fetchPromptPage({ nextPage: data.page + 1, replace: false }); })}
+                disabled={isPending || queryPending}
                 className="inline-flex items-center gap-2 rounded-full border border-[var(--line)] bg-[#fffaf2]/80 px-6 py-3 text-sm font-semibold text-[var(--ink)] shadow-[0_4px_14px_rgba(84,52,29,0.04)] transition hover:border-[var(--accent)] hover:bg-white hover:text-[var(--accent)] disabled:opacity-50 cursor-pointer"
               >
                 {isPending ? <Loader2 className="size-4 animate-spin" /> : null}
@@ -408,7 +394,7 @@ export function PromptLibraryBoard({ canCreate, initialData, isAdmin }: PromptLi
           canCreate={canCreate}
           copied={copiedId === selectedPrompt.id}
           item={selectedPrompt}
-          onClose={() => setSelectedPrompt(null)}
+          onClose={closeDetail}
           onCopy={() => void copyPrompt(selectedPrompt)}
         />
       )}
@@ -430,88 +416,20 @@ function PromptCard({
   onOpen: () => void;
 }) {
   return (
-    <article className="group flex flex-col overflow-hidden rounded-2xl border border-[var(--line)] bg-[#fffaf2]/78 shadow-[0_12px_30px_rgba(84,52,29,0.03)] transition-[transform,box-shadow,border-color,background-color] duration-300 hover:-translate-y-1 hover:border-[var(--accent)]/30 hover:bg-white hover:shadow-[0_20px_40px_rgba(84,52,29,0.08)]">
-      
-      {/* Cover Image Wrapper with hover overlay */}
-      <div className="relative aspect-[4/3] w-full overflow-hidden bg-[#eadcca]">
-        {item.coverUrl ? (
-          <img
-            src={item.coverUrl}
-            alt={item.title}
-            loading="lazy"
-            className="size-full object-cover transition-transform duration-700 ease-out group-hover:scale-105"
-          />
-        ) : (
-          <div className="flex size-full items-center justify-center bg-[linear-gradient(135deg,#f7efe4,#e8d5bf)] px-5 text-center text-sm font-semibold text-[var(--ink-soft)]">
-            {item.title}
-          </div>
-        )}
-
-        {/* Hover translucent mask */}
-        <div className="absolute inset-0 bg-gradient-to-t from-black/40 via-transparent to-transparent opacity-0 transition-opacity duration-300 group-hover:opacity-100" />
-
-        {/* Category Label badge */}
-        <span className="absolute left-3 top-3 rounded-full bg-[#21170f]/80 px-2.5 py-1 text-[11px] font-semibold text-white backdrop-blur-md border border-white/10 shadow-sm">
-          {item.source.name}
-        </span>
-
-        {/* Hover quick action panel */}
-        <div className="absolute inset-0 flex items-center justify-center gap-3 opacity-0 transition-all duration-300 translate-y-3 group-hover:opacity-100 group-hover:translate-y-0">
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onCopy();
-            }}
-            className="flex size-11 items-center justify-center rounded-full bg-white/95 text-[var(--ink)] shadow-md backdrop-blur-sm transition-all duration-200 hover:scale-110 hover:bg-white hover:text-[var(--accent)] cursor-pointer"
-            title="复制提示词"
-          >
-            {copied ? <Check className="size-5 text-[var(--accent)]" /> : <Copy className="size-5" />}
-          </button>
-          <Link
-            href={canCreate ? `/create?prompt=${encodeURIComponent(item.prompt)}` : "/login"}
-            onClick={(e) => e.stopPropagation()}
-            className="flex size-11 items-center justify-center rounded-full bg-[#21170f]/90 text-white shadow-md backdrop-blur-sm transition-all duration-200 hover:scale-110 hover:bg-[var(--accent)]"
-            title="去创作"
-          >
-            <WandSparkles className="size-5" />
-          </Link>
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              onOpen();
-            }}
-            className="flex size-11 items-center justify-center rounded-full bg-white/95 text-[var(--ink)] shadow-md backdrop-blur-sm transition-all duration-200 hover:scale-110 hover:bg-white hover:text-[var(--accent)] cursor-pointer"
-            title="查看详情"
-          >
-            <Search className="size-5" />
-          </button>
+    <article className="group flex flex-col overflow-hidden rounded-lg border border-[var(--line)] bg-[var(--surface)] transition-colors hover:border-[var(--accent)]/60">
+      <button type="button" onClick={onOpen} aria-label={`查看提示词：${item.title}`} className="block flex-1 text-left focus-visible:outline-2 focus-visible:outline-[var(--accent)]">
+        <div className="relative aspect-[4/3] overflow-hidden bg-[var(--surface-strong)]">
+          {item.coverUrl ? (
+            <img src={item.coverUrl} alt={item.title} loading="lazy" decoding="async" className="size-full object-cover transition-transform duration-500 motion-safe:group-hover:scale-[1.025]" />
+          ) : (
+            <div className="grid size-full place-items-center px-5 text-center text-sm text-[var(--ink-soft)]">{item.title}</div>
+          )}
         </div>
-      </div>
-
-      {/* Main card description */}
-      <button type="button" onClick={onOpen} className="block w-full flex-1 text-left cursor-pointer">
-        <div className="flex flex-col h-full p-5">
-          <h3 className="line-clamp-1 font-serif text-lg font-bold leading-snug text-[var(--ink)] group-hover:text-[var(--accent)] transition-colors">
-            {item.title}
-          </h3>
-          <p className="mt-2 line-clamp-3 text-sm leading-relaxed text-[var(--ink-soft)]/90 flex-1">
-            {item.prompt}
-          </p>
-          <div className="mt-4 flex min-h-7 flex-wrap gap-1.5">
-            {item.tags.slice(0, 3).map((tag) => (
-              <span
-                key={tag}
-                className="rounded-full border border-[var(--line)] bg-white/50 px-2.5 py-0.5 text-[10px] font-medium text-[var(--ink-soft)]"
-              >
-                #{tag}
-              </span>
-            ))}
-          </div>
+        <div className="p-4">
+          <h3 className="line-clamp-2 text-base font-semibold leading-snug text-[var(--ink)]">{item.title}</h3>
+          <p className="mt-2 truncate text-xs text-[var(--ink-soft)]">{item.source.name}{item.tags.length ? ` · ${item.tags.slice(0, 2).join(" · ")}` : ""}</p>
         </div>
       </button>
-
       {/* Grid Card action buttons footer */}
       <div className="flex items-center gap-2 border-t border-[var(--line)]/50 px-4 py-3.5 bg-[#fffaf2]/35">
         <button
@@ -526,11 +444,12 @@ function PromptCard({
           {copied ? "已复制" : "复制提示词"}
         </button>
         <Link
-          href={canCreate ? `/create?prompt=${encodeURIComponent(item.prompt)}` : "/login"}
-          className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-gradient-to-r from-[#21170f] to-[#3a291b] py-2.5 text-xs font-semibold text-white transition-all duration-300 hover:from-[var(--accent)] hover:to-[var(--accent)] hover:shadow-sm hover:shadow-[var(--accent)]/20"
+          href={publicPromptIntentHref({ source: "library", id: item.id }, canCreate)}
+          prefetch={false}
+          className="inline-flex flex-1 items-center justify-center gap-1.5 rounded-xl bg-[var(--ink)] py-2.5 text-xs font-semibold text-white transition-all duration-300 hover:bg-[var(--accent)] hover:shadow-sm hover:shadow-[var(--accent)]/20"
         >
           <WandSparkles className="size-3.5" />
-          去创作
+          使用提示词
         </Link>
       </div>
     </article>
@@ -550,13 +469,22 @@ function PromptDetailDialog({
   onClose: () => void;
   onCopy: () => void;
 }) {
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 backdrop-blur-md"
+  const portalRef = useRef<HTMLDivElement>(null);
+  const dialogRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const trigger = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    if (portalRef.current && dialogRef.current) return containDialogFocus(dialogRef.current, portalRef.current, trigger, onClose);
+  }, [onClose]);
+
+  if (typeof document === "undefined") return null;
+  return createPortal(
+    <div ref={portalRef}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-3 backdrop-blur-[3px]"
       onClick={onClose}
     >
-      <div
-        className="relative flex max-h-[90dvh] w-full max-w-4xl flex-col overflow-hidden rounded-3xl border border-[var(--line)] bg-[#fffaf2] shadow-[0_25px_60px_rgba(20,12,7,0.25)]"
+      <div ref={dialogRef}
+        role="dialog" aria-modal="true" aria-label={item.title} tabIndex={-1}
+        className="relative flex max-h-[90dvh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-[var(--line)] bg-[var(--surface)] shadow-[0_24px_60px_rgba(20,12,7,0.2)]"
         onClick={(event) => event.stopPropagation()}
       >
         {/* Modal Header */}
@@ -572,7 +500,7 @@ function PromptDetailDialog({
           <button
             type="button"
             onClick={onClose}
-            className="flex size-9 shrink-0 items-center justify-center rounded-full text-[var(--ink-soft)] transition-all duration-200 hover:bg-[#21170f]/5 hover:text-[var(--ink)] cursor-pointer"
+            className="flex size-11 shrink-0 items-center justify-center rounded-full text-[var(--ink-soft)] transition-all duration-200 hover:bg-[#21170f]/5 hover:text-[var(--ink)] cursor-pointer"
             aria-label="关闭"
           >
             <X className="size-5" />
@@ -632,11 +560,12 @@ function PromptDetailDialog({
             {/* Quick Actions */}
             <div className="mt-6 flex flex-col gap-2.5">
               <Link
-                href={canCreate ? `/create?prompt=${encodeURIComponent(item.prompt)}` : "/login"}
-                className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-gradient-to-r from-[#21170f] to-[#3a291b] px-5 py-3.5 text-sm font-semibold text-white shadow-md transition-all duration-300 hover:from-[var(--accent)] hover:to-[var(--accent)] hover:shadow-lg"
+                href={publicPromptIntentHref({ source: "library", id: item.id }, canCreate)}
+          prefetch={false}
+                className="inline-flex w-full items-center justify-center gap-2 rounded-2xl bg-[var(--ink)] px-5 py-3.5 text-sm font-semibold text-white shadow-md transition-all duration-300 hover:bg-[var(--accent)] hover:shadow-lg"
               >
                 <WandSparkles className="size-4" />
-                <span>立即使用此提示词去创作</span>
+                <span>使用提示词</span>
               </Link>
 
               <button
@@ -667,6 +596,6 @@ function PromptDetailDialog({
           </div>
         </div>
       </div>
-    </div>
+    </div>, document.body,
   );
 }

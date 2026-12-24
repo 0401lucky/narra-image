@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { StrictMode } from "react";
 
 import { WorkbenchResultStage } from "@/components/create/parts/workbench-result-stage";
+import mediaStyles from "@/components/create/parts/workbench-result-media.module.css";
 import type { GenerationItem } from "@/components/create/types";
 
 const pending: GenerationItem = {
@@ -36,7 +37,7 @@ function renderStage(job: GenerationItem) {
   function view(record: GenerationItem, cancelling = false, cancelError?: string) {
     return (
       <StrictMode>
-        <WorkbenchResultStage {...actions} record={record} cancelling={cancelling} cancelError={cancelError} />
+        <WorkbenchResultStage {...actions} record={record} retryQuote={{ total: 14, channelName: "本地渠道" }} cancelling={cancelling} cancelError={cancelError} />
       </StrictMode>
     );
   }
@@ -113,7 +114,7 @@ describe("工作台生成结果", () => {
     expect(screen.getByText("已终止请求。")).toBeInTheDocument();
     expect(screen.queryByRole("timer")).toBeNull();
     await user.click(screen.getByRole("button", { name: "复用参数" }));
-    await user.click(screen.getAllByRole("button", { name: "重新生成" })[0]);
+    await user.click(screen.getByRole("button", { name: "重新生成 · 14 积分" }));
     expect(actions.onReuseConfig).toHaveBeenCalledWith(cancelled);
     expect(actions.onRetry).toHaveBeenCalledWith(cancelled);
     show({ ...cancelled, errorCode: null, errorMessage: "用户取消生成。" });
@@ -125,7 +126,7 @@ describe("工作台生成结果", () => {
     expect(screen.getByRole("status")).toHaveTextContent("已完成");
   });
 
-  it("同一任务逐张显影，慢图不阻塞，加载失败与任务失败分开显示", async () => {
+  it("仅首张可见校样显影，慢图不阻塞其余图，加载失败与任务失败分开显示", async () => {
     const user = userEvent.setup();
     const { show, actions } = renderStage(pending);
     const first = screen.getAllByRole("article")[0];
@@ -135,12 +136,12 @@ describe("工作台生成结果", () => {
     expect(first.firstElementChild).toHaveStyle({ aspectRatio: "2048 / 1152" });
     const [slow, ready] = screen.getAllByRole("img");
     fireEvent.load(ready);
-    expect(ready).toHaveStyle({ animationDelay: "185ms" });
-    expect(slow).not.toHaveStyle({ animationDelay: "140ms" });
+    expect(ready).not.toHaveClass(mediaStyles.reveal);
+    expect(slow).not.toHaveClass(mediaStyles.reveal);
     await user.click(ready);
     expect(actions.onZoom).toHaveBeenCalledWith("/b.jpg", expect.objectContaining({ recordId: "demo", imageId: "b" }));
     finishReveal(ready);
-    expect(ready.style.animationDelay).toBe("");
+    expect(ready).not.toHaveClass(mediaStyles.reveal);
     fireEvent.error(slow);
     expect(within(first).getByText("图片加载失败")).toBeInTheDocument();
     expect(screen.getByRole("status")).toHaveTextContent("已完成");
@@ -155,17 +156,17 @@ describe("工作台生成结果", () => {
     const { show } = renderStage(pending);
     show(completed);
     const old = screen.getByAltText("生成结果 1");
-    expect(old).toHaveStyle({ animationDelay: "140ms" });
+    expect(old).toHaveClass(mediaStyles.reveal);
     finishReveal(old);
     const next = { ...completed, images: [{ id: "a", url: "/new.jpg" }] };
     show(next);
     fireEvent.error(old);
     const fresh = screen.getByAltText("生成结果 1");
     expect(fresh).toHaveAttribute("src", expect.stringContaining("new.jpg"));
-    expect(fresh.style.animationDelay).toBe("");
+    expect(fresh).not.toHaveClass(mediaStyles.reveal);
     show({ ...pending, id: "other" });
     show(completed);
-    expect(screen.getByAltText("生成结果 1").style.animationDelay).toBe("");
+    expect(screen.getByAltText("生成结果 1")).not.toHaveClass(mediaStyles.reveal);
     show({ ...completed, images: [{ id: "a", url: "", availability: "cleaned" }] });
     expect(screen.getByText("图片已清理")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "下载保存" })).toBeDisabled();
@@ -183,9 +184,9 @@ describe("工作台生成结果", () => {
     expect(frame).toHaveStyle({ aspectRatio: "2048 / 1152" });
     const image = screen.getByAltText("生成结果 1");
     fireEvent.load(image);
-    expect(image.style.animationDelay).toBe("140ms");
+    expect(image).toHaveClass(mediaStyles.reveal);
     act(() => vi.advanceTimersByTime(1_500));
-    expect(image.style.animationDelay).toBe("");
+    expect(image).not.toHaveClass(mediaStyles.reveal);
     expect(frame).toHaveStyle({ aspectRatio: "2048 / 1152" });
     expect(vi.getTimerCount()).toBe(0);
   });
@@ -196,11 +197,11 @@ describe("工作台生成结果", () => {
     show(completed);
     const image = screen.getByAltText("生成结果 1");
     fireEvent.load(image);
-    act(() => vi.advanceTimersByTime(800));
+    act(() => vi.advanceTimersByTime(300));
     show({ ...completed, images: completed.images.map((item) => ({ ...item })) });
-    expect(image.style.animationDelay).toBe("140ms");
-    act(() => vi.advanceTimersByTime(200));
-    expect(image.style.animationDelay).toBe("");
+    expect(image).toHaveClass(mediaStyles.reveal);
+    act(() => vi.advanceTimersByTime(150));
+    expect(image).not.toHaveClass(mediaStyles.reveal);
   });
 
   it("隐藏状态先于可见性事件变化时，完图不补播显影", () => {
@@ -210,7 +211,7 @@ describe("工作台生成结果", () => {
     show(completed);
     const image = screen.getByAltText("生成结果 1");
     fireEvent.load(image);
-    expect(image.style.animationDelay).toBe("");
+    expect(image).not.toHaveClass(mediaStyles.reveal);
   });
 
   it("切出页面时取消未就绪图片的显影，返回后保留真实图像", () => {
@@ -224,7 +225,7 @@ describe("工作台生成结果", () => {
     fireEvent(document, new Event("visibilitychange"));
     fireEvent.load(image);
     expect(image).toBeInTheDocument();
-    expect(image.style.animationDelay).toBe("");
+    expect(image).not.toHaveClass(mediaStyles.reveal);
     expect(within(screen.getAllByRole("article")[0]).queryByText("正在加载图片")).toBeNull();
   });
 
@@ -232,9 +233,11 @@ describe("工作台生成结果", () => {
     let visible!: (active: boolean) => void;
     const disconnect = vi.fn();
     vi.stubGlobal("IntersectionObserver", class {
+      private targets: Element[] = [];
       constructor(private callback: IntersectionObserverCallback) {}
       observe(target: Element) {
-        visible = (isIntersecting) => this.callback([{ target, isIntersecting } as IntersectionObserverEntry], this as unknown as IntersectionObserver);
+        this.targets.push(target);
+        visible = (isIntersecting) => this.callback(this.targets.map((entry) => ({ target: entry, isIntersecting } as IntersectionObserverEntry)), this as unknown as IntersectionObserver);
       }
       disconnect = disconnect;
     });
@@ -246,7 +249,7 @@ describe("工作台生成结果", () => {
     expect(disconnect).toHaveBeenCalled();
     const ready = screen.getByAltText("生成结果 1");
     fireEvent.load(ready);
-    expect(ready.style.animationDelay).toBe("");
+    expect(ready).not.toHaveClass(mediaStyles.reveal);
   });
 
   it("显影中途切换减少动效时立即释放装饰，关闭后不重播", () => {
@@ -256,13 +259,79 @@ describe("工作台生成结果", () => {
     show(completed);
     const first = screen.getByAltText("生成结果 1");
     fireEvent.load(first);
-    expect(first.style.animationDelay).toBe("140ms");
+    expect(first).toHaveClass(mediaStyles.reveal);
     preference.matches = true;
     act(() => { preference.dispatchEvent(new Event("change")); });
-    expect(first.style.animationDelay).toBe("");
+    expect(first).not.toHaveClass(mediaStyles.reveal);
     preference.matches = false;
     act(() => { preference.dispatchEvent(new Event("change")); });
     fireEvent.load(screen.getByAltText("生成结果 2"));
-    expect(screen.getByAltText("生成结果 2").style.animationDelay).toBe("");
+    expect(screen.getByAltText("生成结果 2")).not.toHaveClass(mediaStyles.reveal);
   });
+  it("为当前可见的一张校样揭样，并在滚出视口时释放；不补播其他图", () => {
+    let visible!: (indexes: number[]) => void;
+    vi.stubGlobal("IntersectionObserver", class {
+      private targets: Element[] = [];
+      constructor(private callback: IntersectionObserverCallback) {}
+      observe(target: Element) {
+        this.targets.push(target);
+        visible = (indexes) => this.callback(this.targets.map((target) => ({ target,
+          isIntersecting: !(target instanceof HTMLElement) || target.dataset.resultFrame === undefined || indexes.includes(Number(target.dataset.resultFrame)),
+        } as IntersectionObserverEntry)), this as unknown as IntersectionObserver);
+      }
+      disconnect() {}
+    });
+    const { show } = renderStage(pending);
+    act(() => visible([1]));
+    show(completed);
+    const [first, second] = screen.getAllByRole("img");
+    fireEvent.load(second);
+    expect(second).toHaveClass(mediaStyles.reveal);
+    act(() => visible([0]));
+    fireEvent.load(first);
+    expect(first).not.toHaveClass(mediaStyles.reveal);
+    expect(second).not.toHaveClass(mediaStyles.reveal);
+  });
+
+  it("GIF 使用原图 URL，不覆盖或重播动画", () => {
+    const { show } = renderStage({ ...pending, outputFormat: "gif", count: 1 });
+    const gif = { ...completed, outputFormat: "gif", count: 1, images: [{ id: "gif", url: "/original.gif" }] };
+    show(gif);
+    const image = screen.getByRole("img");
+    fireEvent.load(image);
+    expect(image).toHaveAttribute("src", "/original.gif");
+    expect(image).not.toHaveClass(mediaStyles.reveal);
+    show({ ...gif, images: [{ ...gif.images[0] }] });
+    expect(screen.getByRole("img")).toBe(image);
+  });
+
+  it("当前报价缺失时单一重试按钮禁用；实际渠道报价变化就更新", () => {
+    const job = { ...pending, status: "failed" } as const;
+    const actions = { onZoom: vi.fn(), onDownload: vi.fn(), onAddToReference: vi.fn(), onReuseConfig: vi.fn(), onRetry: vi.fn(), onCancel: vi.fn() };
+    const { rerender } = render(<WorkbenchResultStage record={job} {...actions} retryQuote={null} />);
+    expect(screen.getByRole("button", { name: "重新生成" })).toBeDisabled();
+    expect(screen.getByText("暂无当前积分报价。复用参数后再生成。")).toBeInTheDocument();
+    expect(screen.getAllByRole("button", { name: "复用参数" })).toHaveLength(1);
+    fireEvent.click(screen.getByRole("button", { name: "重新生成" }));
+    expect(actions.onRetry).not.toHaveBeenCalled();
+    rerender(<WorkbenchResultStage record={job} {...actions} retryQuote={{ total: 22, channelName: "测试渠道", model: "model-1" }} />);
+    expect(screen.getByText("测试渠道 · model-1")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "重新生成 · 22 积分" }));
+    expect(actions.onRetry).toHaveBeenCalledTimes(1);
+  });
+
+  it("加入参考图在原处按调用结果反馈，去编辑由用户主动点击；放大保留原位锚点", () => {
+    const actions = { onZoom: vi.fn(), onDownload: vi.fn(), onAddToReference: vi.fn(() => ({ ok: true as const })),
+      onGoToEdit: vi.fn(), onReuseConfig: vi.fn(), onRetry: vi.fn(), onCancel: vi.fn() };
+    render(<WorkbenchResultStage record={completed} {...actions} />);
+    const zoom = screen.getByRole("button", { name: "放大查看生成结果 1" });
+    fireEvent.click(zoom);
+    expect(actions.onZoom).toHaveBeenCalledWith("/a.jpg", expect.objectContaining({ trigger: zoom, recordId: "demo", imageId: "a" }));
+    fireEvent.click(screen.getAllByRole("button", { name: "加入参考图" })[0]);
+    expect(screen.getByText("已加入参考图")).toBeInTheDocument();
+    expect(actions.onGoToEdit).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "去编辑" }));
+    expect(actions.onGoToEdit).toHaveBeenCalledTimes(1);
+  });
+
 });

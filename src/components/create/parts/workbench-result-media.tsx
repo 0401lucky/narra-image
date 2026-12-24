@@ -14,7 +14,7 @@ import { cn } from "@/lib/utils";
 
 import { HISTORY_IMAGE_DRAG_MIME } from "../constants";
 import type { ResultImageIdentity } from "../hooks/use-workbench-result-motion";
-import type { GenerationItem } from "../types";
+import type { GenerationImage, GenerationItem } from "../types";
 import { parseSizePixels } from "../utils";
 import { WorkbenchGenerationScene } from "./workbench-generation-scene";
 import styles from "./workbench-result-media.module.css";
@@ -27,8 +27,9 @@ type WorkbenchResultMediaProps = {
   reducedMotion: boolean;
   cancelling: boolean;
   reveal: boolean;
+  comparisonSelected?: boolean;
   onFinish: (image: ResultImageIdentity) => void;
-  onZoom: () => void;
+  onZoom: (trigger: HTMLButtonElement) => void;
 };
 
 type ResourceState = {
@@ -36,8 +37,15 @@ type ResourceState = {
   status: "loading" | "ready" | "error";
 };
 
+export function getResultAspectRatio(record: GenerationItem, image?: GenerationImage) {
+  const actual = image?.actualWidth && image.actualHeight
+    ? { width: image.actualWidth, height: image.actualHeight }
+    : parseSizePixels(image?.actualSize);
+  return actual ? `${actual.width} / ${actual.height}` : getAspectRatio(record.size) ?? "1 / 1";
+}
+
 export function WorkbenchResultMedia({
-  record, index, total, active, reducedMotion, cancelling, reveal, onFinish, onZoom,
+  record, index, total, active, reducedMotion, cancelling, reveal, comparisonSelected = false, onFinish, onZoom,
 }: WorkbenchResultMediaProps) {
   const image = record.status === "succeeded" ? record.images[index] : undefined;
   const messageId = useId();
@@ -60,8 +68,7 @@ export function WorkbenchResultMedia({
     if (target?.complete) settle(target.naturalWidth > 0 ? "ready" : "error");
   }, [settle]);
 
-  const delayMs = index * 45;
-  const startMs = 140 + delayMs;
+  const revealDurationMs = MOTION_DURATION.slow * 1000;
   const loading = resource.status === "loading";
   const failed = resource.status === "error";
   const revealing = reveal && resource.status === "ready";
@@ -76,17 +83,14 @@ export function WorkbenchResultMedia({
       return;
     }
     // 用户样式可能关闭 CSS 动画，缺少 animationend 时也要移除纸面与监听器。
-    const fallback = window.setTimeout(() => onFinish(identity), startMs + MOTION_DURATION.reveal * 1000 + 100);
+    const fallback = window.setTimeout(() => onFinish(identity), revealDurationMs + 100);
     return () => window.clearTimeout(fallback);
-  }, [failed, imageId, imageUrl, loading, onFinish, reveal, startMs]);
+  }, [failed, imageId, imageUrl, loading, onFinish, reveal, revealDurationMs]);
 
-  const actual = image?.actualWidth && image.actualHeight
-    ? { width: image.actualWidth, height: image.actualHeight }
-    : parseSizePixels(image?.actualSize);
-  const aspectRatio = actual ? `${actual.width} / ${actual.height}` : getAspectRatio(record.size) ?? "1 / 1";
+  const aspectRatio = getResultAspectRatio(record, image);
 
   return (
-    <div className="relative isolate w-full overflow-hidden bg-[#efe6d8]/65" style={{ aspectRatio }}>
+    <div data-result-frame={index} className={styles.frame} style={{ aspectRatio }}>
       {(!image || (reveal && !failed)) && (
         <WorkbenchGenerationScene
           recordId={record.id}
@@ -94,7 +98,7 @@ export function WorkbenchResultMedia({
           total={total}
           active={active}
           reducedMotion={reducedMotion}
-          delayMs={delayMs}
+          delayMs={0}
           phase={image ? (revealing ? "revealing" : "loading") : (cancelling ? "cancelling" : "waiting")}
         />
       )}
@@ -106,7 +110,8 @@ export function WorkbenchResultMedia({
           type="button"
           aria-label={`放大查看生成结果 ${index + 1}`}
           aria-describedby={loading || failed ? messageId : undefined}
-          onClick={onZoom}
+          data-image-inspector-origin
+          onClick={(event) => onZoom(event.currentTarget)}
           className="group/zoom absolute inset-0 z-10 block size-full cursor-zoom-in focus-visible:-outline-offset-4"
         >
           {failed ? (
@@ -133,7 +138,7 @@ export function WorkbenchResultMedia({
                 ref={checkCached}
                 src={src}
                 alt={`生成结果 ${index + 1}`}
-                loading="lazy"
+                loading={comparisonSelected ? "eager" : "lazy"}
                 decoding="async"
                 draggable
                 onLoad={() => settle("ready")}
@@ -147,17 +152,15 @@ export function WorkbenchResultMedia({
                 className={cn(
                   "absolute inset-0 block size-full object-contain",
                   loading && "opacity-0",
-                  revealing ? styles.reveal : "motion-safe:transition-transform motion-safe:duration-200 motion-safe:group-hover/zoom:scale-[1.015]",
+                  revealing && styles.reveal,
                 )}
-                style={revealing ? { animationDelay: `${startMs}ms` } : undefined}
               />
               {!loading && (
                 <span
                   aria-hidden
-                  className="pointer-events-none absolute right-2.5 top-2.5 inline-flex items-center gap-1 rounded-full bg-black/55 px-2.5 py-1 text-[11px] font-medium text-white opacity-0 backdrop-blur-xs transition group-hover/zoom:opacity-100"
+                  className={styles.zoomAffordance}
                 >
-                  <ZoomIn className="size-3" />
-                  点击放大
+                  <ZoomIn className="size-4" />
                 </span>
               )}
             </>

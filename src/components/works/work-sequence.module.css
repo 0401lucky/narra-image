@@ -1,0 +1,51 @@
+/* A small folio beside each proof: movement belongs to the changing page number. */
+.sequence {
+  display: inline-flex;
+  align-items: center;
+  color: var(--ink);
+  flex-shrink: 0;
+}
+.sequence button {
+  display: inline-grid;
+  width: 2.75rem;
+  height: 2.75rem;
+  place-items: center;
+  border-radius: 50%;
+  transition: background-color 120ms ease-out;
+}
+.sequence button:not([aria-disabled=true]):hover,
+.sequence button:focus-visible { background: var(--surface-strong); }
+.sequence button[aria-disabled=true] { opacity: .32; cursor: default; }
+.position {
+  display: inline-flex;
+  align-items: baseline;
+  gap: .25rem;
+  color: var(--ink-soft);
+  font-size: .7rem;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+.digits { color: var(--ink); font-weight: 650; }
+.divider { opacity: .58; }
+.queryReceipt {
+  display: flex;
+  min-height: 2.75rem;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
+  font-size: .8rem;
+  color: var(--ink-soft);
+}
+.queryReceipt button {
+  min-height: 2.75rem;
+  padding-inline: .5rem;
+  color: var(--accent);
+  font-weight: 600;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .digits { animation: folio-in 160ms cubic-bezier(.22,1,.36,1) both; }
+  .preview { animation: proof-in 190ms cubic-bezier(.22,1,.36,1) both; }
+  .queryReceipt { animation: proof-in 140ms ease-out both; }
+  @keyframes folio-in { from { opacity: .45; transform: translateY(.2rem); } }
+  @keyframes proof-in { from { opacity: .68; transform: translateY(2px); } }
+}

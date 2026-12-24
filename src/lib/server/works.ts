@@ -1,5 +1,6 @@
 import "server-only";
 
+import { createHash } from "node:crypto";
 import { Prisma, ShowcaseStatus } from "@prisma/client";
 
 import { db } from "@/lib/db";
@@ -77,6 +78,7 @@ const workAdminInclude = Prisma.validator<Prisma.GenerationImageInclude>()({
 type UserWorksCursor = {
   createdAt: string;
   id: string;
+  query?: string;
 };
 
 function encodeUserWorksCursor(cursor: UserWorksCursor) {
@@ -93,20 +95,27 @@ function decodeUserWorksCursor(cursor?: string | null): UserWorksCursor | null {
     ) as Partial<UserWorksCursor>;
     if (
       typeof decoded.createdAt !== "string" ||
-      typeof decoded.id !== "string"
+      typeof decoded.id !== "string" ||
+      !Number.isFinite(Date.parse(decoded.createdAt))
     ) {
       return null;
     }
-    return { createdAt: decoded.createdAt, id: decoded.id };
+    return { createdAt: decoded.createdAt, id: decoded.id, query: decoded.query };
   } catch {
     return null;
   }
 }
 
+export type WorkFilter = "all" | "private" | "pending" | "featured";
+
+export class UserWorksCursorError extends Error {}
+
 type ListUserWorksPageOptions = {
   userId: string;
   cursor?: string | null;
   limit?: number;
+  keyword?: string;
+  filter?: WorkFilter;
 };
 
 export type UserWorksPage = {
@@ -119,17 +128,43 @@ export async function listUserWorksPage({
   userId,
   cursor,
   limit,
+  keyword: rawKeyword,
+  filter = "all",
 }: ListUserWorksPageOptions): Promise<UserWorksPage> {
   const take = Math.min(
     Math.max(limit ?? USER_WORKS_PAGE_SIZE, 1),
     USER_WORKS_MAX_LIMIT,
   );
+  const keyword = rawKeyword?.trim() ?? "";
+  const query = keyword || filter !== "all"
+    ? createHash("sha256").update(JSON.stringify([userId, keyword, filter])).digest("base64url")
+    : undefined;
   const decoded = decodeUserWorksCursor(cursor);
+  // Keep old unfiltered GET tokens compatible, but never apply a filtered
+  // cursor under another account or search condition.
+  if (cursor && (query !== decoded?.query || (query !== undefined && !decoded))) {
+    throw new UserWorksCursorError("搜索条件已变更，请重新加载");
+  }
   const cursorDate = decoded ? new Date(decoded.createdAt) : null;
+  const matchConditions: Prisma.GenerationImageWhereInput[] = [];
+  if (filter === "private") matchConditions.push({ showcaseStatus: { in: ["PRIVATE", "TAKEDOWN_PENDING"] } });
+  if (filter === "pending") matchConditions.push({ showcaseStatus: ShowcaseStatus.PENDING });
+  if (filter === "featured") matchConditions.push({ showcaseStatus: ShowcaseStatus.FEATURED });
+  if (keyword) {
+    // PostgreSQL LIKE treats percent, underscore and backslash as special.
+    // Escape them to implement literal substring search.
+    const contains = keyword.replace(/[\\%_]/g, "\\$&");
+    const match = { contains, mode: "insensitive" as const };
+    matchConditions.push({ OR: [
+      { id: match },
+      { job: { OR: [{ prompt: match }, { negativePrompt: match }, { model: match }, { size: match }] } },
+    ] });
+  }
 
   const works = await db.generationImage.findMany({
     where: {
       job: { userId },
+      ...(matchConditions.length ? { AND: matchConditions } : {}),
       ...(decoded && cursorDate
         ? {
             OR: [
@@ -156,6 +191,7 @@ export async function listUserWorksPage({
       ? encodeUserWorksCursor({
           createdAt: last.createdAt.toISOString(),
           id: last.id,
+          query,
         })
       : null;
 

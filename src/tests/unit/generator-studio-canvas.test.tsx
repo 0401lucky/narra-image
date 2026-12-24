@@ -200,6 +200,7 @@ describe("mounted studio canvas integration", () => {
     const view = render(<GeneratorStudio {...baseProps} initialPrompt="URL seeds only chat" />);
     fireEvent.drop(screen.getByText(/暂无参考图/).closest("div")!, { dataTransfer: { files: [new File(["chat"], "chat.png", { type: "image/png" })], types: ["Files"] } });
     fireEvent.change(composer(), { target: { value: "Unsent chat and its reference" } });
+    fireEvent.click(screen.getByRole("button", { name: /画幅与质量/ }));
     fireEvent.click(within(screen.getByRole("group", { name: "宽高比" })).getByRole("button", { name: "3:2" }));
     const controller = await openCanvas();
     expect(screen.queryByAltText("参考图 1")).not.toBeInTheDocument();
@@ -632,7 +633,7 @@ describe("mounted studio canvas integration", () => {
     await screen.findByAltText("画布生成结果");
     fireEvent.click(screen.getByRole("button", { name: "查看生成原图" }));
     expect(await screen.findByAltText("放大查看")).toHaveAttribute("src", "https://images.invalid/canvas-job-1/1.png");
-    expect(within(screen.getByAltText("放大查看").parentElement!).getByText("1024x1024")).toBeInTheDocument();
+    expect(within(screen.getByRole("dialog", {name: "放大查看"})).getByText("1024x1024")).toBeInTheDocument();
     expect(screen.getByText("1:1")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "加入编辑" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "保存高清原图" }));

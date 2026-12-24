@@ -8,16 +8,12 @@ const reveal = vi.hoisted(() => ({
 vi.mock("motion/react", () => ({ animate: reveal.animate }));
 
 import { CapabilitySection } from "@/components/marketing/homepage/capability-section";
-import { HOME_MEDIA, HOME_MOTION, PET_IDEAS } from "@/components/marketing/homepage/constants";
-import { HeroStats } from "@/components/marketing/homepage/hero-stats";
+import { HOME_MEDIA, HOME_MOTION } from "@/components/marketing/homepage/constants";
 import { HomeMotionProvider } from "@/components/marketing/homepage/home-motion-provider";
 import { HomeReveal } from "@/components/marketing/homepage/home-reveal";
-import { useHomeDust } from "@/components/marketing/homepage/hooks/use-home-dust";
 import { useHomeMotion } from "@/components/marketing/homepage/hooks/use-home-motion";
-import { useHomeVisibility } from "@/components/marketing/homepage/hooks/use-home-visibility";
 import { usePointerDepth } from "@/components/marketing/homepage/hooks/use-pointer-depth";
 import { usePromptClipboard } from "@/components/marketing/homepage/hooks/use-prompt-clipboard";
-import { PET_STORAGE_KEY, PET_SELECTED_STORAGE_KEY, PET_TOGGLE_EVENT } from "@/components/pet/pet-state";
 
 import { installHomeMotionEnvironment, pointerMove } from "./helpers/homepage-motion-fixtures";
 
@@ -52,12 +48,6 @@ function DepthProbe() {
   const ref = usePointerDepth<HTMLDivElement>({ enabled: true, maxTilt: 7.5, perspective: 950 });
   useEffect(() => { depthRenders += 1; });
   return <div ref={ref} data-testid="depth" />;
-}
-
-function DustProbe() {
-  const { ref, visible } = useHomeVisibility<HTMLDivElement>();
-  const canvasRef = useHomeDust(visible);
-  return <div ref={ref}><canvas ref={canvasRef} data-testid="dust" /></div>;
 }
 
 describe("shared homepage motion lifecycle", () => {
@@ -110,45 +100,9 @@ describe("shared homepage motion lifecycle", () => {
     expect(environment.frames.size).toBe(1);
   });
 
-  it("bounds dust particles and DPR and disposes actual frame/resize handles on every inactive state", () => {
-    const context = { clearRect: vi.fn(), setTransform: vi.fn(), beginPath: vi.fn(), arc: vi.fn(), fill: vi.fn(), fillStyle: "" };
-    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(context as unknown as CanvasRenderingContext2D);
-    vi.spyOn(HTMLCanvasElement.prototype, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 600, 450));
-    vi.stubGlobal("devicePixelRatio", 4);
-    const { unmount } = render(<Wrapper><DustProbe /></Wrapper>);
-    expect(environment.frames.size).toBe(0);
-    environment.visibility(true);
-    const canvas = screen.getByTestId("dust") as HTMLCanvasElement;
-    expect(canvas.width).toBe(1200);
-    expect(canvas.height).toBe(900);
-    expect(environment.frames.size).toBe(1);
-    environment.frame(16);
-    expect(context.arc).toHaveBeenCalledTimes(32);
-    expect(canvas).toHaveAttribute("data-dust-active", "true");
-    environment.visibility(false);
-    expect(environment.frames.size).toBe(0);
-    expect(canvas).toHaveAttribute("data-dust-active", "false");
-    environment.visibility(true);
-    environment.setHidden(true);
-    expect(environment.frames.size).toBe(0);
-    environment.setHidden(false);
-    fireEvent.click(screen.getByRole("button", { name: "暂停" }));
-    expect(environment.frames.size).toBe(0);
-    fireEvent.click(screen.getByRole("button", { name: "恢复" }));
-    const late = [...environment.frames.values()][0];
-    const draws = context.arc.mock.calls.length;
-    unmount();
-    expect(environment.frames.size).toBe(0);
-    act(() => late(40));
-    expect(context.arc).toHaveBeenCalledTimes(draws);
-    expect(environment.resizeObservers.every((observer) => observer.disconnected)).toBe(true);
-    expect(environment.observers.every((observer) => observer.disconnected)).toBe(true);
-  });
-
-  it("gracefully renders without a canvas context or browser observation support", () => {
-    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+  it("gracefully renders without browser observation support", () => {
     vi.stubGlobal("IntersectionObserver", undefined);
-    const { unmount } = render(<Wrapper><DustProbe /><HomeReveal><p>内容始终可读</p></HomeReveal></Wrapper>);
+    const { unmount } = render(<Wrapper><HomeReveal><p>内容始终可读</p></HomeReveal></Wrapper>);
     expect(screen.getByText("内容始终可读")).toBeVisible();
     expect(environment.frames.size).toBe(0);
     expect(reveal.animate).toHaveBeenCalled();
@@ -219,59 +173,20 @@ describe("shared homepage motion lifecycle", () => {
     expect(environment.observers.every((observer) => observer.disconnected)).toBe(true);
   });
 
-  it("uses one bounded counter loop and final marketing values under pause/reduced motion", () => {
-    const { container, unmount } = render(<Wrapper><HeroStats /></Wrapper>);
-    const value = (id: string) => container.querySelector(`[data-home-stat="${id}"]`)?.textContent;
-    expect(value("works")).toBe("150,000+");
-    environment.visibility(true);
-    expect(environment.frames.size).toBe(1);
-    environment.frame(0);
-    expect(value("works")).toBe("0+");
-    environment.frame(750);
-    expect(value("works")).toBe("131,250+");
-    environment.setHidden(true);
-    expect(environment.frames.size).toBe(0);
-    environment.setHidden(false);
-    environment.frame(2000);
-    environment.frame(2750);
-    expect(value("works")).toBe("150,000+");
-    expect(value("models")).toBe("120+");
-    expect(value("response")).toBe("< 4.2s");
-    expect(environment.frames.size).toBe(0);
-    environment.setMedia(HOME_MEDIA.reduced, true);
-    expect(value("works")).toBe("150,000+");
-    unmount();
-    expect(environment.frames.size).toBe(0);
-  });
-
-  it("cycles only visible capability demos; pet click remains local and API is explicitly illustrative", () => {
+  it("uses real creative destinations without rotating demos, network calls or background timers", () => {
     const fetch = vi.fn();
     vi.stubGlobal("fetch", fetch);
-    const petSetting = localStorage.getItem(PET_STORAGE_KEY);
-    const petSelected = localStorage.getItem(PET_SELECTED_STORAGE_KEY);
-    const petEvent = vi.fn();
-    window.addEventListener(PET_TOGGLE_EVENT, petEvent);
-    const { container, unmount } = render(<Wrapper><CapabilitySection /></Wrapper>);
-    expect(container.querySelectorAll("[data-home-demo]")).toHaveLength(4);
-    expect(screen.getByText("POST /v1/images/generations")).toBeInTheDocument();
-    expect(screen.getByText("非实时请求")).toBeInTheDocument();
-    expect(container.querySelector("[data-home-version-label]")).toHaveTextContent("v1 · 线稿构图");
+    const { unmount } = render(<Wrapper><CapabilitySection /></Wrapper>);
+    expect(screen.getByRole("link", { name: /图像创作/ })).toHaveAttribute("href", "/create");
+    expect(screen.getByRole("link", { name: /提示词库/ })).toHaveAttribute("href", "/prompts");
+    expect(screen.getByRole("link", { name: /视频创作/ })).toHaveAttribute("href", "/video");
+    expect(screen.queryByText("200 OK")).not.toBeInTheDocument();
     environment.visibility(true);
-    act(() => vi.advanceTimersByTime(HOME_MOTION.capabilityCycleMs));
-    expect(container.querySelector("[data-home-version-label]")).toHaveTextContent("v2 · 局部补光");
-    fireEvent.click(screen.getByRole("button", { name: "换一条构图灵感" }));
-    expect(screen.getByText(`“${PET_IDEAS[1]}”`)).toBeInTheDocument();
+    act(() => vi.advanceTimersByTime(6000));
     expect(fetch).not.toHaveBeenCalled();
-    expect(localStorage.getItem(PET_STORAGE_KEY)).toBe(petSetting);
-    expect(localStorage.getItem(PET_SELECTED_STORAGE_KEY)).toBe(petSelected);
-    expect(petEvent).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "暂停" }));
+    expect(environment.frames.size).toBe(0);
     expect(vi.getTimerCount()).toBe(0);
-    act(() => vi.advanceTimersByTime(HOME_MOTION.capabilityCycleMs * 3));
-    expect(container.querySelector("[data-home-version-label]")).toHaveTextContent("v2 · 局部补光");
     unmount();
-    window.removeEventListener(PET_TOGGLE_EVENT, petEvent);
-    expect(vi.getTimerCount()).toBe(0);
   });
 });
 

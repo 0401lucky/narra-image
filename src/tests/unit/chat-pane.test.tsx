@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ComponentProps } from "react";
 
 import { ChatPane } from "@/components/create/parts/chat-pane";
@@ -124,9 +124,9 @@ describe("chat pane DOM lifetime", () => {
     expect(remove).toHaveBeenCalledWith("resize", listener);
   });
 
-  it("omits the viewer edit action when the caller supplies no writable target", () => {
+  it("omits the viewer edit action when the caller supplies no writable target and stays on the image after adding", async () => {
     const download = vi.fn();
-    const edit = vi.fn();
+    const edit = vi.fn(() => ({ ok: true as const }));
     const close = vi.fn();
     const src = "https://example.test/image.png";
     const { rerender } = render(<ImageZoomModal src={src} onDownload={download} onClose={close} />);
@@ -136,6 +136,7 @@ describe("chat pane DOM lifetime", () => {
     rerender(<ImageZoomModal src={src} onDownload={download} onClose={close} onUseForEdit={edit} />);
     fireEvent.click(screen.getByRole("button", { name: "加入参考图" }));
     expect(edit).toHaveBeenCalledWith(src);
-    expect(close).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent("已加入参考图"));
+    expect(close).not.toHaveBeenCalled();
   });
 });

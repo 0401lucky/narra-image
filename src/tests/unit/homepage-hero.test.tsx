@@ -5,16 +5,15 @@ import { HeroScene } from "@/components/marketing/homepage/hero-scene";
 import { HomeHero } from "@/components/marketing/homepage/home-hero";
 import { HomeMotionProvider } from "@/components/marketing/homepage/home-motion-provider";
 
-import { installControlledImages, installHomeMotionEnvironment, pointerMove } from "./helpers/homepage-motion-fixtures";
+import { installHomeMotionEnvironment } from "./helpers/homepage-motion-fixtures";
 
 let environment: ReturnType<typeof installHomeMotionEnvironment>;
-let images: ReturnType<typeof installControlledImages>;
+
 
 beforeEach(() => {
   vi.useFakeTimers();
   environment = installHomeMotionEnvironment();
-  images = installControlledImages();
-  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(null);
+
 });
 
 afterEach(() => {
@@ -24,12 +23,23 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-async function resolveImage(index: number) {
-  await act(async () => {
-    images[index].load();
-    images[index].resolveDecode();
-    await Promise.resolve();
-  });
+type SceneId = typeof HERO_SCENES[number]["id"];
+function picture(id: SceneId) {
+  const element = document.querySelector<HTMLImageElement>(`img[data-home-sheet="${id}"]`);
+  if (!element) throw new Error(`missing sheet: ${id}`);
+  return element;
+}
+function startDecode(id: SceneId) {
+  const image = picture(id);
+  let resolve!: () => void;
+  const decoded = new Promise<void>((done) => { resolve = done; });
+  Object.defineProperty(image, "naturalWidth", { configurable: true, value: 1448 });
+  Object.defineProperty(image, "decode", { configurable: true, value: vi.fn(() => decoded) });
+  fireEvent.load(image);
+  return resolve;
+}
+async function resolveImage(id: SceneId) {
+  await act(async () => startDecode(id)());
 }
 
 function renderScene() {
@@ -48,78 +58,171 @@ describe("fixed editorial hero", () => {
     ]);
   });
 
-  it("uses two semantic title lines, real routes and stats under the hero actions", () => {
+  it("renders real primary actions without synthetic marketing counters or decorative layers", () => {
     const { container } = render(<HomeMotionProvider><HomeHero /></HomeMotionProvider>);
-    const heading = screen.getByRole("heading", { level: 1 });
-    expect([...heading.children].map((element) => element.textContent)).toEqual(["在“叙事性”的光影中，", "编织属于你的灵感画面"]);
-    expect(screen.getByRole("link", { name: /开始我的创作/ })).toHaveAttribute("href", "/create");
-    expect(screen.getByRole("link", { name: /探索灵感画廊/ })).toHaveAttribute("href", "#gallery");
-    expect(container.querySelectorAll("[data-home-stat]")).toHaveLength(3);
-    expect(screen.getByText("沿用首页展示文案，非实时统计或服务测速。")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("从灵感到画面");
+    expect(screen.getByRole("link", { name: "开始创作" })).toHaveAttribute("href", "/create");
+    expect(screen.getByRole("link", { name: "浏览精选" })).toHaveAttribute("href", "#gallery");
+    expect(container.querySelectorAll("[data-home-stat], canvas, [data-home-typewriter]")).toHaveLength(0);
+    expect(container.textContent).not.toMatch(/150,000|平均生成响应耗时|非实时统计/);
+    expect(screen.getByText("内置样作 · 非站内生成记录")).toBeInTheDocument();
   });
 
-  it.each(HERO_SCENES)("copies the complete $id prompt while pointer depth is active and typing is incomplete", async (scene) => {
+  it.each(HERO_SCENES)("immediately displays and copies the complete $id prompt without idle animation", async (scene) => {
     const write = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal("navigator", Object.create(navigator, { clipboard: { value: { writeText: write }, configurable: true } }));
     const { container } = renderScene();
-    await resolveImage(0);
+    await resolveImage("film");
     environment.visibility(true);
     if (scene.id !== "film") {
       fireEvent.click(screen.getByRole("tab", { name: scene.label }));
-      await resolveImage(1);
+      await resolveImage(scene.id);
     }
-    act(() => vi.advanceTimersByTime(HOME_MOTION.typewriterMs * 3));
-    expect(container.querySelector("[data-home-typewriter]")?.textContent).toBe(scene.prompt.slice(0, 3));
+    expect(container.querySelector("[data-home-scene-prompt]")).toHaveTextContent(scene.prompt);
     expect(container.querySelector("[data-home-scene-image]")).toHaveAttribute("src", scene.image);
-
-    // This exercises the live hook/clipboard state; native CSS hit testing needs a browser.
-    const frame = container.querySelector<HTMLDivElement>("[data-home-hero-frame]")!;
-    vi.spyOn(frame, "getBoundingClientRect").mockReturnValue(new DOMRect(0, 0, 600, 450));
-    pointerMove(frame, 600, 450);
-    environment.frame(16);
-    expect(frame).toHaveAttribute("data-pointer-active", "true");
-    expect(frame.style.getPropertyValue("--rotate-x")).toBe("-4.50deg");
-    expect(frame.style.getPropertyValue("--rotate-y")).toBe("4.50deg");
-
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: "复用画面灵感" })));
+    expect(vi.getTimerCount()).toBe(0);
+    expect(environment.frames.size).toBe(0);
+    expect(container.querySelector("canvas")).toBeNull();
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "复制提示词" })));
     expect(write).toHaveBeenCalledExactlyOnceWith(scene.prompt);
     expect(screen.getByRole("button", { name: "已复制完整提示词" })).toBeInTheDocument();
-    expect(frame).toHaveAttribute("data-pointer-active", "true");
-    expect(container.querySelector("[data-home-typewriter]")?.textContent).toBe(scene.prompt.slice(0, 3));
+    expect(container.querySelector("[data-home-scene-prompt]")).toHaveTextContent(scene.prompt);
   });
 
+  it("turns both decoded sheets and captions in the intended direction and stops immediately on pause", async () => {
+    const cancel = vi.fn();
+    const animate = vi.fn<(frames: Keyframe[], options: KeyframeAnimationOptions) => { cancel: typeof cancel }>(() => ({ cancel }));
+    Object.defineProperty(HTMLElement.prototype, "animate", { configurable: true, value: animate });
+    try {
+      renderScene();
+      await resolveImage("film");
+      expect(animate).not.toHaveBeenCalled();
+      fireEvent.keyDown(screen.getByRole("tab", { name: "胶片光影" }), { key: "ArrowLeft" });
+      expect(animate).not.toHaveBeenCalled();
+      await resolveImage("oriental");
+      expect(animate).toHaveBeenCalledTimes(4);
+      expect(animate.mock.calls[1][0][0].transform).toBe("translateX(-8%)");
+      expect(animate.mock.calls[3][0][0].transform).toBe("translateX(-16px)");
+      expect(picture("film")).toHaveAttribute("aria-hidden", "true");
+      expect(picture("oriental")).toHaveAttribute("data-active", "true");
+      fireEvent.click(screen.getByRole("button", { name: "暂停装饰动效" }));
+      expect(cancel).toHaveBeenCalledTimes(4);
+      fireEvent.click(screen.getByRole("button", { name: "恢复装饰动效" }));
+      expect(animate).toHaveBeenCalledTimes(4);
+      environment.setMedia("(prefers-reduced-motion: reduce)", true);
+      fireEvent.click(screen.getByRole("tab", { name: "绘本叙事" }));
+      await resolveImage("storybook");
+      expect(animate).toHaveBeenCalledTimes(4);
+      expect(screen.getByRole("img", { name: HERO_SCENES[1].alt })).toBeVisible();
+    } finally {
+      Reflect.deleteProperty(HTMLElement.prototype, "animate");
+    }
+  });
+
+  it("reverses a quick turn from its on-screen pose with no queued animation", async () => {
+    const cancel = vi.fn();
+    const animate = vi.fn<(frames: Keyframe[], options: KeyframeAnimationOptions) => { cancel: typeof cancel; playState: string }>(
+      () => ({ cancel, playState: "running" }),
+    );
+    Object.defineProperty(HTMLElement.prototype, "animate", { configurable: true, value: animate });
+    try {
+      renderScene();
+      await resolveImage("film");
+      fireEvent.click(screen.getByRole("tab", { name: "绘本叙事" }));
+      await resolveImage("storybook");
+      // Simulate the presentation value a real compositor reports mid-transition.
+      picture("film").style.transform = "translateX(-4px)";
+      picture("film").style.opacity = "0.73";
+      fireEvent.click(screen.getByRole("tab", { name: "胶片光影" }));
+      expect(cancel).toHaveBeenCalledTimes(4);
+      expect(animate.mock.calls[5][0][0]).toMatchObject({ transform: "translateX(-4px)", opacity: "0.73" });
+      expect(screen.getByRole("tab", { name: "胶片光影" })).toHaveAttribute("aria-selected", "true");
+    } finally {
+      Reflect.deleteProperty(HTMLElement.prototype, "animate");
+    }
+  });
+
+  it("recovers the first sheet if it finishes after a different requested image fails", async () => {
+    const { container } = renderScene();
+    const originalDecode = startDecode("film");
+    fireEvent.click(screen.getByRole("tab", { name: "绘本叙事" }));
+    fireEvent.error(picture("storybook"));
+    await act(async () => originalDecode());
+    expect(container.querySelector("[data-home-hero-frame]")).toHaveAttribute("data-image-state", "ready");
+    expect(screen.getByRole("tab", { name: "胶片光影" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("status")).toHaveTextContent("已保留当前场景");
+  });
+
+  it("only mounts visited originals, reuses the exact decoded node on return, and does not preload off-DOM", async () => {
+    const preload = vi.fn();
+    vi.stubGlobal("Image", preload);
+    const {container} = renderScene();
+    await resolveImage("film");
+    const original = picture("film");
+    expect(container.querySelectorAll("img[data-home-sheet]")).toHaveLength(1);
+    fireEvent.click(screen.getByRole("tab", { name: "绘本叙事" }));
+    await resolveImage("storybook");
+    fireEvent.click(screen.getByRole("tab", { name: "胶片光影" }));
+    expect(picture("film")).toBe(original);
+    expect(original.decode).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("tabpanel")).toHaveAttribute("aria-busy", "false");
+    expect(container.querySelectorAll("img[data-home-sheet]")).toHaveLength(2);
+    expect(preload).not.toHaveBeenCalled();
+  });
+
+  it("accepts a horizontal swipe but leaves vertical, diagonal, interrupted and multi-touch gestures alone", async () => {
+    const {container} = renderScene();
+    await resolveImage("film");
+    const viewport = container.querySelector("[data-home-hero-viewport]")!;
+    const start = {identifier: 4, clientX: 120, clientY: 20};
+    const swipe = (x: number, y: number) => {
+      fireEvent.touchStart(viewport, {touches: [start]});
+      fireEvent.touchEnd(viewport, {touches: [], changedTouches: [{...start, clientX: x, clientY: y}]});
+    };
+    swipe(116, 145); swipe(60, 85); swipe(103, 19);
+    fireEvent.touchStart(viewport, {touches: [start, {...start, identifier: 5}]});
+    fireEvent.touchEnd(viewport, {touches: [], changedTouches: [{...start, clientX: 1}]});
+    fireEvent.touchStart(viewport, {touches: [start]}); fireEvent.touchCancel(viewport);
+    fireEvent.touchEnd(viewport, {touches: [], changedTouches: [{...start, clientX: 1}]});
+    expect(container.querySelectorAll("img[data-home-sheet]")).toHaveLength(1);
+    swipe(23, 30);
+    await resolveImage("storybook");
+    expect(screen.getByRole("tab", { name: "绘本叙事" })).toHaveAttribute("aria-selected", "true");
+    swipe(202, 25);
+    expect(screen.getByRole("tab", { name: "胶片光影" })).toHaveAttribute("aria-selected", "true");
+  });
   it("commits image, label and prompt only after decode and rejects a late older scene", async () => {
     const { container } = renderScene();
-    await resolveImage(0);
+    await resolveImage("film");
     expect(container.querySelector("[data-home-scene-image]")).toHaveAttribute("width", String(HERO_SCENES[0].width));
     expect(container.querySelector("[data-home-scene-image]")).toHaveAttribute("height", String(HERO_SCENES[0].height));
     fireEvent.click(screen.getByRole("tab", { name: "绘本叙事" }));
-    act(() => images[1].load());
+    const firstDecode = startDecode("storybook");
     expect(container.querySelector("[data-home-hero-frame]")).toHaveAttribute("data-scene-id", "film");
     expect(screen.getByRole("tab", { name: "胶片光影" })).toHaveAttribute("aria-selected", "true");
     fireEvent.click(screen.getByRole("tab", { name: "东方美学" }));
-    await resolveImage(2);
+    await resolveImage("oriental");
     expect(container.querySelector("[data-home-scene-image]")).toHaveAttribute("src", HERO_SCENES[2].image);
     expect(container.querySelector("[data-home-scene-image]")).toHaveAttribute("width", String(HERO_SCENES[2].width));
     expect(container.querySelector("[data-home-scene-image]")).toHaveAttribute("height", String(HERO_SCENES[2].height));
     expect(container.querySelector("[data-home-hero-frame]")).toHaveAttribute("data-scene-id", "oriental");
     expect(screen.getByRole("tab", { name: "东方美学" })).toHaveAttribute("aria-selected", "true");
-    await act(async () => images[1].resolveDecode());
+    await act(async () => firstDecode());
     expect(container.querySelector("[data-home-scene-image]")).toHaveAttribute("src", HERO_SCENES[2].image);
-    expect(container.querySelector("[data-home-typewriter]")?.textContent).toBe(HERO_SCENES[2].prompt);
+    expect(container.querySelector("[data-home-scene-prompt]")?.textContent).toBe(HERO_SCENES[2].prompt);
   });
 
   it("cancels every pending scene when returning rapidly to the already committed scene", async () => {
     const { container, unmount } = renderScene();
-    await resolveImage(0);
+    await resolveImage("film");
     fireEvent.click(screen.getByRole("tab", { name: "绘本叙事" }));
-    act(() => images[1].load());
+    const firstDecode = startDecode("storybook");
     fireEvent.click(screen.getByRole("tab", { name: "东方美学" }));
-    act(() => images[2].load());
+    const secondDecode = startDecode("oriental");
     fireEvent.click(screen.getByRole("tab", { name: "胶片光影" }));
     await act(async () => {
-      images[2].resolveDecode();
-      images[1].resolveDecode();
+      secondDecode();
+      firstDecode();
       await Promise.resolve();
     });
     expect(container.querySelector("[data-home-hero-frame]")).toHaveAttribute("data-scene-id", "film");
@@ -127,21 +230,21 @@ describe("fixed editorial hero", () => {
     expect(screen.getByRole("tab", { name: "胶片光影" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getByRole("tabpanel")).toHaveAttribute("aria-busy", "false");
     expect(screen.getByRole("status")).toBeEmptyDOMElement();
-    expect(container.querySelector("[data-home-typewriter]")?.textContent).toBe(HERO_SCENES[0].prompt);
+    expect(container.querySelector("[data-home-scene-prompt]")?.textContent).toBe(HERO_SCENES[0].prompt);
     unmount();
     expect(vi.getTimerCount()).toBe(0);
   });
 
   it("keeps a coherent previous scene on decode failure, supports keyboard retry, and never reports false readiness", async () => {
     const { container } = renderScene();
-    await resolveImage(0);
+    await resolveImage("film");
     fireEvent.keyDown(screen.getByRole("tab", { name: "胶片光影" }), { key: "ArrowRight" });
     expect(screen.getByRole("tab", { name: "绘本叙事" })).toHaveFocus();
-    act(() => images[1].fail());
+    fireEvent.error(picture("storybook"));
     expect(container.querySelector("[data-home-hero-frame]")).toHaveAttribute("data-scene-id", "film");
     expect(screen.getByRole("status")).toHaveTextContent("绘本叙事示意图加载失败，已保留当前场景");
     fireEvent.click(screen.getByRole("button", { name: "重试" }));
-    await resolveImage(2);
+    await resolveImage("storybook");
     expect(container.querySelector("[data-home-hero-frame]")).toHaveAttribute("data-scene-id", "storybook");
     const image = screen.getByRole("img", { name: HERO_SCENES[1].alt });
     expect(image).toHaveAttribute("width", String(HERO_SCENES[1].width));
@@ -154,30 +257,30 @@ describe("fixed editorial hero", () => {
     expect(container.querySelector("[data-home-hero-frame]")).toHaveAttribute("data-image-state", "error");
     expect(screen.getByText("示意图暂时无法加载")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "重试图片" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "复用画面灵感" })).toBeEnabled();
-    expect(screen.getAllByText(HERO_SCENES[0].prompt, { selector: "span" }).some((element) => !element.hasAttribute("aria-hidden"))).toBe(true);
+    expect(screen.getByRole("button", { name: "复制提示词" })).toBeEnabled();
+    expect(screen.getByText(HERO_SCENES[0].prompt)).toBeVisible();
   });
 
   it("exposes selectable complete text on denied clipboard and resets feedback on scene commit", async () => {
     vi.stubGlobal("navigator", Object.create(navigator, { clipboard: { value: { writeText: vi.fn().mockRejectedValue(new Error("denied")) }, configurable: true } }));
     renderScene();
-    await resolveImage(0);
-    await act(async () => fireEvent.click(screen.getByRole("button", { name: "复用画面灵感" })));
+    await resolveImage("film");
+    await act(async () => fireEvent.click(screen.getByRole("button", { name: "复制提示词" })));
     const textarea = screen.getByRole("textbox", { name: "完整场景提示词" });
     expect(textarea).toHaveValue(HERO_SCENES[0].prompt);
     fireEvent.focus(textarea);
     expect((textarea as HTMLTextAreaElement).selectionEnd).toBe(HERO_SCENES[0].prompt.length);
     fireEvent.click(screen.getByRole("tab", { name: "东方美学" }));
-    await resolveImage(1);
+    await resolveImage("oriental");
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
   });
 
   it("replaces the failed image element when retrying the same local URL", async () => {
     const { container } = renderScene();
-    act(() => images[0].fail());
+    fireEvent.error(picture("film"));
     const failedImage = container.querySelector("[data-home-scene-image]");
     fireEvent.click(screen.getByRole("button", { name: "重试图片" }));
-    await resolveImage(1);
+    await resolveImage("film");
     expect(container.querySelector("[data-home-scene-image]")).not.toBe(failedImage);
     expect(container.querySelector("[data-home-scene-image]")).toHaveAttribute("src", HERO_SCENES[0].image);
     expect(container.querySelector("[data-home-hero-frame]")).toHaveAttribute("data-image-state", "ready");
@@ -186,15 +289,13 @@ describe("fixed editorial hero", () => {
 
   it("disposes image deadlines/listeners and ignores late decode across unmount/remount", async () => {
     const first = renderScene();
-    act(() => images[0].load());
+    const late = startDecode("film");
     first.unmount();
-    expect(images[0].onload).toBeNull();
-    expect(images[0].onerror).toBeNull();
     expect(vi.getTimerCount()).toBe(0);
     const second = renderScene();
-    await act(async () => images[0].resolveDecode());
+    await act(async () => late());
     expect(second.container.querySelector("[data-home-hero-frame]")).toHaveAttribute("data-image-state", "loading");
-    await resolveImage(1);
+    await resolveImage("film");
     expect(second.container.querySelector("[data-home-hero-frame]")).toHaveAttribute("data-image-state", "ready");
   });
 });

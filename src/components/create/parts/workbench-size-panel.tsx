@@ -50,7 +50,7 @@ export function WorkbenchSizePanel({
               aria-checked={value.alignMultiple16}
               onClick={() => onToggleAlignMultiple16(!value.alignMultiple16)}
               className={cn(
-                "relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border transition-colors",
+                "relative inline-flex h-6 w-11 shrink-0 cursor-pointer lg:h-5 lg:w-9 items-center rounded-full border transition-colors",
                 value.alignMultiple16
                   ? "border-[var(--accent)] bg-[var(--accent)]"
                   : "border-[var(--line)] bg-[#e7dccb]",
@@ -60,7 +60,7 @@ export function WorkbenchSizePanel({
                 aria-hidden
                 className={cn(
                   "inline-block size-3.5 rounded-full bg-white shadow-xs transition-transform",
-                  value.alignMultiple16 ? "translate-x-4" : "translate-x-0.5",
+                  value.alignMultiple16 ? "translate-x-6 lg:translate-x-4" : "translate-x-0.5",
                 )}
               />
             </button>
@@ -77,7 +77,7 @@ export function WorkbenchSizePanel({
               value={value.widthInput}
               onChange={(event) => onChangeDimensions(event.target.value, value.heightInput)}
               onBlur={onBlurDimensions}
-              className="min-w-0 w-full bg-transparent text-sm font-medium tabular-nums text-[var(--ink)] outline-none placeholder:text-[var(--ink-soft)]/55"
+              className="min-w-0 w-full bg-transparent text-base font-medium lg:text-sm tabular-nums text-[var(--ink)] outline-none placeholder:text-[var(--ink-soft)]/55"
             />
           </label>
 
@@ -87,7 +87,7 @@ export function WorkbenchSizePanel({
             title="互换宽高"
             disabled={!value.widthInput.trim() && !value.heightInput.trim()}
             onClick={onSwapDimensions}
-            className="flex size-8 cursor-pointer items-center justify-center rounded-xl border border-[var(--line)] bg-[#f7efe4] text-[var(--ink-soft)] transition hover:border-[var(--accent)] hover:bg-white hover:text-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-45"
+            className="flex size-11 cursor-pointer lg:size-8 items-center justify-center rounded-xl border border-[var(--line)] bg-[#f7efe4] text-[var(--ink-soft)] transition hover:border-[var(--accent)] hover:bg-white hover:text-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-45"
           >
             <ArrowLeftRight aria-hidden className="size-3.5" />
           </button>
@@ -101,7 +101,7 @@ export function WorkbenchSizePanel({
               value={value.heightInput}
               onChange={(event) => onChangeDimensions(value.widthInput, event.target.value)}
               onBlur={onBlurDimensions}
-              className="min-w-0 w-full bg-transparent text-sm font-medium tabular-nums text-[var(--ink)] outline-none placeholder:text-[var(--ink-soft)]/55"
+              className="min-w-0 w-full bg-transparent text-base font-medium lg:text-sm tabular-nums text-[var(--ink)] outline-none placeholder:text-[var(--ink-soft)]/55"
             />
           </label>
         </div>
@@ -135,7 +135,7 @@ export function WorkbenchSizePanel({
                 aria-pressed={active}
                 onClick={() => onChangeResolution(option.value)}
                 className={cn(
-                  "cursor-pointer rounded-xl border px-2 py-1.5 text-xs font-semibold transition",
+                  "min-h-11 cursor-pointer rounded-lg border px-2 py-1.5 text-xs font-semibold transition lg:min-h-8",
                   active
                     ? "border-[var(--accent)] bg-[#fff4e8] text-[var(--accent)] shadow-2xs ring-1 ring-[var(--accent)]/15"
                     : "border-[var(--line)] bg-white/75 text-[var(--ink-soft)] hover:border-[#cfa27a] hover:bg-white hover:text-[var(--ink)]",

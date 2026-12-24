@@ -10,6 +10,7 @@ vi.mock("next/navigation", () => ({ useRouter: () => router }));
 
 const baseUser = { credits: 500, role: "user" as const };
 const baseCheckIn = { checkInReward: 50, checkedInToday: false };
+const testChannel = { id: "local", name: "本地测试", defaultModel: "gpt-image-2", models: ["gpt-image-2"], creditCost: 5 };
 
 function makeJob(overrides: Partial<GenerationItem>): GenerationItem {
   return {
@@ -54,6 +55,7 @@ describe("生图工作台：失败重新生成与取消生成", () => {
         ownerId="owner_test"
         checkInSummary={baseCheckIn}
         currentUser={baseUser}
+        channels={[testChannel]}
         initialPrompt="未发送的新草稿"
         initialGenerations={[failed, { ...failed, id: "job_second", prompt: "另一张画" }]}
       />,
@@ -61,19 +63,18 @@ describe("生图工作台：失败重新生成与取消生成", () => {
     const resultTab = screen.getByRole("tab", { name: "结果" });
     fireEvent.click(resultTab);
     const stage = within(screen.getByRole("region", { name: "生成结果" }));
-    const [first, second] = stage.getAllByRole("button", { name: "重新生成" });
+    const first = stage.getByRole("button", { name: /重新生成.*10 积分/ });
     fireEvent.click(first);
     expect(first).toBeDisabled();
-    expect(second).toBeDisabled();
     expect(first).toHaveAttribute("aria-busy", "true");
-    fireEvent.click(second);
+    fireEvent.click(first);
     expect(send).toHaveBeenCalledTimes(1);
     const history = screen.getByRole("complementary", { name: "生成记录" });
     expect(history).toHaveAttribute("inert");
     fireEvent.click(screen.getByRole("button", { name: "打开生成记录" }));
     expect(history).not.toHaveAttribute("inert");
     fireEvent.click(within(history).getByText("另一张画"));
-    const otherRetry = stage.getAllByRole("button", { name: "重新生成" })[0];
+    const otherRetry = stage.getByRole("button", { name: /重新生成.*10 积分/ });
     expect(otherRetry).toBeDisabled();
     expect(otherRetry).not.toHaveAttribute("aria-busy", "true");
     fireEvent.click(screen.getByRole("button", { name: "打开生成记录" }));
@@ -85,7 +86,7 @@ describe("生图工作台：失败重新生成与取消生成", () => {
     expect(within(composer).queryByRole("alert")).not.toBeInTheDocument();
     expect(screen.getByRole("alert")).toHaveTextContent("余额不足");
     expect(resultTab).toHaveAttribute("aria-selected", "true");
-    expect(stage.getAllByRole("button", { name: "重新生成" })[0]).toBeEnabled();
+    expect(stage.getByRole("button", { name: /重新生成.*10 积分/ })).toBeEnabled();
     fireEvent.click(screen.getByRole("tab", { name: "工作台" }));
     expect(within(composer).getByRole("alert")).toHaveTextContent("余额不足");
     expect(screen.getByLabelText("提示词")).toHaveValue("未发送的新草稿");
@@ -108,6 +109,7 @@ describe("生图工作台：失败重新生成与取消生成", () => {
         ownerId="owner_test"
         checkInSummary={baseCheckIn}
         currentUser={baseUser}
+        channels={[testChannel]}
         initialGenerations={[
           makeJob({
             id: "job_failed",
@@ -123,8 +125,8 @@ describe("生图工作台：失败重新生成与取消生成", () => {
     const stage = screen.getByRole("region", { name: "生成结果" });
     expect(within(stage).getByText("渠道暂时不可用")).toBeInTheDocument();
 
-    const retryButtons = within(stage).getAllByRole("button", { name: "重新生成" });
-    await user.click(retryButtons[0]);
+    const retryButton = within(stage).getByRole("button", { name: /重新生成.*10 积分/ });
+    await user.click(retryButton);
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
     expect(fetchMock.mock.calls[0][0]).toBe("/api/generate");
@@ -145,14 +147,17 @@ describe("生图工作台：失败重新生成与取消生成", () => {
         gifModels: [record.model], creditCost: 5, gifFrameCount: 4, gifFrameCreditCost: 1 }]}
       initialPrompt="保留我自己的草稿" initialGenerations={[record]} />);
     const stage = within(screen.getByRole("region", { name: "生成结果" }));
-    fireEvent.click(stage.getAllByRole("button", { name: /重新生成/ })[0]);
-    expect(screen.getByRole("alert")).toHaveTextContent(
-      missing ? "未重新生成。点「复用参数」后补齐参考图。" : "未重新生成。点「复用参数」后添加参考图。",
-    );
+    expect(stage.getByRole("button", { name: /重新生成/ })).toBeDisabled();
+    expect(screen.getByText(missing ? /未重新生成。点「复用参数」后补齐参考图。/ : /未重新生成。点「复用参数」后添加参考图。/)).toBeInTheDocument();
+    fireEvent.click(stage.getByRole("button", { name: /重新生成/ }));
     expect(screen.getByLabelText("提示词")).toHaveValue("保留我自己的草稿");
     expect(send).not.toHaveBeenCalled();
     fireEvent.click(stage.getByRole("button", { name: /^复用参数$/ }));
+    expect(screen.getByLabelText("提示词")).toHaveValue("保留我自己的草稿");
+    fireEvent.click(screen.getByRole("button", {name: "确认替换"}));
     expect(screen.getByLabelText("提示词")).toHaveValue(record.prompt);
+    expect(screen.getByRole("button", {name: /开始生成/})).toBeDisabled();
+    fireEvent.keyDown(screen.getByLabelText("提示词"), {key: "Enter", ctrlKey: true});
     expect(screen.getByText(missing ? /还有 1 张参考图不可用/ : /原记录的参考图已清理或不可用/)).toBeInTheDocument();
     expect(send).not.toHaveBeenCalled();
   });
@@ -162,9 +167,9 @@ describe("生图工作台：失败重新生成与取消生成", () => {
     vi.stubGlobal("fetch", send);
     const urls = ["/media/original-b", "/media/original-a", "/media/original-b"];
     render(<GeneratorStudio ownerId="owner_test" currentUser={baseUser} checkInSummary={baseCheckIn}
-      initialGenerations={[makeJob({ status: "failed", generationType: "image_to_image", sourceImageUrls: urls })]} />);
+      channels={[testChannel]} initialGenerations={[makeJob({ status: "failed", generationType: "image_to_image", sourceImageUrls: urls })]} />);
     const stage = within(screen.getByRole("region", { name: "生成结果" }));
-    fireEvent.click(stage.getAllByRole("button", { name: "重新生成" })[0]);
+    fireEvent.click(stage.getByRole("button", { name: /重新生成.*10 积分/ }));
     await screen.findByText("测试请求未提交");
     expect(send).toHaveBeenCalledTimes(1);
     const [path, init] = send.mock.calls[0];

@@ -152,7 +152,6 @@ function Scene({ recordId, index, total, active, reducedMotion, phase, delayMs }
         {total === 1 && showPending && (
           <div className={styles.label}>
             {phase === "cancelling" ? "等待确认" : "正在生成图片"}
-            <small>等待时可以继续编辑提示词</small>
           </div>
         )}
       </div>

@@ -4,9 +4,10 @@
 
 import Link from "next/link";
 import { useCallback, useState } from "react";
-import { Download, Expand, FileText } from "lucide-react";
+import { Download, Expand, FileText, ArrowUpRight } from "lucide-react";
 
 import type { SerializedPublicWorkDetail, SerializedWork } from "@/lib/prisma-mappers";
+import { publicPromptIntentHref } from "@/lib/public-prompt-intent";
 import { buildPromptPreview } from "@/lib/prompt-preview";
 import { getDetailImageUrl } from "@/lib/image-url";
 import { isImageAvailable } from "@/lib/storage/image-availability";
@@ -39,6 +40,7 @@ function formatTime(value: string | null, localTime: boolean) {
 
 type WorkDetailPanelProps = {
   detailUrl: string;
+  authenticated?: boolean;
 } & (
   | { isOwner: true; work: SerializedWork }
   | { isOwner: false; work: SerializedPublicWorkDetail }
@@ -47,6 +49,7 @@ type WorkDetailPanelProps = {
 export function WorkDetailPanel({
   detailUrl,
   isOwner,
+  authenticated = isOwner,
   work,
 }: WorkDetailPanelProps) {
   const localTime = useLocalTime();
@@ -59,6 +62,7 @@ export function WorkDetailPanel({
     showcaseStatus: work.showcaseStatus,
     showPromptPublic: work.showPromptPublic,
   });
+  const canReuse = isFeaturedWork(work.showcaseStatus) && work.showPromptPublic && !!work.prompt?.trim();
   const promptPreview = buildPromptPreview(work.prompt ?? "", 150);
   const displayImageUrl = getDetailImageUrl(work.url);
   const imageAvailable = isImageAvailable(work.availability);
@@ -66,39 +70,35 @@ export function WorkDetailPanel({
   return (
     <>
       <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_320px] xl:grid-cols-[minmax(0,1fr)_360px]">
-        <div className="studio-card overflow-hidden rounded-[1.8rem] p-3 md:p-4" data-testid="work-image" data-availability={work.availability ?? "available"}>
+        <div className="overflow-hidden self-start" data-testid="work-image" data-availability={work.availability ?? "available"}>
           {imageAvailable ? <button
             type="button"
             aria-haspopup="dialog"
             title="查看大图"
             onClick={(event) => setZoomTrigger(event.currentTarget)}
-            className="group relative block w-full overflow-hidden rounded-[1.4rem] border border-[var(--line)] bg-[var(--surface-strong)]/40"
+            className="group relative block w-full overflow-hidden rounded-lg bg-[var(--surface-strong)]/40"
           >
             <img
               src={displayImageUrl}
               alt="作品图片"
               decoding="async"
-              className="mx-auto max-h-[56vh] w-auto max-w-full object-contain transition duration-500 group-hover:scale-[1.01] md:max-h-[62vh]"
+              className="mx-auto max-h-[65dvh] w-auto max-w-full object-contain transition duration-500 group-hover:scale-[1.01] md:max-h-[76dvh]"
             />
             <span className="absolute right-4 top-4 rounded-full bg-black/55 p-2 text-white opacity-0 transition group-hover:opacity-100 group-focus-visible:opacity-100 [@media(hover:none)]:opacity-100">
               <Expand aria-hidden className="size-4" />
             </span>
-          </button> : <ImageUnavailable availability={work.availability} className="min-h-80 rounded-[1.4rem]" />}
+          </button> : <ImageUnavailable availability={work.availability} className="min-h-80 rounded-lg" />}
         </div>
 
         <aside className="grid gap-4 self-start">
-          <div className="studio-card rounded-[1.8rem] p-4 md:p-5">
+          <div className="border-b border-[var(--line)] pb-5">
             <div className="flex flex-wrap items-center gap-3">
               <WorkStatusBadge status={work.showcaseStatus} />
-              {isFeaturedWork(work.showcaseStatus) ? (
-                <span className="text-sm text-[var(--ink-soft)]">
-                  {work.authorNickname || "匿名创作者"}
-                </span>
-              ) : null}
+
             </div>
 
             <h1 className="mt-4 text-2xl font-semibold tracking-tight text-[var(--ink)] md:text-[2rem]">
-              单图作品详情
+              {isOwner ? "作品" : work.authorNickname || "匿名创作者"}
             </h1>
 
             <div className="mt-4 grid gap-2.5 text-sm text-[var(--ink-soft)]">
@@ -109,11 +109,12 @@ export function WorkDetailPanel({
             </div>
 
             <div className="mt-5 flex flex-wrap gap-2">
+              {canReuse ? <Link href={publicPromptIntentHref({ source: "work", id: work.id }, authenticated)} prefetch={false} className="inline-flex min-h-11 items-center gap-2 rounded-lg bg-[var(--ink)] px-4 py-2 text-sm font-medium text-white transition-colors hover:bg-[var(--accent)]">{authenticated ? "使用提示词" : "登录后使用提示词"}<ArrowUpRight aria-hidden className="size-4" /></Link> : null}
               <button
                 type="button"
                 disabled={!imageAvailable}
                 onClick={() => void downloadImage(work.url)}
-                className="inline-flex items-center gap-2 rounded-full bg-[var(--ink)] px-4 py-2 text-sm font-medium text-white transition hover:bg-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-50"
+                className="inline-flex items-center gap-2 min-h-11 rounded-lg border border-[var(--line)] px-4 py-2 text-sm font-medium text-[var(--ink)] transition-colors hover:border-[var(--accent)] disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <Download className="size-4" />
                 下载图片
@@ -132,7 +133,7 @@ export function WorkDetailPanel({
 
           {isOwner ? <WorkShowcaseControls work={work} /> : null}
 
-          <div className="studio-card rounded-[1.8rem] p-4 md:p-5">
+          <div className="border-b border-[var(--line)] pb-5">
             <div className="flex items-center justify-between gap-3">
               <h2 className="text-lg font-semibold text-[var(--ink)]">提示词</h2>
               {showPrompt ? (
@@ -149,13 +150,10 @@ export function WorkDetailPanel({
             {showPrompt ? (
               <div className="mt-4 grid gap-3">
                 <div>
-                  <p className="text-sm font-medium text-[var(--ink-soft)]">主提示词摘要</p>
                   <p className="mt-2 text-sm leading-7 text-[var(--ink)]">
                     {promptPreview}
                   </p>
-                  <p className="mt-3 text-xs text-[var(--ink-soft)]">
-                    详情页默认只展示摘要，完整提示词通过弹窗查看，避免页面过长。
-                  </p>
+
                 </div>
               </div>
             ) : (

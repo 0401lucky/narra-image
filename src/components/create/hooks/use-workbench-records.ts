@@ -46,6 +46,7 @@ export type UseWorkbenchRecordsResult = {
   prependRecord: (job: GenerationItem) => void;
   updateRecord: (job: GenerationItem) => void;
   loadMore: () => Promise<void>;
+  refreshRecent: () => Promise<boolean>;
   hideRecords: (ids: string[]) => Promise<HideRecordsResult>;
 };
 
@@ -319,6 +320,42 @@ export function useWorkbenchRecords({
     }
   }, [hasMore, loadingMore, nextCursor, setRecords]);
 
+  // 核对未取得提交回执的任务。只读取最前页，保留已有分页、选择和已隐藏记录。
+  const refreshRecent = useCallback(async (): Promise<boolean> => {
+    const epoch = epochRef.current;
+    const controller = new AbortController();
+    requestsRef.current.add(controller);
+    try {
+      const { ok, body } = await fetchJsonWithTimeout<{
+        data?: { generations?: unknown[] };
+      }>("/api/me/generations?scope=studio", {
+        method: "GET",
+        signal: controller.signal,
+        cache: "no-store",
+      }, STUDIO_READ_TIMEOUT_MS);
+      if (!activeRef.current || epochRef.current !== epoch || controller.signal.aborted) return false;
+      if (!ok || !Array.isArray(body?.data?.generations)) return false;
+      const incoming = body.data.generations;
+      if (!incoming.every(isGenerationItem)) return false;
+      setRecords((current) => {
+        const byId = new Map(current.map((record) => [record.id, record]));
+        const newest: GenerationItem[] = [];
+        for (const item of incoming) {
+          if (hiddenIdsRef.current.has(item.id)) continue;
+          const existing = byId.get(item.id);
+          newest.push(existing ? mergeRecord(existing, item) : item);
+          byId.delete(item.id);
+        }
+        return [...newest, ...byId.values()];
+      });
+      return true;
+    } catch {
+      return false;
+    } finally {
+      requestsRef.current.delete(controller);
+    }
+  }, [setRecords]);
+
   const hideRecords = useCallback(async (rawIds: string[]): Promise<HideRecordsResult> => {
     const uniqueIds = [...new Set(rawIds)];
     if (uniqueIds.length === 0) return { hiddenCount: 0, skippedPendingCount: 0 };
@@ -461,6 +498,7 @@ export function useWorkbenchRecords({
     prependRecord,
     updateRecord,
     loadMore,
+    refreshRecent,
     hideRecords,
   };
 }

@@ -235,6 +235,7 @@ describe("创作台单张 GIF", () => {
       { ...gif, gifFrameCount: 6, gifFrameDurationMs: 200, status: "failed", images: [] },
     ]));
     fireEvent.click(screen.getByRole("button", { name: "复用参数" }));
+    fireEvent.click(screen.getByRole("button", {name: "确认替换"}));
     expect(screen.getByLabelText("渠道")).toHaveValue("ch-gif");
     expect(submit()).toHaveTextContent("58 积分");
     expect(screen.getByLabelText("GIF 每帧时长（毫秒）")).toHaveValue("200");
@@ -246,6 +247,19 @@ describe("创作台单张 GIF", () => {
       channelId: channel.id, model: channel.defaultModel, count: 1, outputFormat: "gif", gifQuotedCredits: 58,
       gifQuotedFrameCount: 6, gifFrameDurationMs: 200,
     });
+  });
+
+  it("目录刷新仅剩其他渠道时保留待确认状态，用户可明确改选后重新报价", () => {
+    const {rerender} = render(studio([channel]));
+    fireEvent.click(openFormats().getByRole("button", { name: "GIF" }));
+    expect(submit()).toHaveTextContent("30 积分");
+    const replacement = {...channel, id: "new", name: "新渠道", creditCost: 15};
+    rerender(studio([replacement]));
+    expect(screen.getByLabelText("渠道")).toHaveValue("");
+    expect(submit()).toBeDisabled();
+    fireEvent.change(screen.getByLabelText("渠道"), {target: {value: "new"}});
+    expect(submit()).toHaveTextContent("35 积分");
+    expect(submit()).toBeEnabled();
   });
 
   it("历史渠道失效不会回落到其他同名模型，也不会把 GIF 静默改成 PNG", () => {
@@ -269,6 +283,7 @@ describe("创作台单张 GIF", () => {
     });
     expect(screen.getAllByRole("button", { name: "下载保存" })).toHaveLength(4);
     fireEvent.click(screen.getByRole("button", { name: "复用参数" }));
+    fireEvent.click(screen.getByRole("button", {name: "确认替换"}));
     expect(submit()).toHaveTextContent("30 积分");
   });
 
