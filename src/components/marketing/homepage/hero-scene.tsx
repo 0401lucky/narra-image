@@ -1,7 +1,7 @@
 "use client";
 
 import { useId, useLayoutEffect, useRef, type KeyboardEvent } from "react";
-import { Check, Copy, ImageOff, Pause, Play, RotateCcw } from "lucide-react";
+import { Check, ChevronLeft, ChevronRight, Copy, ImageOff, Pause, Play, RotateCcw } from "lucide-react";
 
 import { MOTION_DURATION } from "@/lib/motion";
 
@@ -86,7 +86,8 @@ export function HeroScene() {
   }
 
   return (
-    <div className={styles.heroArt}>
+    <div className={styles.heroArt} data-scene-mood={scene.id}>
+      <div className={styles.heroAura} aria-hidden="true" />
       <div
         className={styles.heroFrame}
         data-home-hero-frame
@@ -94,25 +95,46 @@ export function HeroScene() {
         data-image-state={imageState}
         data-effect-active={motion.enabled}
       >
-        <div role="tablist" aria-label="示意画面风格" className={styles.sceneTabs}>
-          {HERO_SCENES.map((item, index) => (
+        <div className={styles.sceneBar}>
+          <div role="tablist" aria-label="示意画面风格" className={styles.sceneTabs}>
+            {HERO_SCENES.map((item, index) => (
+              <button
+                key={item.id}
+                ref={(element) => { tabRefs.current[index] = element; }}
+                id={`${instanceId}-tab-${item.id}`}
+                type="button"
+                role="tab"
+                aria-selected={scene.id === item.id}
+                aria-controls={`${instanceId}-scene`}
+                tabIndex={scene.id === item.id ? 0 : -1}
+                data-pending={requestedId === item.id && imageState === "ready"}
+                className={styles.sceneTab}
+                onClick={() => requestScene(item.id, index < activeIndex ? -1 : 1)}
+                onKeyDown={(event) => handleTabKey(event, index)}
+              >
+                <span aria-hidden>{String(index + 1).padStart(2, "0")}</span>
+                {item.label}
+              </button>
+            ))}
+          </div>
+          <div className={styles.sceneStepControls} aria-label="切换样作">
             <button
-              key={item.id}
-              ref={(element) => { tabRefs.current[index] = element; }}
-              id={`${instanceId}-tab-${item.id}`}
               type="button"
-              role="tab"
-              aria-selected={scene.id === item.id}
-              aria-controls={`${instanceId}-scene`}
-              tabIndex={scene.id === item.id ? 0 : -1}
-              data-pending={requestedId === item.id && imageState === "ready"}
-              className={styles.sceneTab}
-              onClick={() => requestScene(item.id, index < activeIndex ? -1 : 1)}
-              onKeyDown={(event) => handleTabKey(event, index)}
+              className={styles.sceneStepButton}
+              aria-label="上一幅样作"
+              onClick={() => step(-1)}
             >
-              <span aria-hidden>{String(index + 1).padStart(2, "0")}</span>{item.label}
+              <ChevronLeft aria-hidden />
             </button>
-          ))}
+            <button
+              type="button"
+              className={styles.sceneStepButton}
+              aria-label="下一幅样作"
+              onClick={() => step(1)}
+            >
+              <ChevronRight aria-hidden />
+            </button>
+          </div>
         </div>
 
         <div
@@ -122,49 +144,51 @@ export function HeroScene() {
           aria-busy={requestedId !== null}
           className={styles.sceneStage}
         >
-          <div
-            className={styles.sceneViewport}
-            data-home-hero-viewport
-            onTouchStart={(event) => {
-              const point = event.touches[0];
-              touch.current = point && event.touches.length === 1 && !(event.target as Element).closest("button")
-                ? { x: point.clientX, y: point.clientY, id: point.identifier } : null;
-            }}
-            onTouchCancel={() => { touch.current = null; }}
-            onTouchEnd={(event) => {
-              const start = touch.current;
-              touch.current = null;
-              const point = event.changedTouches[0];
-              if (!start || !point || point.identifier !== start.id || event.touches.length) return;
-              const dx = point.clientX - start.x, dy = point.clientY - start.y;
-              if (Math.abs(dx) >= 48 && Math.abs(dx) > 1.7 * Math.abs(dy)) step(dx < 0 ? 1 : -1);
-            }}
-          >
-            {HERO_SCENES.map((item) => {
-              const sheet = sheets[item.id];
-              if (!sheet) return null;
-              const active = scene.id === item.id;
-              return (
-                <HeroSheet
-                  key={`${item.id}:${sheet.attempt}`}
-                  scene={item}
-                  state={sheet}
-                  active={active}
-                  onNode={(id, node) => {
-                    if (node) imageNodes.current[id] = node;
-                    else delete imageNodes.current[id];
-                  }}
-                  onSettled={settleSheet}
-                />
-              );
-            })}
-            {imageState === "error" ? (
-              <div className={styles.sceneFallback}>
-                <ImageOff aria-hidden />
-                <p>示意图暂时无法加载</p>
-                <button type="button" onClick={() => requestScene(scene.id)}><RotateCcw aria-hidden />重试图片</button>
-              </div>
-            ) : null}
+          <div className={styles.sceneMat}>
+            <div
+              className={styles.sceneViewport}
+              data-home-hero-viewport
+              onTouchStart={(event) => {
+                const point = event.touches[0];
+                touch.current = point && event.touches.length === 1 && !(event.target as Element).closest("button")
+                  ? { x: point.clientX, y: point.clientY, id: point.identifier } : null;
+              }}
+              onTouchCancel={() => { touch.current = null; }}
+              onTouchEnd={(event) => {
+                const start = touch.current;
+                touch.current = null;
+                const point = event.changedTouches[0];
+                if (!start || !point || point.identifier !== start.id || event.touches.length) return;
+                const dx = point.clientX - start.x, dy = point.clientY - start.y;
+                if (Math.abs(dx) >= 48 && Math.abs(dx) > 1.7 * Math.abs(dy)) step(dx < 0 ? 1 : -1);
+              }}
+            >
+              {HERO_SCENES.map((item) => {
+                const sheet = sheets[item.id];
+                if (!sheet) return null;
+                const active = scene.id === item.id;
+                return (
+                  <HeroSheet
+                    key={`${item.id}:${sheet.attempt}`}
+                    scene={item}
+                    state={sheet}
+                    active={active}
+                    onNode={(id, node) => {
+                      if (node) imageNodes.current[id] = node;
+                      else delete imageNodes.current[id];
+                    }}
+                    onSettled={settleSheet}
+                  />
+                );
+              })}
+              {imageState === "error" ? (
+                <div className={styles.sceneFallback}>
+                  <ImageOff aria-hidden />
+                  <p>示意图暂时无法加载</p>
+                  <button type="button" onClick={() => requestScene(scene.id)}><RotateCcw aria-hidden />重试图片</button>
+                </div>
+              ) : null}
+            </div>
           </div>
 
           <div className={styles.scenePrompt}>
@@ -177,11 +201,20 @@ export function HeroScene() {
                 aria-hidden={item.id !== scene.id}
                 className={styles.sheetCaption}
               >
-                <div className={styles.promptToolbar}>样作 · {item.lightLabel}</div>
+                <div className={styles.promptToolbar}>
+                  <span className={styles.promptBadge}>样作 · {item.lightLabel}</span>
+                  <span className={styles.promptPreset}>{item.preset}</span>
+                </div>
                 <p className={styles.promptText} data-home-scene-prompt={item.id === scene.id || undefined}>{item.prompt}</p>
               </div>
             ) : null)}
-            <button className={styles.copyPrompt} type="button" onClick={() => void clipboard.copy()} disabled={clipboard.status === "copying"}>
+            <button
+              className={styles.copyPrompt}
+              data-copied={clipboard.status === "copied"}
+              type="button"
+              onClick={() => void clipboard.copy()}
+              disabled={clipboard.status === "copying"}
+            >
               {clipboard.status === "copied" ? <Check aria-hidden /> : <Copy aria-hidden />}
               {clipboard.status === "copied" ? "已复制完整提示词" : clipboard.status === "copying" ? "正在复制" : "复制提示词"}
             </button>

@@ -24,7 +24,21 @@ export default async function Home() {
         <HomeReveal as="section" id="gallery" className={styles.gallery}>
           <div className={styles.container}>
             <div className={styles.galleryHeader}>
-              <h2 className={styles.sectionTitle}>社区精选</h2>
+              <div>
+                <p className={styles.eyebrow}>
+                  <span className={styles.eyebrowIndex}>01</span>
+                  <span className={styles.eyebrowRule} aria-hidden />
+                  <span>CURATED EXHIBITION · 社区作品展映</span>
+                </p>
+                <div className={styles.galleryTitle}>
+                  <h2 className={styles.sectionTitle}>社区精选</h2>
+                  <span aria-hidden="true">Selected Works</span>
+                </div>
+                <p className={styles.sectionDescription}>
+                  来自创作者们的真实影像作品，点击作品可查看原图细节，展开灵感词可复制或直接做同款。
+                </p>
+              </div>
+              <p className={styles.galleryMeta}>点击卡片查看详情 · 展开灵感词复用提示词</p>
             </div>
             <FeaturedGallery
               key={currentUser?.id ?? "guest"}
